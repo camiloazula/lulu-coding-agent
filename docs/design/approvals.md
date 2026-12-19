@@ -466,7 +466,7 @@ and [Fetches](#fetches).
 
 The shell guard of [milo-guards](https://github.com/camiloazula/milo-guards)
 (the `milo-guards` crate, `shell` module) judges a shell line before it
-runs: `classify(line, shell, paths)` answers `Safe` or `Risky` with every
+runs: `judge(line, shell, paths)` answers `Safe` or `Risky` with every
 finding (a rule, a reason a prompt can show, the argument it is about). It
 reads the line, never runs it, and touches neither the file system nor the
 environment. `effect(line, shell, paths)` answers beside it what the line

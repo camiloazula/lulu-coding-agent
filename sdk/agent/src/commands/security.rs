@@ -458,7 +458,7 @@ fn protected_group(place: &Place<'_>) -> SecurityGroup {
         rows.push(SecurityRow::fact(
             format!("protected:{}", rows.len()),
             &crate::present::folder(&protected.path, home.as_deref()),
-            protected.words,
+            &protected.words,
             "",
         ));
     }

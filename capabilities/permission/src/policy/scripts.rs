@@ -21,7 +21,7 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use milo_guards::shell::{classify, explain, ArgExplanation, ArgKind, Rule, Shell};
+use milo_guards::shell::{explain, judge as judge_line, ArgExplanation, ArgKind, Rule, Shell};
 use milo_guards::{Finding, Paths};
 
 mod justfile;
@@ -144,7 +144,7 @@ impl Walk {
         self.judged += 1;
         let mut here = paths.clone();
         here.cwd = std::fs::canonicalize(&script.cwd).unwrap_or(script.cwd);
-        for finding in classify(&script.line, script.shell, &here).findings() {
+        for finding in judge_line(&script.line, script.shell, &here).findings() {
             self.found.push(Finding {
                 rule: finding.rule,
                 reason: format!("{} {}", script.label, finding.reason),

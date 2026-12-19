@@ -92,7 +92,7 @@ use capabilities_core::{
 use config::StorageDirs;
 use milo_guards::file::{self, Access};
 use milo_guards::secrets;
-use milo_guards::shell::{classify, effect, Effect, Reach, Rule, Shell};
+use milo_guards::shell::{effect, judge as judge_line, Effect, Reach, Rule, Shell};
 use milo_guards::url;
 use milo_guards::{Finding, RuleName};
 use model::RiskFinding;
@@ -422,7 +422,7 @@ pub(crate) fn judge(
     };
     let shell = Shell::for_program(&shell_program()).unwrap_or(Shell::Posix);
     let paths = guard_paths::guard_paths(ctx);
-    let mut findings = classify(command, shell, &paths).findings().to_vec();
+    let mut findings = judge_line(command, shell, &paths).findings().to_vec();
     // The guard trusts a project's own scripts and reads no file: what
     // `npm run clean` or `just clean` runs is read here, from the disk, and
     // judged as lines of their own.
@@ -505,7 +505,7 @@ fn judge_mcp(
     let shell_kind = Shell::for_program(&shell_program()).unwrap_or(Shell::Posix);
     let shell: Vec<_> = commands
         .iter()
-        .flat_map(|command| classify(command, shell_kind, &paths).findings().to_vec())
+        .flat_map(|command| judge_line(command, shell_kind, &paths).findings().to_vec())
         .collect();
     // Every other string sent to the server is read for a credential; an
     // address the URL guard read is its finding (`credentials`), not a

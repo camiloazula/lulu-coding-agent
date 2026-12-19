@@ -6,7 +6,7 @@ use capabilities_core::{shell_program, CapabilityContext, PATH_ARG};
 use config::StorageDirs;
 use milo_guards::file::{self, Access};
 use milo_guards::secrets;
-use milo_guards::shell::{classify, Rule, Shell};
+use milo_guards::shell::{judge as judge_line, Rule, Shell};
 use milo_guards::url;
 use milo_guards::{Finding, Paths};
 use model::GuardedKind;
@@ -161,7 +161,7 @@ pub(super) fn judge_declared(ctx: &CapabilityContext, args: &Value) -> Option<Ju
             }),
             (GuardedKind::Command, Some(command)) => {
                 shell.extend(
-                    classify(command, shell_kind, &paths)
+                    judge_line(command, shell_kind, &paths)
                         .findings()
                         .iter()
                         .cloned(),

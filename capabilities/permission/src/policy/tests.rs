@@ -663,7 +663,7 @@ fn the_shell_guard_calls_lulus_folders_its_settings() {
     let home = tempfile::tempdir().expect("a home");
     let (_workspace, paths) = lulu_paths(home.path(), &home.path().join(".lulu"));
     let reasons = |line: &str| -> Vec<(Rule, String)> {
-        classify(line, Shell::Posix, &paths)
+        judge_line(line, Shell::Posix, &paths)
             .findings()
             .iter()
             .map(|found| (found.rule, found.reason.clone()))
