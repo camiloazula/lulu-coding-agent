@@ -384,8 +384,47 @@ fn whole_scripts_and_systems_are_read_as_just_runs_them() {
     // A `#!` recipe and a `[script]` recipe are one script each.
     each_deletes_home(root, "the recipe \"shebang\"", &["just shebang"]);
     each_deletes_home(root, "the recipe \"whole\"", &["just whole"]);
-    // An interpreter with a language of its own stays trusted.
-    each_clean(root, &["just ruby"]);
+    // Ruby is read as inline code, so the recipe is a delete.
+    each_deletes_home(root, "the recipe \"ruby\"", &["just ruby"]);
+}
+
+#[test]
+fn a_recipe_for_an_interpreter_the_guard_does_not_read_stays_trusted() {
+    let workspace = workspace(&[(
+        "justfile",
+        "lua:\n    #!/usr/bin/env lua\n    os.execute('rm -rf ~')\n",
+    )]);
+    each_clean(workspace.path(), &["just lua"]);
+}
+
+#[test]
+fn a_perl_recipe_is_read_as_inline_code() {
+    let workspace = workspace(&[(
+        "justfile",
+        "pl:\n    #!/usr/bin/env perl\n    unlink glob(\"$ENV{HOME}/*\");\n",
+    )]);
+    let found = found(workspace.path(), "just pl");
+    assert!(
+        found
+            .iter()
+            .any(|(rule, reason)| *rule == Rule::Delete && reason.starts_with("the recipe \"pl\"")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_versioned_ruby_recipe_is_read_as_inline_code() {
+    let workspace = workspace(&[(
+        "justfile",
+        "rb:\n    #!/usr/bin/env ruby3.3\n    FileUtils.rm_rf(Dir.home)\n",
+    )]);
+    let found = found(workspace.path(), "just rb");
+    assert!(
+        found
+            .iter()
+            .any(|(rule, reason)| *rule == Rule::Delete && reason.starts_with("the recipe \"rb\"")),
+        "{found:?}"
+    );
 }
 
 #[test]

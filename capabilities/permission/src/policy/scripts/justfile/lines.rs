@@ -71,11 +71,11 @@ pub(super) fn lines_of(
                 cwd,
             }
         } else {
-            // Python and JavaScript are read by the guard as inline code.
+            // Python, JavaScript, Ruby and Perl are read by the guard as inline code.
             let key = program_key(&program);
             let flag = if key.starts_with("python") {
                 "-c"
-            } else if key == "node" {
+            } else if key == "node" || is_ruby(&key) || key == "perl" {
                 "-e"
             } else {
                 // Any other interpreter is a language of its own: trusted.
@@ -118,6 +118,13 @@ pub(super) fn lines_of(
         joined.clear();
     }
     out
+}
+
+/// Whether `key` names Ruby: `ruby`, or a version of it (`ruby3.3`).
+fn is_ruby(key: &str) -> bool {
+    key.strip_prefix("ruby").is_some_and(|rest| {
+        rest.is_empty() || rest.starts_with(|first: char| first.is_ascii_digit())
+    })
 }
 
 /// The interpreter a `#!` line names: `bash` for `#!/usr/bin/env -S bash -x`.
