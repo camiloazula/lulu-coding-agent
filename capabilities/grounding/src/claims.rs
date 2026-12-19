@@ -602,23 +602,9 @@ const COUNT_NOUNS: &[&str] = &[
     "times",
 ];
 
-/// The words that say a sentence speaks of what a search found.
-const SEARCH_WORDS: &[&str] = &[
-    "match",
-    "matches",
-    "hit",
-    "hits",
-    "occurrence",
-    "occurrences",
-    "usage",
-    "usages",
-    "reference",
-    "references",
-    "appear",
-    "appears",
-    "occur",
-    "occurs",
-];
+/// The verbs that say a sentence speaks of what a search found; the nouns of
+/// [`COUNT_NOUNS`] say it too.
+const SEARCH_VERBS: &[&str] = &["appear", "appears", "occur", "occurs"];
 
 /// The nouns that name what a pattern finds in code, when one follows it
 /// ("7 todo comments", "the unwrap calls").
@@ -660,15 +646,15 @@ fn noun_after(text: &str) -> &str {
 /// only of the things the pattern names: the pattern as a plain word of prose
 /// ("5 plugins installed") is no claim about what `grep plugins` printed. It
 /// does when it quotes the pattern as code, when the pattern is no plain
-/// words, when it has a word of a search (`matches`, `hits`, `appears`), or
-/// when a noun of code follows the pattern (`todo comments`).
+/// words, when it has a word of a search (`matches`, `results`, `times`,
+/// `appears`), or when a noun of code follows the pattern (`todo comments`).
 pub(super) fn speaks_of_search(sentence: &str, pattern: &str) -> bool {
     if quotes_as_code(sentence, pattern) || !is_plain_words(pattern) {
         return true;
     }
     let has_search_word = sentence
         .split(|ch: char| !ch.is_ascii_alphabetic())
-        .any(|word| SEARCH_WORDS.contains(&word));
+        .any(|word| COUNT_NOUNS.contains(&word) || SEARCH_VERBS.contains(&word));
     has_search_word
         || sentence
             .match_indices(pattern)

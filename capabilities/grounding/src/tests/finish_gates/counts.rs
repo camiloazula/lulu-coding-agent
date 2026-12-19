@@ -87,6 +87,20 @@ async fn before_finish_does_not_hold_a_count_of_things_to_a_search_for_their_wor
     ));
 }
 
+/// A count of results, instances or times of a plain word is a count of what
+/// the search found, whatever the pattern.
+#[tokio::test]
+async fn before_finish_bounces_a_wrong_count_said_in_results_instances_or_times() {
+    for answer in [
+        "The search returned 12 results for needle.",
+        "There are 12 instances of needle.",
+        "Needle is used 12 times.",
+    ] {
+        let capability = searched("text_search", "needle", 3, false).await;
+        assert!(is_retry(&verdict(&capability, answer).await), "{answer}");
+    }
+}
+
 #[tokio::test]
 async fn before_finish_bounces_a_fabricated_nonzero_count() {
     let capability = searched("text_search", "needle", 3, false).await;
