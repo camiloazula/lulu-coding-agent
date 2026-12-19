@@ -43,6 +43,9 @@ pub(super) enum FetchError {
     BadScheme(String),
     #[error("blocked: {0}")]
     Blocked(&'static str),
+    /// An address the URL guard refuses (or a NAT64 one), with the reason.
+    #[error("blocked: {0}")]
+    AddressRefused(String),
     /// A redirect led to an address the URL guard finds something in. A hop
     /// cannot ask, so it is refused; the address is shown without its user-info.
     #[error("blocked: the redirect to {address} was refused: {reason}")]

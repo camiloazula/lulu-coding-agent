@@ -80,31 +80,46 @@ fn rejects_localhost() {
 #[test]
 fn rejects_127_loopback() {
     let parsed = url::Url::parse("http://127.0.0.1/").unwrap();
-    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
+    assert!(matches!(
+        validate_url(&parsed),
+        Err(FetchError::AddressRefused(_))
+    ));
 }
 
 #[test]
 fn rejects_rfc1918_10() {
     let parsed = url::Url::parse("http://10.0.0.5/").unwrap();
-    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
+    assert!(matches!(
+        validate_url(&parsed),
+        Err(FetchError::AddressRefused(_))
+    ));
 }
 
 #[test]
 fn rejects_rfc1918_192_168() {
     let parsed = url::Url::parse("http://192.168.1.1/").unwrap();
-    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
+    assert!(matches!(
+        validate_url(&parsed),
+        Err(FetchError::AddressRefused(_))
+    ));
 }
 
 #[test]
 fn rejects_link_local() {
     let parsed = url::Url::parse("http://169.254.169.254/").unwrap();
-    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
+    assert!(matches!(
+        validate_url(&parsed),
+        Err(FetchError::AddressRefused(_))
+    ));
 }
 
 #[test]
 fn rejects_ipv6_loopback() {
     let parsed = url::Url::parse("http://[::1]/").unwrap();
-    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
+    assert!(matches!(
+        validate_url(&parsed),
+        Err(FetchError::AddressRefused(_))
+    ));
 }
 
 #[test]
@@ -113,13 +128,19 @@ fn rejects_ipv4_mapped_link_local() {
     // as an IPv4-mapped IPv6 literal — must be blocked, not just the
     // bare v4 form.
     let parsed = url::Url::parse("http://[::ffff:169.254.169.254]/").unwrap();
-    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
+    assert!(matches!(
+        validate_url(&parsed),
+        Err(FetchError::AddressRefused(_))
+    ));
 }
 
 #[test]
 fn rejects_ipv4_mapped_rfc1918() {
     let parsed = url::Url::parse("http://[::ffff:10.0.0.1]/").unwrap();
-    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
+    assert!(matches!(
+        validate_url(&parsed),
+        Err(FetchError::AddressRefused(_))
+    ));
 }
 
 /// Azure's and Oracle's metadata services sit at addresses that look like any
@@ -135,10 +156,35 @@ fn rejects_the_metadata_services_that_are_public_addresses() {
     ] {
         let parsed = url::Url::parse(address).unwrap();
         assert!(
-            matches!(validate_url(&parsed), Err(FetchError::Blocked(_))),
+            matches!(validate_url(&parsed), Err(FetchError::AddressRefused(_))),
             "{address} must be refused"
         );
     }
+}
+
+/// A refused address says why: the guard's reason for a metadata address and
+/// for the benchmarking range, and the translator's for NAT64.
+#[test]
+fn a_refused_address_says_why() {
+    let reason = |address: &str| {
+        let parsed = url::Url::parse(address).unwrap();
+        match validate_url(&parsed) {
+            Err(FetchError::AddressRefused(reason)) => reason,
+            other => panic!("{address} must be refused: {other:?}"),
+        }
+    };
+    let metadata = reason("http://168.63.129.16/");
+    assert!(metadata.contains("metadata"), "{metadata}");
+    assert!(metadata.contains("168.63.129.16"), "{metadata}");
+    let benchmarking = reason("http://198.18.0.1/");
+    assert!(
+        benchmarking.contains("not on the public internet"),
+        "{benchmarking}"
+    );
+    assert!(benchmarking.contains("198.18.0.1"), "{benchmarking}");
+    assert_ne!(metadata, benchmarking);
+    let nat64 = reason("http://[64:ff9b::808:808]/");
+    assert!(nat64.contains("NAT64 translator carries it"), "{nat64}");
 }
 
 /// An address in a range no public host has (documentation, benchmarking) is
@@ -152,7 +198,7 @@ fn refuses_ranges_no_public_host_has_and_lets_a_public_address_through() {
     ] {
         let parsed = url::Url::parse(address).unwrap();
         assert!(
-            matches!(validate_url(&parsed), Err(FetchError::Blocked(_))),
+            matches!(validate_url(&parsed), Err(FetchError::AddressRefused(_))),
             "{address} must be refused"
         );
     }
@@ -172,7 +218,10 @@ fn refuses_ranges_no_public_host_has_and_lets_a_public_address_through() {
 #[test]
 fn refuses_the_nat64_prefix_even_around_a_public_address() {
     let parsed = url::Url::parse("http://[64:ff9b::808:808]/").unwrap();
-    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
+    assert!(matches!(
+        validate_url(&parsed),
+        Err(FetchError::AddressRefused(_))
+    ));
 }
 
 #[test]
@@ -197,7 +246,7 @@ fn rejects_this_network_multicast_and_reserved_v4() {
     ] {
         let parsed = url::Url::parse(&format!("http://{host}/")).unwrap();
         assert!(
-            matches!(validate_url(&parsed), Err(FetchError::Blocked(_))),
+            matches!(validate_url(&parsed), Err(FetchError::AddressRefused(_))),
             "{host} must be blocked"
         );
     }
@@ -220,7 +269,7 @@ fn rejects_ipv6_multicast_and_nat64() {
     ] {
         let parsed = url::Url::parse(&format!("http://{host}/")).unwrap();
         assert!(
-            matches!(validate_url(&parsed), Err(FetchError::Blocked(_))),
+            matches!(validate_url(&parsed), Err(FetchError::AddressRefused(_))),
             "{host} must be blocked"
         );
     }
@@ -396,11 +445,11 @@ async fn the_gate_refuses_before_any_request_goes_out() {
     ));
     assert!(matches!(
         fetch::fetch("http://10.0.0.1/x", &[]).await,
-        Err(FetchError::Blocked("address not on the public internet"))
+        Err(FetchError::AddressRefused(_))
     ));
     assert!(matches!(
         fetch::fetch("http://169.254.169.254/latest/meta-data", &[]).await,
-        Err(FetchError::Blocked(_))
+        Err(FetchError::AddressRefused(_))
     ));
 }
 

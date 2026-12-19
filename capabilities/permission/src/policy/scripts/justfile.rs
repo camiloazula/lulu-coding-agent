@@ -5,8 +5,9 @@
 //! Each line of a recipe's body is a line of its own, run by the justfile's
 //! shell (`sh` unless `set shell` says otherwise) from the justfile's folder.
 //! A recipe whose body starts with `#!`, or that is marked `[script]`, is one
-//! script: read as a shell when its interpreter is one, as `python3 -c` or
-//! `node -e` when it is Python or JavaScript, and left trusted otherwise.
+//! script: read as a shell when its interpreter is one, as inline code
+//! (`python3 -c`, `node -e`, `ruby -e`, `perl -e`) when it is Python,
+//! JavaScript, Ruby or Perl, and left trusted otherwise.
 //!
 //! A `{{…}}` takes the value of a recipe's argument given on the line, of a
 //! parameter's default, or of a plain string assigned at the top

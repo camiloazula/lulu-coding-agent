@@ -504,9 +504,12 @@ it.
   body run by the justfile's shell from its folder (`--working-directory`,
   `[no-cd]` and `working-directory` followed). A `{{…}}` takes an argument given
   on the line, a parameter's default or a plain string assigned at the top;
-  anything else is a value only known when it runs, which the guard judges as it
-  judges `$X`. A `#!` or `[script]` recipe is one script: a shell read as one,
-  Python, JavaScript, Ruby or Perl read by the guard as inline code. Aliases,
+  anything else is a value only known when it runs. In a shell line the guard
+  judges it as it judges `$X`. In a recipe read as inline code (Python,
+  JavaScript, Ruby or Perl) no stand-in works, since the code reader would take
+  it for a plain file name, so such a recipe is `unknown` and asks. A `#!` or
+  `[script]` recipe is one script: a shell read as one, Python, JavaScript,
+  Ruby or Perl read by the guard as inline code. Aliases,
   literal imports and `[unix]`-style system attributes are followed;
   `--dry-run`, `--list` and the like run nothing.
 - **Not read**, and trusted: Makefiles (make's own language, with
@@ -788,7 +791,7 @@ whatever the answer, so the question offers no "for this session". That holds
 for a local address too (`localhost:3000`, a dev server), for every tool: an
 MCP server's tool whose `url` the gate reads asks each time it is sent there,
 and `web_fetch` refuses a local or private address itself (its own SSRF check,
-unchanged), so a rule could never help it. A browser plugin's server
+built on the URL guard's verdict on each address), so a rule could never help it. A browser plugin's server
 reaches `localhost` through the egress proxy, which lets loopback through by
 rule (see
 [The egress proxy](plugins.md#the-egress-proxy)). A rule kept for a safe page
@@ -819,9 +822,11 @@ judged by the same URL guard.
   services, `http://192.0.0.192/` (Oracle's) and `http://168.63.129.16/`
   (Azure's) among them; the well-known NAT64 prefix is refused whatever it
   carries). The benchmarking range `198.18.0.0/15` is refused too, though a
-  fake-IP proxy such as Clash or Surge answers every name from it: a fetch that
-  works through one needs it routed to the real address, and lulu keeps the
-  refusal. Each redirect target also goes through the URL guard, before any
+  fake-IP proxy such as Clash or Surge answers every name from it: to fetch
+  through one, run it in real-IP (redir-host) mode, or exclude the fetched
+  hosts from fake-IP; lulu keeps the refusal. A refusal says why: the guard's
+  reason for the address, and for NAT64 that a translator carries the address
+  to the network behind it. Each redirect target also goes through the URL guard, before any
   lookup or connection, and a finding refuses the hop (a hop cannot ask): the
   error is `blocked: the redirect to <address> was refused: <reason>`. That is
   what stops a redirect to `http://localhost:9090/` and to an address with a

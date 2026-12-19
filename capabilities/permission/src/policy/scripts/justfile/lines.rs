@@ -75,12 +75,21 @@ pub(super) fn lines_of(
             let key = program_key(&program);
             let flag = if key.starts_with("python") {
                 "-c"
-            } else if key == "node" || is_ruby(&key) || key == "perl" {
+            } else if matches!(key.as_str(), "node" | "nodejs" | "bun" | "perl") || is_ruby(&key) {
                 "-e"
             } else {
                 // Any other interpreter is a language of its own: trusted.
                 return Vec::new();
             };
+            // A value only known when it runs lands inside the code, where the
+            // code reader would take a stand-in for it as a plain file name.
+            // So the code is not read: it is unknown.
+            if has_unknown_value(&text, &value) {
+                return vec![RunnerTarget::Unknown {
+                    reason: format!("{label} runs code with a value only known when it runs"),
+                    target: None,
+                }];
+            }
             let code = interpolate(&text, &value, Shell::Cmd);
             ScriptLine {
                 label,
@@ -149,6 +158,28 @@ fn shebang(line: &str) -> Option<String> {
     words
         .find(|word| !word.starts_with('-') && !word.contains('='))
         .map(str::to_string)
+}
+
+/// Whether any `{{…}}` in `text` is a value only known when it runs.
+fn has_unknown_value(text: &str, value: &impl Fn(&str) -> Value) -> bool {
+    let mut rest = text;
+    while !rest.is_empty() {
+        if let Some(after) = rest.strip_prefix("{{{{") {
+            rest = after;
+        } else if let Some(after) = rest.strip_prefix("{{") {
+            let Some(end) = after.find("}}") else {
+                return false;
+            };
+            if matches!(evaluate(after[..end].trim(), value), Value::Unknown) {
+                return true;
+            }
+            rest = &after[end + 2..];
+        } else {
+            let next = rest.chars().next().map_or(1, char::len_utf8);
+            rest = &rest[next..];
+        }
+    }
+    false
 }
 
 /// `text` with each `{{…}}` replaced, as just splices it in before the

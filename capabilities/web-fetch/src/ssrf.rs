@@ -1,6 +1,7 @@
 use std::net::IpAddr;
 use std::time::Duration;
 
+use capabilities_core::guard_paths::describe_findings;
 use milo_guards::url as guard_url;
 
 use super::fetch::FetchError;
@@ -38,10 +39,10 @@ pub(super) async fn resolve_and_validate(
         return Err(FetchError::Blocked("dns returned no addresses"));
     }
     for addr in &addrs {
-        if is_refused_address(&addr.ip()) {
-            return Err(FetchError::Blocked(
-                "resolves to an address not on the public internet",
-            ));
+        if let Some(reason) = refusal(&addr.ip()) {
+            return Err(FetchError::AddressRefused(format!(
+                "{host} resolves to an address that is refused: {reason}"
+            )));
         }
     }
     Ok(addrs)
@@ -75,20 +76,18 @@ pub(super) fn validate_url(url: &url::Url) -> Result<(), FetchError> {
                 Ok(())
             }
         }
-        Some(url::Host::Ipv4(v4)) => {
-            if is_refused_address(&IpAddr::V4(v4)) {
-                Err(FetchError::Blocked("address not on the public internet"))
-            } else {
-                Ok(())
-            }
-        }
-        Some(url::Host::Ipv6(v6)) => {
-            if is_refused_address(&IpAddr::V6(v6)) {
-                Err(FetchError::Blocked("address not on the public internet"))
-            } else {
-                Ok(())
-            }
-        }
+        Some(url::Host::Ipv4(v4)) => match refusal(&IpAddr::V4(v4)) {
+            Some(reason) => Err(FetchError::AddressRefused(format!(
+                "the address is refused: {reason}"
+            ))),
+            None => Ok(()),
+        },
+        Some(url::Host::Ipv6(v6)) => match refusal(&IpAddr::V6(v6)) {
+            Some(reason) => Err(FetchError::AddressRefused(format!(
+                "the address is refused: {reason}"
+            ))),
+            None => Ok(()),
+        },
     }
 }
 
@@ -103,17 +102,25 @@ thread_local! {
         const { std::cell::Cell::new(false) };
 }
 
-/// Whether a connection to `ip` is refused: the URL guard's verdict on the
-/// address (loopback, private, link-local, shared, multicast and reserved
-/// ranges, the cloud metadata services, and an IPv4 address carried inside an
-/// IPv6 one), and one more range the guard answers by the address inside:
-/// the well-known NAT64 prefix, which lulu refuses whatever it carries.
-fn is_refused_address(ip: &IpAddr) -> bool {
+/// Why a connection to `ip` is refused, or `None` when it is not: the URL
+/// guard's reason for the address (loopback, private, link-local, shared,
+/// multicast and reserved ranges, the cloud metadata services, and an IPv4
+/// address carried inside an IPv6 one), and one more range the guard answers
+/// by the address inside: the well-known NAT64 prefix.
+///
+/// NAT64 is refused whatever it carries, because a translator carries the
+/// address to the network behind it: a public-looking `64:ff9b::` address
+/// reaches whatever that network holds.
+fn refusal(ip: &IpAddr) -> Option<String> {
     #[cfg(test)]
     if ip.to_canonical().is_loopback() && ALLOW_LOOPBACK_FOR_TESTS.with(std::cell::Cell::get) {
-        return false;
+        return None;
     }
-    let behind_translator =
-        matches!(ip, IpAddr::V6(v6) if v6.segments()[..6] == [0x64, 0xff9b, 0, 0, 0, 0]);
-    behind_translator || !guard_url::judge_address(&ip.to_string()).is_safe()
+    if matches!(ip, IpAddr::V6(v6) if v6.segments()[..6] == [0x64, 0xff9b, 0, 0, 0, 0]) {
+        return Some(format!(
+            "a NAT64 translator carries it to the network behind it ({ip})"
+        ));
+    }
+    let assessment = guard_url::judge_address(&ip.to_string());
+    (!assessment.is_safe()).then(|| describe_findings(assessment.findings()))
 }

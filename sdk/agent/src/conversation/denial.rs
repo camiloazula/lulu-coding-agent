@@ -52,7 +52,7 @@ const NOBODY_TO_ASK_INLINE_CODE: &str = "needs the user's approval and this run 
     run the file (`python3 solve.py`).";
 
 /// How the shell guard words a finding for code an interpreter was given on
-/// the line (`python3 -c`, `node -e`, a here-document fed to `python3 -`) that
+/// the line (`python3 -c`, `node -e`, `ruby -e`, `perl -e`, a here-document fed to `python3 -`) that
 /// it could not read whole; `unknown` also covers other lines, so the
 /// reason is what tells them apart. A test reads real lines through the guard
 /// to keep this in step with it.

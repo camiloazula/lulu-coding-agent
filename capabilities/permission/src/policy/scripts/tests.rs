@@ -466,6 +466,80 @@ fn a_python_recipe_is_read_as_inline_code() {
     );
 }
 
+/// A recipe in each language the guard reads as inline code, which writes to
+/// the file `{{target}}` names, with `target` only known when it runs.
+#[test]
+fn an_inline_code_recipe_with_a_value_only_known_when_it_runs_is_unknown() {
+    for (program, code) in [
+        ("python3", "open('{{target}}', 'w').write('x')"),
+        ("ruby", "File.write(\"{{target}}\", \"x\")"),
+        ("perl", "open(my $fh, '>', '{{target}}'); print $fh 'x';"),
+    ] {
+        let workspace = workspace(&[(
+            "justfile",
+            &format!(
+                "target := env_var('HOME') / '.bashrc'\n\nwrite:\n    #!/usr/bin/env {program}\n    {code}\n"
+            ),
+        )]);
+        assert_eq!(
+            found(workspace.path(), "just write"),
+            [(
+                Rule::Unknown,
+                "the recipe \"write\" runs code with a value only known when it runs".to_string()
+            )],
+            "{program}"
+        );
+    }
+}
+
+#[test]
+fn an_inline_code_recipe_with_a_known_value_is_read_with_it() {
+    let workspace = workspace(&[(
+        "justfile",
+        "target := '.bashrc'\n\nwrite:\n    #!/usr/bin/env ruby\n    File.write(\"{{target}}\", \"{{{{x}}\")\n",
+    )]);
+    each_clean(workspace.path(), &["just write"]);
+}
+
+#[test]
+fn a_ruby_recipe_that_requires_a_library_is_unknown_and_one_that_prints_is_clean() {
+    for library in ["json", "fileutils"] {
+        let workspace = workspace(&[(
+            "justfile",
+            &format!("rb:\n    #!/usr/bin/env ruby\n    require \"{library}\"\n    puts 1\n"),
+        )]);
+        let found = found(workspace.path(), "just rb");
+        assert!(
+            !found.is_empty()
+                && found.iter().all(|(rule, reason)| *rule == Rule::Unknown
+                    && reason.starts_with("the recipe \"rb\"")),
+            "{library}: {found:?}"
+        );
+    }
+    let workspace = workspace(&[("justfile", "rb:\n    #!/usr/bin/env ruby\n    puts 1\n")]);
+    each_clean(workspace.path(), &["just rb"]);
+}
+
+#[test]
+fn a_nodejs_or_bun_recipe_is_read_as_inline_code() {
+    for program in ["nodejs", "bun"] {
+        let workspace = workspace(&[(
+            "justfile",
+            &format!(
+                "js:\n    #!/usr/bin/env {program}\n    require('fs').rmSync(require('os').homedir(), {{ recursive: true }})\n"
+            ),
+        )]);
+        let found = found(workspace.path(), "just js");
+        assert!(
+            !found.is_empty()
+                && found
+                    .iter()
+                    .all(|(_, reason)| reason.starts_with("the recipe \"js\"")),
+            "{program}: {found:?}"
+        );
+    }
+}
+
 #[test]
 fn the_justfile_is_found_and_chosen_as_just_finds_it() {
     let workspace = workspace(&[
