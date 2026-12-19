@@ -1341,6 +1341,12 @@ matches"), or the pattern as code ("5 `plugins`", "344 unwrap( in all"). A zero
 the count rule leaves alone for this reason is still held to the cut: "`fixme`
 was not found" after a `| head` cut bounces.
 
+The bounce names what searched: the command, in backticks, for a `bash` line
+(`` `grep -c TODO src/a.rs` found 3 hit(s) ``), the tool for a structured search
+(``a `text_search` for it found 3 hit(s)``), "at least" for a floor, and several
+searches joined with "and". It asks the model to report the count the search
+found, or to say what its number counts when that is not the search's matches.
+
 A line R10 cannot count can still be one whose search `| head` certainly cut:
 `capabilities_core::head_cuts` splits a line's output at the banners it
 echoed, and a pipeline whose stretch of output is exactly its `head`'s N

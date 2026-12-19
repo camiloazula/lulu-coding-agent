@@ -9,7 +9,13 @@ async fn contradicted_count_holds_a_count_to_what_a_shell_search_printed() {
     let capability = GroundingCapability::new();
     printed(&capability, "grep -c TODO src/a.rs", "3", false).await;
     match verdict(&capability, "There are 12 todo matches in `src/a.rs`.").await {
-        OutputVerdict::Retry(message) => assert!(message.contains("found 3 hit(s)"), "{message}"),
+        OutputVerdict::Retry(message) => {
+            assert!(message.contains("found 3 hit(s)"), "{message}");
+            assert!(
+                message.contains("`grep -c TODO src/a.rs` found 3 hit(s)"),
+                "{message}"
+            );
+        }
         OutputVerdict::Accept => panic!("expected a bounce on a count the grep contradicts"),
     }
     assert!(!is_retry(

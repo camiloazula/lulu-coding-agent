@@ -98,6 +98,10 @@ async fn before_finish_bounces_a_fabricated_nonzero_count() {
         OutputVerdict::Retry(message) => {
             assert!(message.contains("12"), "{message}");
             assert!(message.contains("found 3 hit(s)"), "{message}");
+            assert!(
+                message.contains("a `text_search` for it found 3 hit(s)"),
+                "{message}"
+            );
         }
         OutputVerdict::Accept => panic!("expected retry on a fabricated count"),
     }

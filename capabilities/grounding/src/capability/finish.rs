@@ -12,7 +12,7 @@ use crate::claims::{claims_success, discloses_unverified};
 use crate::claims_pass::{self, PassInput};
 use crate::feedback::{self, one_bounce};
 use crate::ledger::reads::ShellView;
-use crate::ledger::{Ledger, Observation, SearchHits};
+use crate::ledger::{CountedSearch, Ledger, Observation};
 use crate::rules::partial_read::{partial_read_feedback, partial_read_stands};
 use crate::rules::unread_spill::{unread_spill_feedback, TurnEvidence};
 use crate::rules::{self, missing_file::missing_file_feedback};
@@ -172,14 +172,7 @@ impl ReadsSeen {
 /// pattern supports it; a capped search supports any claim at or above
 /// its floor. One problem per pattern, the first sentence that has it.
 fn contradicted_count(grounding: &GroundingCapability, lower: &str) -> Vec<String> {
-    let searches: Vec<(String, SearchHits, bool)> = {
-        let ledger = grounding.lock();
-        ledger
-            .searches()
-            .filter(|(pattern, _, _)| !pattern.is_empty())
-            .map(|(pattern, hits, shell)| (pattern.to_ascii_lowercase(), hits, shell))
-            .collect()
-    };
+    let searches: Vec<CountedSearch> = grounding.lock().searches().collect();
     feedback::contradicted_count_feedback(lower, &searches)
 }
 

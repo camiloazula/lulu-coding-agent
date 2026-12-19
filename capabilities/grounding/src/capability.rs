@@ -308,12 +308,9 @@ impl GroundingCapability {
         let ledger = self.lock();
         let mut counted = Vec::new();
         let mut complete = Vec::new();
-        for (pattern, hits, _) in ledger.searches() {
-            let pattern = pattern.to_lowercase();
-            if pattern.is_empty() {
-                continue;
-            }
-            if hits.complete && !hits.cut_output {
+        for search in ledger.searches() {
+            let pattern = search.pattern.to_lowercase();
+            if search.hits.complete && !search.hits.cut_output {
                 complete.push(pattern.clone());
             }
             counted.push(pattern);
