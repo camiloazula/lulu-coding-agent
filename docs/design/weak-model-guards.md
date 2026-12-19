@@ -1351,9 +1351,9 @@ searches joined with "and". It asks the model to report the count the search
 found, or to say what its number counts when that is not the search's matches.
 
 The same problem goes back once a turn (`Claims::counts_bounced`): a model that
-stands by a count it counted another way, and says so, is not sent back for it
-again, and another wrong count is a new problem. The unverified-change rules
-(R6) are not held to this: they bounce each time.
+stands by a count it counted another way is not sent back for it again, and
+another wrong count is a new problem. The unverified-change rules (R6) are not
+held to this: they bounce each time.
 
 A line R10 cannot count can still be one whose search `| head` certainly cut:
 `capabilities_core::head_cuts` splits a line's output at the banners it

@@ -188,10 +188,20 @@ fn serve(
     cfg.set_permission_mode(script.mode());
     let seen = FakeAgent::spawn(script, op_rx, event_tx);
     let cfg = Arc::new(cfg);
-    let state = AcpState::new(
-        StateSeed { op_tx, event_rx, model: model.map(|model| model.parse().unwrap()), cfg: cfg.clone(), global_config: // A saved default lands in the scenario's own folder.
-        GlobalConfig { home: lulu_home(&dir.0), ..GlobalConfig::new(cfg, dir.0.join("config.yaml")) }, memory: store.clone(), registry },
-    );
+    // A saved default lands in the scenario's own folder.
+    let global_config = GlobalConfig {
+        home: lulu_home(&dir.0),
+        ..GlobalConfig::new(cfg.clone(), dir.0.join("config.yaml"))
+    };
+    let state = AcpState::new(StateSeed {
+        op_tx,
+        event_rx,
+        model: model.map(|model| model.parse().unwrap()),
+        cfg,
+        global_config,
+        memory: store.clone(),
+        registry,
+    });
     let (agent_side, client_side) = Channel::duplex();
     let server = tokio::spawn(serve_on(agent_side, state.clone()));
     let harness = Harness {

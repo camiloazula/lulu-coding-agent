@@ -61,6 +61,7 @@ fn bash_obs(command: &str, exit: i32, diag: &str) -> Observation {
 }
 
 mod claims_pass;
+mod count_claims;
 mod edits_and_install;
 mod finish_gates;
 mod missing_file;
