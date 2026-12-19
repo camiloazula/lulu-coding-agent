@@ -252,8 +252,8 @@ model:
   dropped before an answer read as `Unattended`, since to the model they are
   the same situation. Every answer other than an allow is a denial, whichever
   words it carries: a new answer is never an allow.
-- **Inline code.** `python3 -c`, `node -e` and a here-document fed to
-  `python3 -` ask when the guard cannot read the code whole (rule `unknown`,
+- **Inline code.** `python3 -c`, `node -e`, `ruby -e`, `perl -e` and a
+  here-document fed to `python3 -` ask when the guard cannot read the code whole (rule `unknown`,
   reason `runs code the guard does not read`, in full or `fully`). In one-shot
   a small model sent new inline code until its budget ran out, since "do the
   task another way" named no other way. The second sentence says the way: a
@@ -507,12 +507,13 @@ it.
   given on the line, a parameter's default or a plain string assigned at the
   top; anything else is a value only known when it runs, which the guard
   judges as it judges `$X`. A `#!` or `[script]` recipe is one script: a shell
-  read as one, Python or JavaScript read by the guard as inline code. Aliases,
+  read as one, Python, JavaScript, Ruby or Perl read by the guard as inline
+  code. Aliases,
   literal imports and `[unix]`-style system attributes are followed;
   `--dry-run`, `--list` and the like run nothing.
 - **Not read**, and trusted: Makefiles (make's own language, with
   its variables and includes), `cargo run`, `xtask`, `deno task`, a module's
-  recipes (`mod`), an interpreter with a language of its own (`ruby`, `nu`),
+  recipes (`mod`), an interpreter with a language of its own (`nu`, `lua`),
   and a workspace filter (`npm -w`, `pnpm --filter`, `--recursive`), which
   runs another package's scripts. A global install runs none of this
   package's.
@@ -531,9 +532,7 @@ it.
   no finding and run.
 
 Reading costs a parse of the line per `bash` call, and the files only when it
-runs a runner: on an M-series Mac, a release build, about 30 µs for a line
-with no runner and under 150 µs for `npm run wipe` or `just clean`, beside the
-guard's own 170 to 250 µs for the call.
+runs a runner, beside the guard's own parse of the call.
 
 ### Files
 
