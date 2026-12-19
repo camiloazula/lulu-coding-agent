@@ -44,7 +44,10 @@ pub use plugin::{Component, Discovered, Finding, Found, Plugin, Rejection, Rung,
 pub use runner::{
     describe, run_hook, AsyncProcesses, AsyncStart, HookOutcome, ProtocolError, Reason, RunContext,
 };
-pub use skill_roots::{mcp_servers, session_mcp_servers, session_skill_roots, skill_roots};
+pub use skill_roots::{
+    mcp_servers, session_mcp_servers, session_mcp_servers_in, session_skill_roots,
+    session_skill_roots_in, skill_roots,
+};
 pub use source::{Source, DEFAULT_REGISTRY};
 pub use status::{list_table, state_of, status_rows, PluginState};
 pub use trust::{content_hash, hash_pinned, switch_key, trust_key, PinWatch};

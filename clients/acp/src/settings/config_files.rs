@@ -29,6 +29,8 @@ pub(crate) struct ConfigFiles {
     /// Where [`Self::global_config`] is saved: the client's choice, the
     /// user's `config.yaml` in the Lulu home for `lulu acp`.
     pub(crate) config_file: std::path::PathBuf,
+    /// The home the server's plugins live in: Lulu's own for `lulu acp`.
+    pub(crate) home: agent::StorageDirs,
 }
 
 /// The user-global config ACP edits, and the file it is saved to: the
@@ -36,15 +38,30 @@ pub(crate) struct ConfigFiles {
 pub(crate) struct GlobalConfig {
     pub(crate) config: Arc<Config>,
     pub(crate) file: std::path::PathBuf,
+    /// The home the server's plugins live in.
+    pub(crate) home: agent::StorageDirs,
 }
 
 impl GlobalConfig {
-    pub(crate) const fn new(cfg: Arc<Config>, file: std::path::PathBuf) -> Self {
-        Self { config: cfg, file }
+    pub(crate) fn new(cfg: Arc<Config>, file: std::path::PathBuf) -> Self {
+        Self {
+            config: cfg,
+            file,
+            home: agent::StorageDirs::lulu_home(),
+        }
     }
 }
 
 impl AcpState {
+    /// Where the plugins of a session in `workspace_dirs` are: the server's
+    /// home, and the session's project.
+    pub(crate) fn plugin_roots(
+        &self,
+        workspace_dirs: &[std::path::PathBuf],
+    ) -> capability_plugins::Roots {
+        capability_plugins::Roots::in_storage(&self.config_files.home, workspace_dirs)
+    }
+
     pub(crate) fn current_config(&self) -> Config {
         self.config_files
             .config

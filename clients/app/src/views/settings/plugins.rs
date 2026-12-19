@@ -328,6 +328,7 @@ impl SettingsSheet {
             command,
             &Place {
                 config: &config,
+                home: agent::StorageDirs::lulu_home(),
                 profile: at.profile,
                 workspace_dirs: &at.folders,
                 skill_names: Some(capability_skills::skill_names),
@@ -348,6 +349,7 @@ impl SettingsSheet {
             command,
             &Place {
                 config: &config,
+                home: agent::StorageDirs::lulu_home(),
                 profile: at.profile,
                 workspace_dirs: &at.folders,
                 skill_names: Some(capability_skills::skill_names),
@@ -373,6 +375,7 @@ impl SettingsSheet {
         let (config, at) = (self.backend.saver.config(), self.skills_at(cx));
         let step = removal.confirm(&Place {
             config: &config,
+            home: agent::StorageDirs::lulu_home(),
             profile: at.profile,
             workspace_dirs: &at.folders,
             skill_names: Some(capability_skills::skill_names),

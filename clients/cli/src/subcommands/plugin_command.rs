@@ -353,6 +353,7 @@ fn remove(name: &str, yes: bool, data: bool, env: &Env, streams: &mut Streams<'_
     let Streams { input, out, err } = streams;
     let place = Place {
         config: &env.config,
+        home: agent::StorageDirs::lulu_home(),
         profile: agent::config::Profile::Off,
         workspace_dirs: &env.workspace,
         skill_names: None,

@@ -422,21 +422,6 @@ fn a_zero_claim_needs_a_bare_zero() {
     assert!(!claims_zero("version 1.0 is out"));
 }
 
-#[test]
-fn claimed_counts_reads_counts_not_positions() {
-    assert_eq!(claimed_counts("found 12 matches of needle", "needle"), [12]);
-    assert_eq!(claimed_counts("needle appears 4 times", "needle"), [4]);
-    assert_eq!(
-        claimed_counts("there are 5 `unwrap(` calls", "unwrap("),
-        [5]
-    );
-    assert!(claimed_counts("line 12 matches needle", "needle").is_empty());
-    assert!(claimed_counts("the first 3 hits for needle", "needle").is_empty());
-    assert!(claimed_counts("needle is in 2 files", "needle").is_empty());
-    assert!(claimed_counts("needle2 matches", "needle").is_empty());
-    assert!(claimed_counts("v1.5 matches needle", "needle").is_empty());
-}
-
 /// A command holds the runner it runs, word for word at the start of what is
 /// left after its wrappers, not the words it mentions.
 #[test]

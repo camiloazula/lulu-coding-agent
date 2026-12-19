@@ -100,6 +100,8 @@ struct Fx {
     _turn: MutexGuard<'static, ()>,
     workspace: TempDir,
     dirs: Vec<PathBuf>,
+    /// The Lulu home of the process, as a [`Place`] takes it.
+    home: StorageDirs,
     skills: Arc<SkillsCapability>,
     mcp: Arc<McpCapability>,
     plugins: Arc<PluginsCapability>,
@@ -125,6 +127,7 @@ impl Fx {
         Self {
             _turn: turn,
             dirs: vec![workspace.path().to_path_buf()],
+            home: StorageDirs::at(lulu_home()),
             plugins: Arc::new(
                 PluginsCapability::with_storage(StorageDirs::at(lulu_home())).without_sandbox(),
             ),
@@ -208,6 +211,7 @@ impl Fx {
     fn place<'a>(&'a self, cfg: &'a Config) -> Place<'a> {
         Place {
             config: cfg,
+            home: self.home.clone(),
             profile: Profile::Off,
             workspace_dirs: &self.dirs,
             skill_names: Some(capability_skills::skill_names),

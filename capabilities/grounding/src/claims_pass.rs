@@ -24,7 +24,7 @@ use super::citations::{
     calls, citations, claims_non_test, is_test_line, named_lines, quote_windows, quoted_calls,
     Citation, Resolved, Resolver,
 };
-use super::claims::claims_zero;
+use super::claims::{claims_zero, speaks_of_search};
 use super::cut_claims::claims_only_in_tests;
 use super::feedback::discloses_cut;
 use super::ledger::reads::ReadSpan;
@@ -57,6 +57,8 @@ pub(super) struct PassInput {
     pub(super) cut: Vec<Vec<String>>,
     /// The patterns the count rule holds the answer to (lowercase).
     pub(super) counted: Vec<String>,
+    /// Of those, the ones written in capitals (`TODO`).
+    pub(super) counted_in_capitals: Vec<String>,
     /// The patterns a search printed all the matches of (lowercase).
     pub(super) complete: Vec<String>,
     pub(super) roots: Vec<PathBuf>,
@@ -235,7 +237,10 @@ fn cut_claim(issues: &mut Vec<Issue>, input: &PassInput, place: &Place, sentence
     let named = input.cut.iter().flatten().find(|name| {
         names_pattern(&lower, name)
             // A zero the count rule holds is its own.
-            && !(zero && !only_tests && input.counted.contains(name))
+            && !(zero
+                && !only_tests
+                && input.counted.contains(name)
+                && speaks_of_search(&lower, name, input.counted_in_capitals.contains(name)))
     });
     let Some(name) = named else {
         return;

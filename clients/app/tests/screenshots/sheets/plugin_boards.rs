@@ -43,6 +43,7 @@ pub(crate) fn plugins_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
         let config = rig.saver.config();
         let place = Place {
             config: &config,
+            home: agent::StorageDirs::lulu_home(),
             profile: config.profile(),
             workspace_dirs: std::slice::from_ref(&folder),
             skill_names: None,

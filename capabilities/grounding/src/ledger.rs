@@ -8,6 +8,7 @@ use capabilities_core::history::ReadCoverage;
 use capabilities_core::ToolIdentity;
 use serde_json::Value;
 
+use crate::claims::is_in_capitals;
 use crate::limits::{truncate, MAX_TARGET_LEN};
 use crate::rules::unread_spill::norm_at;
 
@@ -52,7 +53,8 @@ pub(super) struct Observation {
     /// contradicted-count rule checks a count claim against.
     pub(super) hits: Option<SearchHits>,
     /// What a `bash` search line (`grep -rn x . | head -30`) counted, one entry
-    /// for each pattern it can be told apart by (see [`super::shell_search`]):
+    /// for each pattern, as written, it can be told apart by (see
+    /// [`super::shell_search`]):
     /// the contradicted-count rule holds a claim to these as it does to a
     /// `text_search`. Empty for any other call.
     pub(super) shell_hits: Vec<(String, SearchHits)>,
@@ -270,33 +272,61 @@ impl Ledger {
         })
     }
 
-    /// `(pattern, hits, from_shell)` for every `text_search`/`ast_search` call
-    /// and `bash` search line this run that reported a count — what the
-    /// contradicted-count rule checks a count claim against. `from_shell` marks
-    /// the lines of a `bash` search, whose pattern is a string the model typed
-    /// into a command, not the subject of a tool built to search: the
-    /// contradicted-count rule holds a sentence to one only when the sentence
-    /// names it ([`super::shell_search::names_pattern`]). A plain scan (not
-    /// incrementally maintained like `last_verify`): searches are rare per
-    /// turn, so there's no hot-path cost to justify the extra bookkeeping the
-    /// bash-exit fields carry.
-    pub(super) fn searches(&self) -> impl Iterator<Item = (&str, SearchHits, bool)> {
+    /// Every `text_search`/`ast_search` call and `bash` search line this run
+    /// that reported a count, with what searched: what the contradicted-count
+    /// rule checks a count claim against. The pattern of a `bash` search is a
+    /// string the model typed into a command, not the subject of a tool built
+    /// to search: the contradicted-count rule holds a sentence to one only when
+    /// the sentence names it ([`super::shell_search::names_pattern`]) and speaks
+    /// of a search ([`super::claims::speaks_of_search`]). A search with no
+    /// pattern is left out. A plain scan (not incrementally maintained like
+    /// `last_verify`): searches are rare per turn, so there's no hot-path cost
+    /// to justify the extra bookkeeping the bash-exit fields carry.
+    pub(super) fn searches(&self) -> impl Iterator<Item = CountedSearch> + '_ {
         let structured = self.observations.iter().filter_map(|observation| {
-            if !ToolIdentity::parse(&observation.tool).is_some_and(ToolIdentity::is_search) {
-                return None;
-            }
-            Some((
-                observation.target.as_deref().unwrap_or(""),
-                observation.hits?,
-                false,
-            ))
+            let tool = ToolIdentity::parse(&observation.tool).filter(|tool| tool.is_search())?;
+            let written = observation.target.as_deref()?;
+            Some(CountedSearch {
+                pattern: written.to_ascii_lowercase(),
+                in_capitals: is_in_capitals(written),
+                hits: observation.hits?,
+                by: SearchedBy::Tool(tool),
+            })
         });
         let shell = self.observations.iter().flat_map(|observation| {
             observation
                 .shell_hits
                 .iter()
-                .map(|(pattern, hits)| (pattern.as_str(), *hits, true))
+                .map(|(written, hits)| CountedSearch {
+                    pattern: written.to_ascii_lowercase(),
+                    in_capitals: is_in_capitals(written),
+                    hits: *hits,
+                    by: SearchedBy::Shell(observation.target.clone().unwrap_or_default()),
+                })
         });
-        structured.chain(shell)
+        structured
+            .chain(shell)
+            .filter(|search| !search.pattern.is_empty())
     }
+}
+
+/// One search that reported a count ([`Ledger::searches`]).
+#[derive(Clone, Debug)]
+pub(super) struct CountedSearch {
+    /// What it searched for, in ASCII lowercase.
+    pub(super) pattern: String,
+    /// Whether it was written in capitals ([`is_in_capitals`]): `TODO` is
+    /// searched for as code, where `todo` may be a word of prose.
+    pub(super) in_capitals: bool,
+    pub(super) hits: SearchHits,
+    pub(super) by: SearchedBy,
+}
+
+/// What ran a search.
+#[derive(Clone, Debug)]
+pub(super) enum SearchedBy {
+    /// A structured search tool.
+    Tool(ToolIdentity),
+    /// A `bash` search line: its command.
+    Shell(String),
 }

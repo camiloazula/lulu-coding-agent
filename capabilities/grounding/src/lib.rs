@@ -49,7 +49,13 @@
 //!   [`FinishHooks::before_finish`] bounces a sentence that claims a count,
 //!   zero or nonzero, for a pattern that a `text_search` or `ast_search` THIS
 //!   TURN contradicts — e.g. "0 `.unwrap()` calls" right after a search for
-//!   `unwrap(` returned hits, or "12 matches" when it found 3. A search that
+//!   `unwrap(` returned hits, or "12 matches" when it found 3. A sentence is
+//!   held to a search only when it speaks of it (`claims::speaks_of_search`):
+//!   it quotes the pattern as code, the pattern is no plain words or was
+//!   written in capitals (`TODO`), it has a word of search (`matches`,
+//!   `results`, `times`) or a noun of code follows the pattern.
+//!   "5 plugins installed" after a search for `plugins` is a count of plugins,
+//!   not of what the search found. A search that
 //!   stopped at its limit (its result says `truncated`, or does not say) gives
 //!   a floor, not a total: it contradicts a smaller claim, never a larger one.
 //!   A `bash` search line (`grep -c`, `grep -rn … | wc -l`, `rg`, behind a `cd`
@@ -64,7 +70,9 @@
 //!   answer or in the prose the turn wrote (the claims pass, below). Only fires
 //!   on a direct contradiction against this turn's own tool result, never on an
 //!   unverified claim with no matching search to check it against (that would
-//!   be a much fuzzier, higher-false-positive check).
+//!   be a much fuzzier, higher-false-positive check). The bounce names the
+//!   command or tool that searched and what it found, and the same problem
+//!   goes back once a turn.
 //! - **Unread spill: cited spilled content that was never read.** Oversized
 //!   tool results are spilled to disk with only a head+tail excerpt in context
 //!   (see `capabilities_core::spill`). [`FinishHooks::before_finish`] bounces
@@ -190,7 +198,7 @@ use capabilities_core::{spill, OutputVerdict};
 #[cfg(test)]
 use claims::{
     claimed_counts, claims_code_change, claims_success, claims_zero, discloses_unverified,
-    is_verify_command, verify_hints,
+    is_in_capitals, is_verify_command, speaks_of_search, verify_hints,
 };
 #[cfg(test)]
 use ledger::{Observation, ShellEffect};

@@ -120,6 +120,7 @@ impl AcpState {
                     config: StdMutex::new((*cfg).clone()),
                     global_config: StdMutex::new((*global_config.config).clone()),
                     config_file: global_config.file,
+                    home: global_config.home,
                 },
                 sent_options: SentOptions {
                     sent_option_ids: StdMutex::new(BTreeMap::new()),

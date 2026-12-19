@@ -99,9 +99,9 @@ const CUT: &str = "Your previous answer was cut off at the token limit — it is
 /// [`searched_missed_and_read_in_part`], from the count on.
 fn claim_problems(spill: &str) -> String {
     format!(
-        "Your answer claims 0 for `unwrap(`, but a search for that pattern this turn found 3 \
-         hit(s). Don't report a count that contradicts your own tool result from this turn — \
-         report the real count.\n\n\
+        "Your answer claims 0 for `unwrap(`, but a `text_search` for it found 3 hit(s) this \
+         turn. Report the count the search found, or say what your number counts if it is not \
+         that search's matches.\n\n\
          4. Your answer names `{spill}`, a saved output you did not read: only its start and \
          end were shown to you. `read` the part you need and check it before you finish.\n\n\
          5. `src/views.rs` was not found, and you have not looked at `src`. `read` it, or say \
@@ -205,9 +205,9 @@ async fn the_words_of_a_count_the_searches_do_not_back() {
     match verdict(&grounding, "There are 12 `unwrap(` calls.").await {
         OutputVerdict::Retry(text) => assert_eq!(
             text,
-            "Your answer claims 12 for `unwrap(`, but a search for that pattern this turn found \
-             3 hit(s). Don't report a count that contradicts your own tool result from this \
-             turn — report the real count."
+            "Your answer claims 12 for `unwrap(`, but a `text_search` for it found 3 hit(s) this \
+             turn. Report the count the search found, or say what your number counts if it is \
+             not that search's matches."
         ),
         OutputVerdict::Accept => panic!("the search found 3"),
     }
@@ -215,8 +215,8 @@ async fn the_words_of_a_count_the_searches_do_not_back() {
     match verdict(&grounding, "There are 2 `unwrap(` calls.").await {
         OutputVerdict::Retry(text) => assert!(
             text.starts_with(
-                "Your answer claims 2 for `unwrap(`, but a search for that pattern this turn \
-                 found at least 3 hit(s)."
+                "Your answer claims 2 for `unwrap(`, but a `text_search` for it found at least \
+                 3 hit(s) this turn."
             ),
             "{text}"
         ),
@@ -234,10 +234,10 @@ async fn the_words_of_a_count_the_searches_do_not_back() {
     match verdict(&grounding, "There are zero fixme comments.").await {
         OutputVerdict::Retry(text) => assert_eq!(
             text,
-            "Your answer claims zero/none for `fixme`, but the command that searched for it \
-             this turn printed only part of its matches (`| head`, or a cut output), so what it \
-             shows says nothing of the rest. Search again without the cut, or say the result \
-             was only the first matches."
+            "Your answer claims zero/none for `fixme`, but `grep -rn 'todo\\|fixme' src | head -3` \
+             printed only part of its matches (`| head`, or a cut output), so what it shows \
+             says nothing of the rest. Search again without the cut, or say the result was \
+             only the first matches."
         ),
         OutputVerdict::Accept => panic!("a zero from a cut output"),
     }

@@ -124,7 +124,8 @@ pub(super) async fn skills_command(
     let workspace_dirs = state.skills_folders(session_id);
     let config = state.current_config();
     let profile = state.session_profile(conversation);
-    let plugin_roots = capability_plugins::session_skill_roots(&config, &workspace_dirs);
+    let plugin_roots =
+        capability_plugins::session_skill_roots_in(&config, &state.plugin_roots(&workspace_dirs));
     let place = Place {
         config: &config,
         profile,
@@ -142,7 +143,10 @@ pub(super) async fn skills_command(
                 return Ok(format!("Kept skill {}.", removal.name));
             }
             let config = state.current_config();
-            let plugin_roots = capability_plugins::session_skill_roots(&config, &workspace_dirs);
+            let plugin_roots = capability_plugins::session_skill_roots_in(
+                &config,
+                &state.plugin_roots(&workspace_dirs),
+            );
             removal.confirm(&Place {
                 config: &config,
                 profile,
@@ -191,7 +195,10 @@ pub(super) async fn plugins_command(
         // Each plugin also lists the keys its servers are owed, in the
         // words `/status` prints: a missing one is said under it.
         Command::Open(text) => {
-            let mut entries = capability_plugins::sheet::entries(&config, &workspace_dirs);
+            let mut entries = capability_plugins::sheet::entries_in(
+                &config,
+                &state.plugin_roots(&workspace_dirs),
+            );
             state.add_plugin_key_notes(&mut entries).await;
             return Ok(capability_plugins::sheet::listing(&entries, &text));
         }
@@ -199,6 +206,7 @@ pub(super) async fn plugins_command(
             command,
             &Place {
                 config: &config,
+                home: state.config_files.home.clone(),
                 profile,
                 workspace_dirs: &workspace_dirs,
                 skill_names: Some(capability_skills::skill_names),
@@ -213,6 +221,7 @@ pub(super) async fn plugins_command(
             let config = state.current_config();
             removal.confirm(&Place {
                 config: &config,
+                home: state.config_files.home.clone(),
                 profile,
                 workspace_dirs: &workspace_dirs,
                 skill_names: Some(capability_skills::skill_names),

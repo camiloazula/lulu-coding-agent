@@ -520,6 +520,7 @@ impl SessionView {
                     plugins::ops::Command::Switch { name, on },
                     &plugins::ops::Place {
                         config: &config,
+                        home: agent::StorageDirs::lulu_home(),
                         profile: at.profile,
                         workspace_dirs: &at.folders,
                         skill_names: None,

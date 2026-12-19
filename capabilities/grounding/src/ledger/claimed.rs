@@ -13,6 +13,9 @@ pub(crate) struct Claims {
     /// The keys of the claims-pass problems put to the model this turn: each
     /// goes back once ([`crate::claims_pass::Issue::key`]).
     pub(crate) claims_bounced: HashSet<String>,
+    /// The count problems sent back this turn: an identical one goes back
+    /// once ([`crate::feedback::contradicted_count_feedback`]).
+    pub(crate) counts_bounced: HashSet<String>,
     /// The answer the claims pass last read and what it found, until the
     /// next tool call: the finish note reuses it rather than run the pass
     /// again on the same answer.

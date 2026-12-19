@@ -1328,6 +1328,33 @@ words (no regex), and a line the output cannot be read for (a second search,
 `sort`, `uniq`, `awk`, context lines, `-v`, `-l`, a heredoc, a redirect)
 abstains: an unread line is never a contradicted one.
 
+R10 holds a sentence to a search only when the sentence speaks of it, not of
+the things the pattern names. "5 plugins installed" after `grep -rn plugins f`
+that printed 11 lines is a true count of plugins, not a claim about the grep.
+A sentence speaks of a search when it quotes the pattern as code (backticks or
+double quotes), when the pattern is not plain words (`unwrap(`, `foo_bar`) or
+was written in capitals (`TODO`, `FIXME`: two letters or more, none lowercase),
+when it has a word of search (`matches`, `hits`, `occurrences`, `usages`,
+`references`, `results`, `instances`, `times`, `appears`, `occurs`), or when a
+noun of code follows the pattern (`todo comments`, `unwrap calls`, `todo
+lines`). A number is a count of matches when a count noun follows it ("12
+matches"), or the pattern and then such a noun ("5 unwrap matches"), or the
+pattern as code ("5 `plugins`", "344 unwrap( in all", "3 TODOs"). A pattern in
+capitals is named by its plural too ("TODOs"). A zero
+the count rule leaves alone for this reason is still held to the cut: "`fixme`
+was not found" after a `| head` cut bounces.
+
+The bounce names what searched: the command, in backticks, for a `bash` line
+(`` `grep -c TODO src/a.rs` found 3 hit(s) ``), the tool for a structured search
+(``a `text_search` for it found 3 hit(s)``), "at least" for a floor, and several
+searches joined with "and". It asks the model to report the count the search
+found, or to say what its number counts when that is not the search's matches.
+
+The same problem goes back once a turn (`Claims::counts_bounced`): a model that
+stands by a count it counted another way is not sent back for it again, and
+another wrong count is a new problem. The unverified-change rules (R6) are not
+held to this: they bounce each time.
+
 A line R10 cannot count can still be one whose search `| head` certainly cut:
 `capabilities_core::head_cuts` splits a line's output at the banners it
 echoed, and a pipeline whose stretch of output is exactly its `head`'s N
@@ -1405,10 +1432,15 @@ so it was never checked. The check runs whether or not the turn worked.
 lines a tool showed this session: a `read`'s `excerpt_ranges`, a search's
 hits, the line of each name a `repo_map` lists, a `path:N` a `bash` line
 printed (`grep -rn`, a compiler's `-->`), the `12:text` lines of a `grep -n`
-or `rg -n` of one file (the line is that one search, then only `head`,
-`tail` or a search with no `-n`, `-c` or `-o`), a `cat`, `sed -n 'a,bp'` or
-`head -n N` of the file (one that is there: a `sed -n` of a missing file
-showed nothing), a file the model wrote or edited (all of it). A `bash`
+or `rg -n` of one file, since it prints no file name (BSD and macOS grep print
+none for one operand even with `-r`; GNU grep's `-r` prints `path:N:`, which
+the `path:N` scan reads; a line that starts with the file's own name and a `:`
+is not read as a `N:` line; the line is that one search, then only `head`,
+`tail`, `sed -n 'a,bp'` or a search with no `-n`, `-c` or `-o`), the numbered
+lines of a `cat -n f` or `nl -ba -p f` (without `-p`, `nl` counts from 1 again
+at a page delimiter) kept by those same filters (`cat -n f | sed -n
+'17,28p'`), a `cat`, `sed -n 'a,bp'` or `head -n N` of the file (one that is
+there: a `sed -n` of a missing file showed nothing), a file the model wrote or edited (all of it). A `bash`
 line's output counts whatever its exit: a search that printed its hits and
 then failed on a missing folder showed them. A count from a line whose
 pipeline had a stage exit 2 or more (`grep -rn x src nothere | wc -l`
@@ -1837,7 +1869,8 @@ R6b, R6c and the test-file refusal read the outstanding failure:
 - R5 (a change claimed with no `write` or `edit`), R8 (an answer cut at the
   token limit), R10 (a count a search this turn contradicts, from a
   `text_search`, an `ast_search` or a `bash` search line, or none / only in
-  tests from a search `| head` cut), R13 (a whole claimed of a file read in
+  tests from a search `| head` cut; the same count problem goes back once a
+  turn), R13 (a whole claimed of a file read in
   part, once a turn) and R14 (a citation of lines no tool showed of a file
   one did show, of no file, or of lines that do not hold the call it
   quotes) are bounces of the
