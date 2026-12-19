@@ -3,7 +3,7 @@
 
 use capabilities_core::{history::shown_command, OutputVerdict};
 
-use crate::claims::{claimed_counts, claims_zero};
+use crate::claims::{claimed_counts, claims_zero, speaks_of_search};
 use crate::ledger::{Observation, SearchHits};
 use crate::shell_search::names_pattern;
 
@@ -147,6 +147,11 @@ pub(super) fn contradicted_count_feedback(
                 continue;
             }
             if shell_only && !names_pattern(sentence, pattern) {
+                continue;
+            }
+            // "5 plugins installed" after a `grep plugins` is a count of
+            // plugins, not of what the search printed.
+            if !speaks_of_search(sentence, pattern) {
                 continue;
             }
             let zero_contradicted =

@@ -164,9 +164,11 @@ impl ReadsSeen {
 /// `text_search`/`ast_search` THIS TURN contradicts: zero/none when it found
 /// hits (e.g. "0 `.unwrap()` calls" right after a search for `unwrap(`
 /// returned hits), or a number it did not find ("12 matches" when it
-/// found 3). Checked sentence-by-sentence, not over the whole answer, so
-/// an unrelated count elsewhere in the same report can't be blamed on a
-/// different pattern's search. A claim stands if any search for the
+/// found 3). A sentence is held to a search only when it speaks of it, not of
+/// the things the pattern names ("5 plugins installed" is no count of what a
+/// search for `plugins` found). Checked sentence-by-sentence, not over the
+/// whole answer, so an unrelated count elsewhere in the same report can't be
+/// blamed on a different pattern's search. A claim stands if any search for the
 /// pattern supports it; a capped search supports any claim at or above
 /// its floor. One problem per pattern, the first sentence that has it.
 fn contradicted_count(grounding: &GroundingCapability, lower: &str) -> Vec<String> {

@@ -197,13 +197,9 @@ pub(super) const COMMON_WORDS: [&str; 24] = [
     "line", "main", "call",
 ];
 
-/// Whether `sentence` (lowercase) is about `pattern`, a pattern a `bash` search
-/// line used. A sentence that quotes it as code (backticks or double quotes)
-/// is about it. Otherwise it must hold it as a whole word, not a plural, and
-/// it must be at least four characters and no common word: "All 14 tests
-/// passed" after `grep -rn test src | head -20` is a claim about a test run,
-/// not about that search.
-pub(super) fn names_pattern(sentence: &str, pattern: &str) -> bool {
+/// Whether `sentence` quotes `pattern` as code: inside backticks or double
+/// quotes.
+pub(super) fn quotes_as_code(sentence: &str, pattern: &str) -> bool {
     let quoted = |quote: char| {
         sentence
             .split(quote)
@@ -211,7 +207,17 @@ pub(super) fn names_pattern(sentence: &str, pattern: &str) -> bool {
             .step_by(2)
             .any(|inside| inside.contains(pattern))
     };
-    if quoted('`') || quoted('"') {
+    quoted('`') || quoted('"')
+}
+
+/// Whether `sentence` (lowercase) is about `pattern`, a pattern a `bash` search
+/// line used. A sentence that quotes it as code (backticks or double quotes)
+/// is about it. Otherwise it must hold it as a whole word, not a plural, and
+/// it must be at least four characters and no common word: "All 14 tests
+/// passed" after `grep -rn test src | head -20` is a claim about a test run,
+/// not about that search.
+pub(super) fn names_pattern(sentence: &str, pattern: &str) -> bool {
+    if quotes_as_code(sentence, pattern) {
         return true;
     }
     if pattern.chars().count() < 4 || COMMON_WORDS.contains(&pattern) {

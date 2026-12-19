@@ -159,6 +159,43 @@ async fn contradicted_count_does_not_hold_a_test_run_to_a_shell_grep_for_test() 
     ));
 }
 
+/// A count of things named like the pattern is no claim about what the grep
+/// printed: "5 plugins installed" after `grep -rn 'plugins' file` that printed
+/// 11 lines is true of the machine, not of the grep.
+#[tokio::test]
+async fn contradicted_count_does_not_hold_a_count_of_things_to_a_grep_for_their_word() {
+    let lines: Vec<String> = (1..=11).map(|n| format!("{n}:    plugins {n}")).collect();
+    let capability = GroundingCapability::new();
+    printed(
+        &capability,
+        "grep -rn 'plugins' clients/acp/src/protocol_tests/command_pins.rs",
+        &lines.join("\n"),
+        false,
+    )
+    .await;
+    for answer in [
+        "This machine has 5 plugins installed.",
+        "There are zero plugins enabled.",
+        "The plugins folder does not exist.",
+    ] {
+        assert!(!is_retry(&verdict(&capability, answer).await), "{answer}");
+    }
+    for answer in [
+        "The grep printed 5 matches for plugins.",
+        "There are 5 `plugins` lines.",
+    ] {
+        let capability = GroundingCapability::new();
+        printed(
+            &capability,
+            "grep -rn 'plugins' clients/acp/src/protocol_tests/command_pins.rs",
+            &lines.join("\n"),
+            false,
+        )
+        .await;
+        assert!(is_retry(&verdict(&capability, answer).await), "{answer}");
+    }
+}
+
 /// A line this does not read (a second search, a filter, a regex pattern) is
 /// never a contradicted one.
 #[tokio::test]

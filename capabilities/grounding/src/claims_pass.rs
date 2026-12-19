@@ -24,7 +24,7 @@ use super::citations::{
     calls, citations, claims_non_test, is_test_line, named_lines, quote_windows, quoted_calls,
     Citation, Resolved, Resolver,
 };
-use super::claims::claims_zero;
+use super::claims::{claims_zero, speaks_of_search};
 use super::cut_claims::claims_only_in_tests;
 use super::feedback::discloses_cut;
 use super::ledger::reads::ReadSpan;
@@ -235,7 +235,7 @@ fn cut_claim(issues: &mut Vec<Issue>, input: &PassInput, place: &Place, sentence
     let named = input.cut.iter().flatten().find(|name| {
         names_pattern(&lower, name)
             // A zero the count rule holds is its own.
-            && !(zero && !only_tests && input.counted.contains(name))
+            && !(zero && !only_tests && input.counted.contains(name) && speaks_of_search(&lower, name))
     });
     let Some(name) = named else {
         return;

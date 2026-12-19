@@ -276,7 +276,8 @@ impl Ledger {
     /// the lines of a `bash` search, whose pattern is a string the model typed
     /// into a command, not the subject of a tool built to search: the
     /// contradicted-count rule holds a sentence to one only when the sentence
-    /// names it ([`super::shell_search::names_pattern`]). A plain scan (not
+    /// names it ([`super::shell_search::names_pattern`]) and speaks of a
+    /// search ([`super::claims::speaks_of_search`]). A plain scan (not
     /// incrementally maintained like `last_verify`): searches are rare per
     /// turn, so there's no hot-path cost to justify the extra bookkeeping the
     /// bash-exit fields carry.

@@ -437,6 +437,59 @@ fn claimed_counts_reads_counts_not_positions() {
     assert!(claimed_counts("v1.5 matches needle", "needle").is_empty());
 }
 
+/// A number is a count of matches when a count noun follows it, or the
+/// pattern as code, or the pattern and a noun of matches; the pattern as a
+/// plain word of prose is a count of things.
+#[test]
+fn claimed_counts_reads_a_count_of_things_as_no_claim() {
+    for sentence in [
+        "5 plugins installed",
+        "there are 5 plugins",
+        "5 unwraps in total",
+    ] {
+        let pattern = if sentence.contains("unwrap") {
+            "unwrap"
+        } else {
+            "plugins"
+        };
+        assert!(claimed_counts(sentence, pattern).is_empty(), "{sentence}");
+    }
+    assert_eq!(claimed_counts("5 `plugins` in the file", "plugins"), [5]);
+    assert_eq!(claimed_counts("7 todo comments", "todo"), [7]);
+    assert_eq!(claimed_counts("5 unwrap matches", "unwrap"), [5]);
+    assert_eq!(claimed_counts("344 unwrap( in all", "unwrap("), [344]);
+}
+
+/// A sentence speaks of a search when it quotes the pattern as code, the
+/// pattern is no plain words, a word of search is in it, or a noun of code
+/// follows the pattern.
+#[test]
+fn a_sentence_speaks_of_a_search_only_in_its_words() {
+    for (sentence, pattern) in [
+        ("the `plugins` are listed", "plugins"),
+        ("it printed \"plugins\" once", "plugins"),
+        ("there are 5 unwrap( in all", "unwrap("),
+        ("foo_bar is gone", "foo_bar"),
+        ("the grep printed 5 matches for plugins", "plugins"),
+        ("plugins appears twice", "plugins"),
+        ("11 hits", "plugins"),
+        ("7 todo comments", "todo"),
+        ("no todo markers (3 macros)", "todo"),
+        ("the todo ) calls", "todo"),
+    ] {
+        assert!(speaks_of_search(sentence, pattern), "{sentence}");
+    }
+    for (sentence, pattern) in [
+        ("this machine has 5 plugins installed", "plugins"),
+        ("there are zero plugins enabled", "plugins"),
+        ("the plugins folder does not exist", "plugins"),
+        ("5 unwraps in total", "unwrap"),
+        ("the todo list is empty", "todo"),
+    ] {
+        assert!(!speaks_of_search(sentence, pattern), "{sentence}");
+    }
+}
+
 /// A command holds the runner it runs, word for word at the start of what is
 /// left after its wrappers, not the words it mentions.
 #[test]

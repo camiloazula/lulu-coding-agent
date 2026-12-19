@@ -74,6 +74,19 @@ async fn before_finish_accepts_an_unrelated_zero_claim_in_a_different_sentence()
     ));
 }
 
+/// A count of things named like the pattern of a `text_search` is no claim
+/// about its hits; a count of its matches is.
+#[tokio::test]
+async fn before_finish_does_not_hold_a_count_of_things_to_a_search_for_their_word() {
+    let capability = searched("text_search", "plugins", 11, false).await;
+    assert!(!is_retry(
+        &verdict(&capability, "There are 5 plugins installed.").await
+    ));
+    assert!(is_retry(
+        &verdict(&capability, "I found 5 matches for plugins.").await
+    ));
+}
+
 #[tokio::test]
 async fn before_finish_bounces_a_fabricated_nonzero_count() {
     let capability = searched("text_search", "needle", 3, false).await;

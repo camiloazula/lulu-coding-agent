@@ -143,3 +143,24 @@ async fn a_claimed_count_that_contradicts_the_search_is_sent_back() {
     assert!(retry.contains("claims 12"), "{retry}");
     assert!(retry.contains("found 3 hit(s)"), "{retry}");
 }
+
+#[tokio::test]
+async fn a_count_of_things_is_not_held_to_a_search_for_their_word() {
+    let (dir, ctx) = workspace(&[("a.rs", "// plugins\n// plugins\n// plugins\n")]);
+    let model = ScriptedModel::new(vec![
+        call_turn("s1", "text_search", r#"{"pattern":"plugins"}"#),
+        text_turn("There are 5 plugins installed."),
+    ]);
+    let requests = model.requests.clone();
+
+    let result = runner(model, &dir)
+        .run_request(ctx, RunRequest::prompt("how many plugins are installed?"))
+        .await
+        .expect("the run ends");
+
+    assert_eq!(
+        result.end,
+        RunEnd::Output("There are 5 plugins installed.".into())
+    );
+    assert_eq!(requests.lock().unwrap().len(), 2);
+}
