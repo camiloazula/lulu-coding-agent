@@ -816,15 +816,17 @@ judged by the same URL guard.
   spelling and then by every address it resolves to, and the proxy connects
   only to the addresses it judged.
 - **Every hop of a `web_fetch`.** `web_fetch` follows redirects by hand and
-  keeps its own SSRF rules at each hop (loopback, private and
-  link-local addresses, local names, and DNS answers). Each redirect target
-  also goes through the URL guard, before any lookup or connection, and a
-  finding refuses the hop (a hop cannot ask): the error is `blocked: the
-  redirect to <address> was refused: <reason>`. That is what stops a redirect
-  to `http://192.0.0.192/` (Oracle's metadata service) or
-  `http://168.63.129.16/` (Azure's), which are public addresses to the SSRF
-  rules, to `http://localhost:9090/` and to an address with a user name or a
-  password. The address the model asked for is not judged again (the gate did).
+  keeps its own SSRF rules at each hop: local names, and every address a name
+  resolves to, which the URL guard's `judge_address` judges (loopback,
+  private, link-local, shared, multicast and reserved ranges, and the cloud
+  metadata services, `http://192.0.0.192/` (Oracle's) and
+  `http://168.63.129.16/` (Azure's) among them; the well-known NAT64 prefix
+  is refused whatever it carries). Each redirect target also goes through the
+  URL guard, before any lookup or connection, and a finding refuses the hop
+  (a hop cannot ask): the error is `blocked: the redirect to <address> was
+  refused: <reason>`. That is what stops a redirect to
+  `http://localhost:9090/` and to an address with a user name or a password.
+  The address the model asked for is not judged again (the gate did).
 - **An MCP tool's address arguments.** lulu has no metadata on a discovered
   tool that says which argument is an address, so until it does the gate reads
   the key. For a call of an MCP tool only (a discovered `mcp__server__tool`;

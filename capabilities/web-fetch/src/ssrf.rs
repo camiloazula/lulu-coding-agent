@@ -1,6 +1,8 @@
 use std::net::IpAddr;
 use std::time::Duration;
 
+use milo_guards::url as guard_url;
+
 use super::fetch::FetchError;
 
 /// DNS resolution has no bound of its own otherwise — `lookup_host` runs once
@@ -99,50 +101,17 @@ thread_local! {
         const { std::cell::Cell::new(false) };
 }
 
+/// Whether a connection to `ip` is refused: the URL guard's verdict on the
+/// address (loopback, private, link-local, shared, multicast and reserved
+/// ranges, the cloud metadata services, and an IPv4 address carried inside an
+/// IPv6 one), and one more range the guard answers by the address inside:
+/// the well-known NAT64 prefix, which lulu refuses whatever it carries.
 fn is_private_or_loopback(ip: &IpAddr) -> bool {
     #[cfg(test)]
-    if ip.is_loopback() && ALLOW_LOOPBACK_FOR_TESTS.with(std::cell::Cell::get) {
+    if ip.to_canonical().is_loopback() && ALLOW_LOOPBACK_FOR_TESTS.with(std::cell::Cell::get) {
         return false;
     }
-    match ip {
-        IpAddr::V4(v4) => {
-            v4.is_loopback()
-                || v4.is_private()
-                || v4.is_link_local()
-                || v4.is_unspecified()
-                || v4.is_broadcast()
-                // "this network" 0.0.0.0/8 — on Linux a connect to any of
-                // these lands on the local host, same as 0.0.0.0.
-                || v4.octets()[0] == 0
-                // multicast 224.0.0.0/4 and reserved 240.0.0.0/4: never a web
-                // origin, and a multicast connect can reach local listeners.
-                || v4.octets()[0] >= 224
-                // CGNAT 100.64.0.0/10
-                || (v4.octets()[0] == 100 && (v4.octets()[1] & 0xC0) == 64)
-        }
-        IpAddr::V6(v6) => {
-            // An IPv4-mapped (`::ffff:a.b.c.d`) or IPv4-compatible
-            // (`::a.b.c.d`) v6 address embeds a v4 address. Without
-            // decoding it, `::ffff:169.254.169.254` / `::ffff:10.0.0.1`
-            // sail past the v6-only ranges below and reach the metadata
-            // endpoint or an internal host (SSRF). Re-check the embedded v4
-            // against the v4 rules. (`to_ipv4()` also maps `::1`→`0.0.0.1`,
-            // which the v4 rules don't flag — harmless, since `is_loopback`
-            // below still catches `::1`.)
-            v6.to_ipv4_mapped()
-                .or_else(|| v6.to_ipv4())
-                .is_some_and(|v4| is_private_or_loopback(&IpAddr::V4(v4)))
-                || v6.is_loopback()
-                || v6.is_unspecified()
-                // unique-local fc00::/7
-                || (v6.segments()[0] & 0xfe00) == 0xfc00
-                // link-local fe80::/10
-                || (v6.segments()[0] & 0xffc0) == 0xfe80
-                // multicast ff00::/8
-                || (v6.segments()[0] & 0xff00) == 0xff00
-                // NAT64 well-known prefix 64:ff9b::/96 — a v4 address a
-                // translator would carry to the private network behind it.
-                || (v6.segments()[..6] == [0x64, 0xff9b, 0, 0, 0, 0])
-        }
-    }
+    let behind_translator =
+        matches!(ip, IpAddr::V6(v6) if v6.segments()[..6] == [0x64, 0xff9b, 0, 0, 0, 0]);
+    behind_translator || !guard_url::judge_address(&ip.to_string()).is_safe()
 }

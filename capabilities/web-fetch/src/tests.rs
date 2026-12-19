@@ -122,6 +122,59 @@ fn rejects_ipv4_mapped_rfc1918() {
     assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
 }
 
+/// Azure's and Oracle's metadata services sit at addresses that are public to
+/// a table of private ranges; the URL guard's verdict on the address knows
+/// them, however an IPv6 literal carries them.
+#[test]
+fn rejects_the_metadata_services_that_are_public_addresses() {
+    for address in [
+        "http://168.63.129.16/",
+        "http://192.0.0.192/",
+        "http://[::ffff:168.63.129.16]/",
+        "http://[64:ff9b::a9fe:a9fe]/",
+    ] {
+        let parsed = url::Url::parse(address).unwrap();
+        assert!(
+            matches!(validate_url(&parsed), Err(FetchError::Blocked(_))),
+            "{address} must be refused"
+        );
+    }
+}
+
+/// An address in a range no public host has (documentation, benchmarking) is
+/// refused; a public address, in either family, is not.
+#[test]
+fn refuses_ranges_no_public_host_has_and_lets_a_public_address_through() {
+    for address in [
+        "http://192.0.2.1/",
+        "http://198.18.0.1/",
+        "http://[2001:db8::1]/",
+    ] {
+        let parsed = url::Url::parse(address).unwrap();
+        assert!(
+            matches!(validate_url(&parsed), Err(FetchError::Blocked(_))),
+            "{address} must be refused"
+        );
+    }
+    for address in [
+        "http://93.184.216.34/",
+        "http://[2606:2800:220:1:248:1893:25c8:1946]/",
+    ] {
+        let parsed = url::Url::parse(address).unwrap();
+        assert!(
+            validate_url(&parsed).is_ok(),
+            "{address} must be let through"
+        );
+    }
+}
+
+/// The well-known NAT64 prefix stays refused whatever address it carries.
+#[test]
+fn refuses_the_nat64_prefix_even_around_a_public_address() {
+    let parsed = url::Url::parse("http://[64:ff9b::808:808]/").unwrap();
+    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
+}
+
 #[test]
 fn accepts_ipv4_mapped_public() {
     // A mapped *public* v4 stays allowed — the fix re-checks the

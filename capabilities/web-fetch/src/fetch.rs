@@ -106,9 +106,9 @@ pub(super) fn judge_hop(address: &str, paths: &Paths) -> Vec<Finding<guard_url::
 /// The address the model asked for was judged by the permission gate before
 /// this runs (and the user allowed it, if it had a finding), so it is not
 /// judged again. Every redirect away from it is judged by the same guard with
-/// the same directories, and refused on a finding: a redirect to the cloud
-/// metadata services the SSRF rules below do not know (`192.0.0.192`,
-/// `168.63.129.16`), to a local engine, or to an address carrying a password.
+/// the same directories, and refused on a finding: a redirect to a local
+/// engine or to an address carrying a password, which the address rules below
+/// do not see.
 pub(super) async fn fetch(raw_url: &str, workspace: &[PathBuf]) -> Result<FetchOk, FetchError> {
     let mut current =
         url::Url::parse(raw_url).map_err(|error| FetchError::InvalidUrl(error.to_string()))?;
