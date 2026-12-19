@@ -543,6 +543,7 @@ impl SessionView {
                     capability_skills::ops::Command::Switch { name, on },
                     &capability_skills::ops::Place {
                         config: &config,
+                        homes: capability_skills::SkillHomes::machine(),
                         profile: at.profile,
                         workspace_dirs: &at.folders,
                         plugin_roots: &roots,

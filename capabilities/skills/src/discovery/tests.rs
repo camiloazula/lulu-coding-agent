@@ -148,12 +148,20 @@ impl Fixture {
         fixture
     }
 
+    /// The process's lulu home, and this fixture's folder as the user's.
+    fn homes(&self) -> SkillHomes {
+        SkillHomes {
+            lulu: config::StorageDirs::lulu_home(),
+            user: Some(self.home.path().to_path_buf()),
+        }
+    }
+
     fn dirs(&self) -> [PathBuf; 1] {
         [self.workspace.path().to_path_buf()]
     }
 
     fn roots(&self, cfg: &Config, profile: Profile) -> SkillRoots {
-        roots_in(Some(self.home.path()), cfg, profile, &self.dirs(), &[])
+        roots_in(&self.homes(), cfg, profile, &self.dirs(), &[])
     }
 
     /// The names of the skills `profile` finds under `cfg`, lulu's own folders
@@ -280,7 +288,7 @@ fn added_folders_are_read_in_order_with_their_kind() {
     };
     write_at(&plugin.plugin_dir.join("skills"), "from-plugin");
     let roots = roots_in(
-        Some(fixture.home.path()),
+        &fixture.homes(),
         &cfg,
         Profile::Agents,
         &fixture.dirs(),
@@ -449,7 +457,7 @@ fn an_added_folder_at_lulus_or_a_plugins_folder_is_not_theirs() {
         cfg.set_skill_folder(&at.display().to_string(), true);
     }
     let roots = roots_in(
-        Some(fixture.home.path()),
+        &fixture.homes(),
         &cfg,
         Profile::Off,
         &fixture.dirs(),

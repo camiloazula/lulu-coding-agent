@@ -11,6 +11,7 @@ mod error;
 mod folders;
 #[cfg(test)]
 mod golden_schemas;
+mod homes;
 pub mod ops;
 mod policy;
 mod presentation;
@@ -24,11 +25,13 @@ pub use capabilities_core::PluginSkillRoot;
 pub use capability::SkillsCapability;
 pub use config_access::{FolderSetting, SkillsConfigExt};
 pub use discovery::{
-    discover_for_profile, folders_for_profile, skill_names, SkillFolder, LULU_GLOBAL_RELATIVE,
-    LULU_PROJECT_RELATIVE, MAX_SKILLS,
+    discover_for_profile, discover_for_profile_in, folders_for_profile, folders_for_profile_in,
+    skill_names, skill_names_in, SkillFolder, LULU_GLOBAL_RELATIVE, LULU_PROJECT_RELATIVE,
+    MAX_SKILLS,
 };
 pub use error::{FolderPathError, SkillOpError};
 pub use folders::FolderPath;
+pub use homes::SkillHomes;
 pub use presentation::format_skills_list;
 pub use skill::{Folder, Skill, SkillRoot, MAX_SKILL_BODY_BYTES};
 pub use trust::{

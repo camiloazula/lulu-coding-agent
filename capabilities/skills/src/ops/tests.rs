@@ -1,7 +1,9 @@
 //! The skill operations' tests: the forms, new and removed skills, and the folder forms.
 
 use super::*;
-use crate::SkillsConfigExt as _;
+use crate::{SkillHomes, SkillsConfigExt as _};
+use capabilities_core::PluginSkillRoot;
+use config::{Config, Profile};
 use tempfile::TempDir;
 
 mod picked;
@@ -51,6 +53,7 @@ fn place<'a>(cfg: &'a Config, profile: Profile, dirs: &'a [PathBuf]) -> Place<'a
     crate::tests::scratch_home();
     Place {
         config: cfg,
+        homes: SkillHomes::machine(),
         profile,
         workspace_dirs: dirs,
         plugin_roots: &[],
@@ -101,6 +104,71 @@ fn new(name: &str) -> Command {
         name: name.to_string(),
         project: true,
     }
+}
+
+/// `place` under `homes`, reading the agents' folders.
+fn place_in<'a>(homes: &SkillHomes, cfg: &'a Config, dirs: &'a [PathBuf]) -> Place<'a> {
+    Place {
+        homes: homes.clone(),
+        ..place(cfg, Profile::Agents, dirs)
+    }
+}
+
+/// A place with homes of its own lists the skills under them, writes a new
+/// global skill in the lulu home it was given, and writes a folder under the
+/// user's home as `~/…`: nothing of the machine's homes is read or written.
+#[test]
+fn a_place_reads_and_writes_the_homes_it_is_given() {
+    let (lulu, user) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let workspace = tempfile::tempdir().unwrap();
+    let dirs = [workspace.path().to_path_buf()];
+    write_skill(&user.path().join(".agents/skills"), "from-user-home");
+    write_skill(&lulu.path().join("skills"), "from-lulu-home");
+    let mut cfg = Config::default();
+    let given = SkillHomes {
+        lulu: config::StorageDirs::at(lulu.path()),
+        user: Some(user.path().to_path_buf()),
+    };
+
+    let names: Vec<String> = place_in(&given, &cfg, &dirs)
+        .entries()
+        .into_iter()
+        .map(|entry| entry.skill.name)
+        .collect();
+    assert_eq!(names, ["from-lulu-home", "from-user-home"]);
+    let listed = find(&place_in(&given, &cfg, &dirs).entries(), "from-user-home")
+        .unwrap()
+        .folder_label();
+    assert_eq!(listed, "~/.agents/skills");
+
+    let created = saved(
+        run(
+            Command::New {
+                name: "fresh".to_string(),
+                project: false,
+            },
+            &place_in(&given, &cfg, &dirs),
+        ),
+        &mut cfg,
+    );
+    assert_eq!(
+        created.created.unwrap(),
+        lulu.path().join("skills/fresh/SKILL.md")
+    );
+
+    let added = saved(
+        run(
+            Command::FolderAdd("~/more/skills".to_string()),
+            &place_in(&given, &cfg, &dirs),
+        ),
+        &mut cfg,
+    );
+    assert!(added.words.contains("~/more/skills"), "{}", added.words);
+    let rows = place_in(&given, &cfg, &dirs).folder_rows();
+    assert!(
+        rows.iter().any(|row| row.label == "~/more/skills"),
+        "{rows:?}"
+    );
 }
 
 #[test]

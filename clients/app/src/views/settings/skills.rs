@@ -230,6 +230,7 @@ impl SettingsSheet {
         let plugin_roots = session_skill_roots(&config, &at.folders);
         read(&Place {
             config: &config,
+            homes: capability_skills::SkillHomes::machine(),
             profile: at.profile,
             workspace_dirs: &at.folders,
             plugin_roots: &plugin_roots,

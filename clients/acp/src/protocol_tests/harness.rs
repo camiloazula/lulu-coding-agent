@@ -55,6 +55,12 @@ pub(super) async fn run<R: Send + 'static>(
     model: Option<&str>,
     scenario: impl AsyncFnOnce(ConnectionTo<Agent>, &Harness) -> Result<R> + Send + 'static,
 ) -> (R, Harness) {
+    run_with(script, alpha_config(), decision, model, scenario).await
+}
+
+/// The configuration [`run`] starts the server with: the test provider and
+/// its one model, `openai:alpha`.
+pub(super) fn alpha_config() -> Config {
     let mut cfg = Config::default();
     let mut provider = agent::ProviderConfig {
         effort_levels: Some(openai_levels()),
@@ -64,7 +70,7 @@ pub(super) async fn run<R: Send + 'static>(
         .models
         .insert("alpha".to_string(), agent::config::ModelSettings::default());
     cfg.providers.insert(ProviderName::openai(), provider);
-    run_with(script, cfg, decision, model, scenario).await
+    cfg
 }
 
 /// [`run`] over `cfg`, the configuration the server starts with.
@@ -190,7 +196,7 @@ fn serve(
     let cfg = Arc::new(cfg);
     // A saved default lands in the scenario's own folder.
     let global_config = GlobalConfig {
-        home: lulu_home(&dir.0),
+        homes: skill_homes(&dir.0),
         ..GlobalConfig::new(cfg.clone(), dir.0.join("config.yaml"))
     };
     let state = AcpState::new(StateSeed {
@@ -273,6 +279,33 @@ pub(super) fn write_project_plugin(workspace: &Path, name: &str) -> PathBuf {
 /// scenario's own, so the machine's `~/.lulu` is never read.
 pub(super) fn lulu_home(dir: &Path) -> agent::StorageDirs {
     agent::StorageDirs::at(dir.join("lulu-home"))
+}
+
+/// The user's home directory as the scenario's server has it: a folder of
+/// the scenario's own, so no skill folder of the machine's (`~/.claude`,
+/// `~/.agents`) is read.
+pub(super) fn user_home(dir: &Path) -> PathBuf {
+    dir.join("user-home")
+}
+
+/// Both homes the scenario's server reads skills and plugins under.
+pub(super) fn skill_homes(dir: &Path) -> capability_skills::SkillHomes {
+    capability_skills::SkillHomes {
+        lulu: lulu_home(dir),
+        user: Some(user_home(dir)),
+    }
+}
+
+/// Write the skill `name` (a `SKILL.md` and nothing else) in the skills
+/// folder `folder`.
+pub(super) fn write_skill(folder: &Path, name: &str) {
+    let dir = folder.join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("SKILL.md"),
+        format!("---\nname: {name}\ndescription: {name}\n---\nBody\n"),
+    )
+    .unwrap();
 }
 
 /// Write a global plugin `name` (a manifest and nothing else) in the

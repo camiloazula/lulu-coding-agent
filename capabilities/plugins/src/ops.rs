@@ -107,14 +107,17 @@ impl Change {
 /// skills in `workspace_dirs` under a config (whose skill folders are on), the
 /// plugins' skill roots included. A client passes
 /// `capability_skills::skill_names`, so the forms count as `/skills reload`
-/// does and this crate does not depend on the skills one.
-pub type SkillNames = fn(&Config, Profile, &[PathBuf], &[PluginSkillRoot]) -> Vec<String>;
+/// does and this crate does not depend on the skills one; a client that keeps
+/// its skills in homes of its own passes a closure over them
+/// (`capability_skills::skill_names_in`).
+pub type SkillNames<'a> =
+    &'a dyn Fn(&Config, Profile, &[PathBuf], &[PluginSkillRoot]) -> Vec<String>;
 
 /// Where a `/plugins` form acts: the config in use, the home the frontend's
 /// plugins live in, the session's profile (the skills it reads) and the
 /// agent's workspace folders (the ones its plugins capability reads), so what
 /// a form writes, and removes, is what the agent reads.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Place<'a> {
     pub config: &'a Config,
     /// The home whose `plugins` folder holds the global plugins: Lulu's own
@@ -125,7 +128,7 @@ pub struct Place<'a> {
     /// How the skills are counted for the words a form ends with
     /// (`Reloaded skills: N added, N removed.`); `None` where no skills
     /// capability is built, and the words then leave the skills out.
-    pub skill_names: Option<SkillNames>,
+    pub skill_names: Option<SkillNames<'a>>,
 }
 
 impl Place<'_> {

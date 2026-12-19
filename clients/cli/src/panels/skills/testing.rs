@@ -24,6 +24,7 @@ fn skill(name: &str, root: SkillRoot, folder: Folder, dir: &str) -> Entry {
         },
         trust: SkillTrustState::Untrusted,
         on: true,
+        homes: capability_skills::SkillHomes::machine(),
     }
 }
 
