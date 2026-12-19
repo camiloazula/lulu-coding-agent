@@ -50,6 +50,8 @@ struct Fx {
     _turn: MutexGuard<'static, ()>,
     workspace: TempDir,
     dirs: Vec<PathBuf>,
+    /// The Lulu home of the process, as a [`Place`] takes it.
+    home: StorageDirs,
 }
 
 impl Fx {
@@ -67,6 +69,7 @@ impl Fx {
             _turn: turn,
             dirs: vec![workspace.path().to_path_buf()],
             workspace,
+            home: StorageDirs::at(lulu_home()),
         }
     }
 
@@ -95,6 +98,7 @@ impl Fx {
     fn place<'a>(&'a self, cfg: &'a Config) -> Place<'a> {
         Place {
             config: cfg,
+            home: self.home.clone(),
             profile: Profile::Off,
             workspace_dirs: &self.dirs,
             skill_names: Some(capability_skills::skill_names),

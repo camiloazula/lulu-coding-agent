@@ -206,6 +206,7 @@ pub(super) async fn plugins_command(
             command,
             &Place {
                 config: &config,
+                home: state.config_files.home.clone(),
                 profile,
                 workspace_dirs: &workspace_dirs,
                 skill_names: Some(capability_skills::skill_names),
@@ -220,6 +221,7 @@ pub(super) async fn plugins_command(
             let config = state.current_config();
             removal.confirm(&Place {
                 config: &config,
+                home: state.config_files.home.clone(),
                 profile,
                 workspace_dirs: &workspace_dirs,
                 skill_names: Some(capability_skills::skill_names),

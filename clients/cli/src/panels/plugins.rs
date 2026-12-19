@@ -99,6 +99,7 @@ impl PluginsSheet {
     fn place<'a>(&'a self, cfg: &'a Config) -> Place<'a> {
         Place {
             config: cfg,
+            home: agent::StorageDirs::lulu_home(),
             profile: self.profile,
             workspace_dirs: &self.workspace_dirs,
             skill_names: Some(capability_skills::skill_names),
