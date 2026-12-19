@@ -366,6 +366,7 @@ fn a_search_of_one_file_with_numbers_prints_its_lines() {
         ("grep -n 'fn connect' src/egress.rs", "src/egress.rs"),
         ("rg -n connect a.rs | head -5", "a.rs"),
         ("LANG=C grep -n -F x a.rs | grep -v test | tail -3", "a.rs"),
+        // BSD and macOS grep: one operand, so no file name even with `-r`.
         ("grep -rn plugins src/a.rs", "src/a.rs"),
         // A folder too: the caller keeps only a file.
         ("grep -rn x src", "src"),
@@ -389,9 +390,19 @@ fn a_search_of_one_file_with_numbers_prints_its_lines() {
         assert_eq!(numbered_search_file(command), None, "{command}");
     }
     assert_eq!(
-        numbered_lines("12:    let a = 1;\n13-context\nsrc/a.rs:4:x\n0:no\n 7:indented"),
+        numbered_lines(
+            "12:    let a = 1;\n13-context\nsrc/a.rs:4:x\n0:no\n 7:indented",
+            "src/a.rs"
+        ),
         vec![12]
     );
+    // GNU grep names the one file it searched with `-r`: a file called `12`
+    // prints `12:5:text`, a line of it and not line 12.
+    assert_eq!(
+        numbered_lines("12:5:text\n12:9:more", "12"),
+        Vec::<usize>::new()
+    );
+    assert_eq!(numbered_lines("5:12:text", "12"), vec![5]);
     assert_eq!(
         repo_map_places("src/a.rs: Foo:3, Bar::baz:40\nb.rs: main:1"),
         vec![
@@ -406,7 +417,8 @@ fn a_search_of_one_file_with_numbers_prints_its_lines() {
 fn a_numbered_print_of_one_file_shows_its_lines() {
     for (command, file) in [
         ("cat -n src/a.rs | sed -n '17,28p'", "src/a.rs"),
-        ("nl -ba a.rs | head -40", "a.rs"),
+        ("nl -ba -p a.rs | head -40", "a.rs"),
+        ("nl -p -ba a.rs", "a.rs"),
         ("cat -n a.rs", "a.rs"),
         ("cat -n a.rs | grep -v test | tail -3", "a.rs"),
     ] {
@@ -422,6 +434,9 @@ fn a_numbered_print_of_one_file_shows_its_lines() {
         );
     }
     for command in [
+        // `nl` starts counting again at a page delimiter without `-p`.
+        "nl -ba a.rs | head -40",
+        "nl a.rs",
         "cat a.rs",
         "cat -n a.rs b.rs",
         "nl a.rs",

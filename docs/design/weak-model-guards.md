@@ -1432,12 +1432,15 @@ so it was never checked. The check runs whether or not the turn worked.
 lines a tool showed this session: a `read`'s `excerpt_ranges`, a search's
 hits, the line of each name a `repo_map` lists, a `path:N` a `bash` line
 printed (`grep -rn`, a compiler's `-->`), the `12:text` lines of a `grep -n`
-or `rg -n` of one file, `-r` or not, since it prints no file name (the line is
-that one search, then only `head`, `tail`, `sed -n 'a,bp'` or a search with no
-`-n`, `-c` or `-o`), the numbered lines of a `cat -n f` or `nl -ba f` kept by
-those same filters (`cat -n f | sed -n '17,28p'`), a `cat`, `sed -n 'a,bp'` or
-`head -n N` of the file (one that is there: a `sed -n` of a missing file
-showed nothing), a file the model wrote or edited (all of it). A `bash`
+or `rg -n` of one file, since it prints no file name (BSD and macOS grep print
+none for one operand even with `-r`; GNU grep's `-r` prints `path:N:`, which
+the `path:N` scan reads; a line that starts with the file's own name and a `:`
+is not read as a `N:` line; the line is that one search, then only `head`,
+`tail`, `sed -n 'a,bp'` or a search with no `-n`, `-c` or `-o`), the numbered
+lines of a `cat -n f` or `nl -ba -p f` (without `-p`, `nl` counts from 1 again
+at a page delimiter) kept by those same filters (`cat -n f | sed -n
+'17,28p'`), a `cat`, `sed -n 'a,bp'` or `head -n N` of the file (one that is
+there: a `sed -n` of a missing file showed nothing), a file the model wrote or edited (all of it). A `bash`
 line's output counts whatever its exit: a search that printed its hits and
 then failed on a missing folder showed them. A count from a line whose
 pipeline had a stage exit 2 or more (`grep -rn x src nothere | wc -l`

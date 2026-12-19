@@ -4,8 +4,9 @@
 //! A `read` shows the lines of its excerpt, a search the lines it hit, a
 //! `repo_map` the line of each name it lists, a `bash` line the `path:N` it
 //! printed (`grep -rn`, a compiler's `--> a.rs:3:5`), the `N:` lines of a
-//! search of one file (`grep -n name a.rs`, `grep -rn name a.rs`), the numbered
-//! lines of a file it printed (`cat -n f | sed -n '17,28p'`, `nl -ba f`) and
+//! search of one file (`grep -n name a.rs`; `grep -rn name a.rs` of BSD and
+//! macOS grep), the numbered lines of a file it printed (`cat -n f | sed -n
+//! '17,28p'`, `nl -ba -p f`) and
 //! the lines of a file it printed whole or in a range (`cat f`, `sed -n
 //! '10,40p' f`, `head -n 30 f`), and a `write` or `edit` the file the model
 //! wrote. The record is the
@@ -433,10 +434,17 @@ pub(super) fn places(text: &str) -> Vec<(String, usize)> {
     found
 }
 
-/// The line numbers of the `12:text` lines of `text`: what a search of one
-/// file with `-n` prints, with no path before the number.
-pub(super) fn numbered_lines(text: &str) -> Vec<usize> {
+/// The line numbers of the `12:text` lines of `text`, the output of a search
+/// of `file` with `-n`: what it prints with no path before the number. A
+/// line that starts with the file's own name and a `:` is GNU grep's named
+/// form (`12:5:text` of a file called `12`), whose number is not its first.
+pub(super) fn numbered_lines(text: &str, file: &str) -> Vec<usize> {
     text.lines()
+        .filter(|line| {
+            !line
+                .strip_prefix(file)
+                .is_some_and(|rest| rest.starts_with(':'))
+        })
         .filter_map(|line| {
             let digits = line.bytes().take_while(u8::is_ascii_digit).count();
             if digits == 0 || line.as_bytes().get(digits) != Some(&b':') {
@@ -449,7 +457,9 @@ pub(super) fn numbered_lines(text: &str) -> Vec<usize> {
 
 /// The one file the `bash` line `command` searched with line numbers on and
 /// no file names (`grep -n name src/a.rs`, `rg -n name a.rs | head -20`,
-/// `grep -rn name a.rs`), as it spelled it: its output lines are `12:text`.
+/// `grep -rn name a.rs` of BSD and macOS grep, which names no file for one
+/// operand; GNU grep's `-r` names it, and the `path:N` scan reads that), as it
+/// spelled it: its output lines are `12:text`.
 /// The operand may be a folder, which prints names: the caller checks it is a
 /// file. The line must be one pipeline whose first command is that search
 /// and whose others only keep or drop lines ([`keeps_whole_lines`]).
@@ -487,10 +497,12 @@ fn keeps_whole_lines(words: &[String]) -> bool {
 }
 
 /// The one file the `bash` line `command` printed with numbers before each
-/// line (`cat -n f | sed -n '17,28p'`, `nl -ba f | head -40`), as it spelled
-/// it: its output lines are `    17<tab>text`. The line must be one pipeline
-/// whose first command is that print and whose others keep or drop whole
-/// lines ([`keeps_whole_lines`]).
+/// line (`cat -n f | sed -n '17,28p'`, `nl -ba -p f | head -40`), as it
+/// spelled it: its output lines are `    17<tab>text`. `nl` counts from 1 again
+/// at a logical page delimiter (`\:\:\:`) unless `-p` says not to, so
+/// `nl -ba f` alone is not taken. The line must be one pipeline whose first
+/// command is that print and whose others keep or drop whole lines
+/// ([`keeps_whole_lines`]).
 pub(super) fn numbered_print_file(command: &str) -> Option<String> {
     let line = ShellLine::parse(command);
     if line.redirects_to_file() {
@@ -503,7 +515,14 @@ pub(super) fn numbered_print_file(command: &str) -> Option<String> {
     let (first, rest) = pipeline.split_first()?;
     let file = match program_of(first)? {
         ("cat", [flag, file]) if flag == "-n" => file,
-        ("nl", [flag, file]) if flag == "-ba" => file,
+        ("nl", [first, second, file])
+            if matches!(
+                (first.as_str(), second.as_str()),
+                ("-ba", "-p") | ("-p", "-ba")
+            ) =>
+        {
+            file
+        }
         _ => return None,
     };
     (!file.starts_with('-') && rest.iter().all(|words| keeps_whole_lines(words)))
@@ -511,7 +530,7 @@ pub(super) fn numbered_print_file(command: &str) -> Option<String> {
 }
 
 /// The line numbers of the `<spaces><number><tab>text` lines of `text`: what
-/// `cat -n` and `nl -ba` print.
+/// `cat -n` and `nl -ba -p` print.
 pub(super) fn tab_numbered_lines(text: &str) -> Vec<usize> {
     text.lines()
         .filter_map(|line| {
@@ -530,7 +549,8 @@ pub(super) fn tab_numbered_lines(text: &str) -> Vec<usize> {
 /// ([`numbered_search_file`]), else a numbered print ([`numbered_print_file`]).
 pub(super) fn numbered_file_lines(command: &str, stdout: &str) -> Option<(String, Vec<usize>)> {
     if let Some(file) = numbered_search_file(command) {
-        return Some((file, numbered_lines(stdout)));
+        let numbers = numbered_lines(stdout, &file);
+        return Some((file, numbers));
     }
     numbered_print_file(command).map(|file| (file, tab_numbered_lines(stdout)))
 }

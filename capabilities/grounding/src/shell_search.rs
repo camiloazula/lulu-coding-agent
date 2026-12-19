@@ -451,8 +451,10 @@ impl Search {
     }
 
     /// The one operand a search with line numbers and no file names reads: its
-    /// output lines are `12:text` when it is a file, which the caller checks
-    /// (`grep -rn x a.rs` prints no file name for one file, `-r` or not).
+    /// output lines are `12:text` when it is a file, which the caller checks.
+    /// `grep -rn x a.rs` of BSD and macOS grep prints no file name for one
+    /// operand, `-r` or not; GNU grep names it (`a.rs:12:text`), which the
+    /// `path:N` scan reads.
     pub(super) fn numbered_file(&self) -> Option<&str> {
         let alone = self.numbers && !self.count && !self.names;
         self.file.as_deref().filter(|file| alone && *file != "-")
