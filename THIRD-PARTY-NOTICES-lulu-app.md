@@ -360,13 +360,13 @@ Linux and x86_64 Windows), a superset of what any one build links. Written by
 | memmap2 | 0.9.11 | MIT OR Apache-2.0 |
 | memoffset | 0.9.1 | MIT |
 | metal | 0.33.0 | MIT OR Apache-2.0 |
-| milo-guards | 0.1.4 | MIT OR Apache-2.0 |
-| milo-guards-code | 0.1.4 | MIT OR Apache-2.0 |
-| milo-guards-core | 0.1.4 | MIT OR Apache-2.0 |
-| milo-guards-file | 0.1.4 | MIT OR Apache-2.0 |
-| milo-guards-secrets | 0.1.4 | MIT OR Apache-2.0 |
-| milo-guards-shell | 0.1.4 | MIT OR Apache-2.0 |
-| milo-guards-url | 0.1.4 | MIT OR Apache-2.0 |
+| milo-guards | 0.4.1 | MIT OR Apache-2.0 |
+| milo-guards-code | 0.4.1 | MIT OR Apache-2.0 |
+| milo-guards-core | 0.4.1 | MIT OR Apache-2.0 |
+| milo-guards-file | 0.4.1 | MIT OR Apache-2.0 |
+| milo-guards-secrets | 0.4.1 | MIT OR Apache-2.0 |
+| milo-guards-shell | 0.4.1 | MIT OR Apache-2.0 |
+| milo-guards-url | 0.4.1 | MIT OR Apache-2.0 |
 | mime | 0.3.17 | MIT OR Apache-2.0 |
 | mime_guess | 2.0.5 | MIT |
 | miniz_oxide | 0.8.9 | MIT OR Zlib OR Apache-2.0 |
@@ -698,6 +698,7 @@ Linux and x86_64 Windows), a superset of what any one build links. Written by
 | tree-sitter-yaml | 0.7.2 | MIT |
 | triomphe | 0.1.17 | MIT OR Apache-2.0 |
 | try-lock | 0.2.5 | MIT |
+| ts-parser-perl | 2.1.4 | MIT |
 | ttf-parser | 0.25.1 | MIT OR Apache-2.0 |
 | typenum | 1.20.1 | MIT OR Apache-2.0 |
 | uds_windows | 1.2.1 | MIT |
@@ -10113,6 +10114,22 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
+- ts-parser-perl 2.1.4
+
+```text
+Copyright 2025 Avishai "Veesh" Goldman
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+```
+
+### MIT License
+
+Used by:
 - encoding_rs 0.8.42
 - multiversion_no_op 1.0.0
 - utf8_iter 1.0.4
@@ -11627,13 +11644,13 @@ Used by:
 - mac-notification-sys 0.6.15
 - mac 0.1.1
 - malloc_buf 0.0.6
-- milo-guards-code 0.1.4
-- milo-guards-core 0.1.4
-- milo-guards-file 0.1.4
-- milo-guards-secrets 0.1.4
-- milo-guards-shell 0.1.4
-- milo-guards-url 0.1.4
-- milo-guards 0.1.4
+- milo-guards-code 0.4.1
+- milo-guards-core 0.4.1
+- milo-guards-file 0.4.1
+- milo-guards-secrets 0.4.1
+- milo-guards-shell 0.4.1
+- milo-guards-url 0.4.1
+- milo-guards 0.4.1
 - objc-sys 0.3.5
 - objc2-app-kit 0.2.2
 - objc2-app-kit 0.3.2

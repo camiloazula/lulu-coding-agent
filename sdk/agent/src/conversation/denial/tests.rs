@@ -239,11 +239,11 @@ fn the_two_sentences_survive_the_later_cut_whole() {
 /// The findings the real shell guard has for `line`, as the question
 /// carries them.
 fn guard_findings(line: &str) -> Vec<RiskFinding> {
-    use milo_guards::shell::{classify, Shell};
+    use milo_guards::shell::{judge, Shell};
     use milo_guards::Paths;
     let dir = std::path::Path::new("/work");
     let paths = Paths::new(dir, "/home/me", [dir]);
-    classify(line, Shell::Posix, &paths)
+    judge(line, Shell::Posix, &paths)
         .findings()
         .iter()
         .map(|found| RiskFinding {

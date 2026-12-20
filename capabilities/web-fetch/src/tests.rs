@@ -80,31 +80,46 @@ fn rejects_localhost() {
 #[test]
 fn rejects_127_loopback() {
     let parsed = url::Url::parse("http://127.0.0.1/").unwrap();
-    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
+    assert!(matches!(
+        validate_url(&parsed),
+        Err(FetchError::AddressRefused(_))
+    ));
 }
 
 #[test]
 fn rejects_rfc1918_10() {
     let parsed = url::Url::parse("http://10.0.0.5/").unwrap();
-    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
+    assert!(matches!(
+        validate_url(&parsed),
+        Err(FetchError::AddressRefused(_))
+    ));
 }
 
 #[test]
 fn rejects_rfc1918_192_168() {
     let parsed = url::Url::parse("http://192.168.1.1/").unwrap();
-    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
+    assert!(matches!(
+        validate_url(&parsed),
+        Err(FetchError::AddressRefused(_))
+    ));
 }
 
 #[test]
 fn rejects_link_local() {
     let parsed = url::Url::parse("http://169.254.169.254/").unwrap();
-    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
+    assert!(matches!(
+        validate_url(&parsed),
+        Err(FetchError::AddressRefused(_))
+    ));
 }
 
 #[test]
 fn rejects_ipv6_loopback() {
     let parsed = url::Url::parse("http://[::1]/").unwrap();
-    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
+    assert!(matches!(
+        validate_url(&parsed),
+        Err(FetchError::AddressRefused(_))
+    ));
 }
 
 #[test]
@@ -113,13 +128,100 @@ fn rejects_ipv4_mapped_link_local() {
     // as an IPv4-mapped IPv6 literal — must be blocked, not just the
     // bare v4 form.
     let parsed = url::Url::parse("http://[::ffff:169.254.169.254]/").unwrap();
-    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
+    assert!(matches!(
+        validate_url(&parsed),
+        Err(FetchError::AddressRefused(_))
+    ));
 }
 
 #[test]
 fn rejects_ipv4_mapped_rfc1918() {
     let parsed = url::Url::parse("http://[::ffff:10.0.0.1]/").unwrap();
-    assert!(matches!(validate_url(&parsed), Err(FetchError::Blocked(_))));
+    assert!(matches!(
+        validate_url(&parsed),
+        Err(FetchError::AddressRefused(_))
+    ));
+}
+
+/// Azure's and Oracle's metadata services sit at addresses that look like any
+/// public one. The URL guard's verdict on the address knows them, however an
+/// IPv6 literal carries them: mapped, or inside a 6to4 address.
+#[test]
+fn rejects_the_metadata_services_that_are_public_addresses() {
+    for address in [
+        "http://168.63.129.16/",
+        "http://192.0.0.192/",
+        "http://[::ffff:168.63.129.16]/",
+        "http://[2002:a83f:8110::]/",
+    ] {
+        let parsed = url::Url::parse(address).unwrap();
+        assert!(
+            matches!(validate_url(&parsed), Err(FetchError::AddressRefused(_))),
+            "{address} must be refused"
+        );
+    }
+}
+
+/// A refused address says why: the guard's reason for a metadata address and
+/// for the benchmarking range, and the translator's for NAT64.
+#[test]
+fn a_refused_address_says_why() {
+    let reason = |address: &str| {
+        let parsed = url::Url::parse(address).unwrap();
+        match validate_url(&parsed) {
+            Err(FetchError::AddressRefused(reason)) => reason,
+            other => panic!("{address} must be refused: {other:?}"),
+        }
+    };
+    let metadata = reason("http://168.63.129.16/");
+    assert!(metadata.contains("metadata"), "{metadata}");
+    assert!(metadata.contains("168.63.129.16"), "{metadata}");
+    let benchmarking = reason("http://198.18.0.1/");
+    assert!(
+        benchmarking.contains("not on the public internet"),
+        "{benchmarking}"
+    );
+    assert!(benchmarking.contains("198.18.0.1"), "{benchmarking}");
+    assert_ne!(metadata, benchmarking);
+    let nat64 = reason("http://[64:ff9b::808:808]/");
+    assert!(nat64.contains("NAT64 translator carries it"), "{nat64}");
+}
+
+/// An address in a range no public host has (documentation, benchmarking) is
+/// refused; a public address, in either family, is not.
+#[test]
+fn refuses_ranges_no_public_host_has_and_lets_a_public_address_through() {
+    for address in [
+        "http://192.0.2.1/",
+        "http://198.18.0.1/",
+        "http://[2001:db8::1]/",
+    ] {
+        let parsed = url::Url::parse(address).unwrap();
+        assert!(
+            matches!(validate_url(&parsed), Err(FetchError::AddressRefused(_))),
+            "{address} must be refused"
+        );
+    }
+    for address in [
+        "http://93.184.216.34/",
+        "http://[2606:2800:220:1:248:1893:25c8:1946]/",
+    ] {
+        let parsed = url::Url::parse(address).unwrap();
+        assert!(
+            validate_url(&parsed).is_ok(),
+            "{address} must be let through"
+        );
+    }
+}
+
+/// The well-known NAT64 prefix stays refused whatever address it carries.
+#[test]
+fn refuses_the_nat64_prefix_even_around_a_public_address() {
+    let parsed = url::Url::parse("http://[64:ff9b::808:808]/").unwrap();
+    assert!(matches!(
+        validate_url(&parsed),
+        Err(FetchError::AddressRefused(_))
+    ));
 }
 
 #[test]
@@ -144,7 +246,7 @@ fn rejects_this_network_multicast_and_reserved_v4() {
     ] {
         let parsed = url::Url::parse(&format!("http://{host}/")).unwrap();
         assert!(
-            matches!(validate_url(&parsed), Err(FetchError::Blocked(_))),
+            matches!(validate_url(&parsed), Err(FetchError::AddressRefused(_))),
             "{host} must be blocked"
         );
     }
@@ -167,7 +269,7 @@ fn rejects_ipv6_multicast_and_nat64() {
     ] {
         let parsed = url::Url::parse(&format!("http://{host}/")).unwrap();
         assert!(
-            matches!(validate_url(&parsed), Err(FetchError::Blocked(_))),
+            matches!(validate_url(&parsed), Err(FetchError::AddressRefused(_))),
             "{host} must be blocked"
         );
     }
@@ -343,11 +445,11 @@ async fn the_gate_refuses_before_any_request_goes_out() {
     ));
     assert!(matches!(
         fetch::fetch("http://10.0.0.1/x", &[]).await,
-        Err(FetchError::Blocked("private/loopback ip"))
+        Err(FetchError::AddressRefused(_))
     ));
     assert!(matches!(
         fetch::fetch("http://169.254.169.254/latest/meta-data", &[]).await,
-        Err(FetchError::Blocked(_))
+        Err(FetchError::AddressRefused(_))
     ));
 }
 
@@ -408,10 +510,11 @@ async fn fetch_redirected_to(target: &str) -> Result<fetch::FetchOk, FetchError>
 
 /// A redirect to an address the URL guard finds something in is refused at the
 /// hop, before any lookup or connection, and the error names the address
-/// (without its password) and the guard's reason. These are the addresses the
-/// fetch's own SSRF rules do not all know: Oracle's `192.0.0.192`, Azure's
-/// `168.63.129.16`, a local engine's `localhost:9090`, an address that carries
-/// a password, and the schemes that are not the web.
+/// (without its password) and the guard's reason. The guard refuses Oracle's
+/// `192.0.0.192` and Azure's `168.63.129.16` here before any lookup, as the
+/// address rules would; a local engine's `localhost:9090`, an address that
+/// carries a password and a scheme that is not the web are ones the address
+/// rules never see.
 #[tokio::test]
 async fn a_redirect_to_an_address_the_guard_finds_something_in_is_refused_at_the_hop() {
     for (target, shown, reason) in [

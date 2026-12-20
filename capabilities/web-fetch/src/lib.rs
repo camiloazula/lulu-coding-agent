@@ -3,9 +3,9 @@
 //!
 //! Single tool `web_fetch(url)`. The capability handles:
 //!
-//! - **SSRF protection**: only `http`/`https`; reject loopback/private
-//!   IP literals + known local hostnames; resolve DNS and reject if any
-//!   answer is private/loopback, then pin the connection to the validated
+//! - **SSRF protection**: only `http`/`https`; reject IP literals
+//!   not on the public internet + known local hostnames; resolve DNS and reject
+//!   if any answer is such an address, then pin the connection to the validated
 //!   IPs (anti-rebinding). Redirects are followed manually so every hop is
 //!   re-validated through the same gate.
 //! - **Body cap**: hard byte ceiling on the download (Content-Length

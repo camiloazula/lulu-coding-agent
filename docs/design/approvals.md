@@ -252,20 +252,19 @@ model:
   dropped before an answer read as `Unattended`, since to the model they are
   the same situation. Every answer other than an allow is a denial, whichever
   words it carries: a new answer is never an allow.
-- **Inline code.** `python3 -c`, `node -e` and a here-document fed to
-  `python3 -` ask when the guard cannot read the code whole (rule `unknown`,
-  reason `runs code the guard does not read`, in full or `fully`). In one-shot
-  a small model sent new inline code until its budget ran out, since "do the
-  task another way" named no other way. The second sentence says the way: a
-  `write` into the workspace runs without a question, and so does `python3
-  solve.py` on that file in a later call, in Auto (a test pins both against
-  the real guard).
-  The guard only asks about a script written *and* run on the same line, and
-  that is a finding of another reason, so it keeps the first text. A line with
-  any finding besides these keeps the first text too: a file would be asked
-  about for that finding as well. The words are 189 bytes with `denied: `
-  before them, so they stay whole under the later cut below, the example
-  included. A person's no to the same line reads the third text.
+- **Inline code.** `python3 -c`, `node -e`, `ruby -e`, `perl -e` and a
+  here-document fed to `python3 -` ask when the guard cannot read the code whole
+  (rule `unknown`, reason `runs code the guard does not read`, in full or
+  `fully`). In one-shot a small model sent new inline code until its budget ran
+  out, since "do the task another way" named no other way. The second sentence
+  says the way: a `write` into the workspace runs without a question, and so
+  does `python3 solve.py` on that file in a later call, in Auto (a test pins
+  both against the real guard). The guard only asks about a script written *and*
+  run on the same line, and that is a finding of another reason, so it keeps the
+  first text. A line with any finding besides these keeps the first text too: a
+  file would be asked about for that finding as well. The words are 189 bytes
+  with `denied: ` before them, so they stay whole under the later cut below, the
+  example included. A person's no to the same line reads the third text.
 - **The findings.** Each is ``{reason} (`{target}`)``, with no parentheses when
   there is no target, followed by `; instead, {instead}` when the guard knew a
   way out; findings are joined with `; `. At most two are shown, then ` (and N
@@ -466,7 +465,7 @@ and [Fetches](#fetches).
 
 The shell guard of [milo-guards](https://github.com/camiloazula/milo-guards)
 (the `milo-guards` crate, `shell` module) judges a shell line before it
-runs: `classify(line, shell, paths)` answers `Safe` or `Risky` with every
+runs: `judge(line, shell, paths)` answers `Safe` or `Risky` with every
 finding (a rule, a reason a prompt can show, the argument it is about). It
 reads the line, never runs it, and touches neither the file system nor the
 environment. `effect(line, shell, paths)` answers beside it what the line
@@ -500,19 +499,22 @@ it.
   follows the name is passed on (`npm run clean -- ~`), a `~` in it left to
   expand, as the line's shell expanded it. A name only known when the line
   runs (`npm run "$TASK"`) may be any script, so every script is judged.
-- **justfiles**, the nearest `justfile` up (or `--justfile`): the recipe,
-  after its dependencies, or the default recipe for a bare `just`, each line
-  of its body run by the justfile's shell from its folder (`--working-directory`,
-  `[no-cd]` and `working-directory` followed). A `{{…}}` takes an argument
-  given on the line, a parameter's default or a plain string assigned at the
-  top; anything else is a value only known when it runs, which the guard
-  judges as it judges `$X`. A `#!` or `[script]` recipe is one script: a shell
-  read as one, Python or JavaScript read by the guard as inline code. Aliases,
+- **justfiles**, the nearest `justfile` up (or `--justfile`): the recipe, after
+  its dependencies, or the default recipe for a bare `just`, each line of its
+  body run by the justfile's shell from its folder (`--working-directory`,
+  `[no-cd]` and `working-directory` followed). A `{{…}}` takes an argument given
+  on the line, a parameter's default or a plain string assigned at the top;
+  anything else is a value only known when it runs. In a shell line the guard
+  judges it as it judges `$X`. In a recipe read as inline code (Python,
+  JavaScript, Ruby or Perl) no stand-in works, since the code reader would take
+  it for a plain file name, so such a recipe is `unknown` and asks. A `#!` or
+  `[script]` recipe is one script: a shell read as one, Python, JavaScript,
+  Ruby or Perl read by the guard as inline code. Aliases,
   literal imports and `[unix]`-style system attributes are followed;
   `--dry-run`, `--list` and the like run nothing.
 - **Not read**, and trusted: Makefiles (make's own language, with
   its variables and includes), `cargo run`, `xtask`, `deno task`, a module's
-  recipes (`mod`), an interpreter with a language of its own (`ruby`, `nu`),
+  recipes (`mod`), an interpreter with a language of its own (`nu`, `lua`),
   and a workspace filter (`npm -w`, `pnpm --filter`, `--recursive`), which
   runs another package's scripts. A global install runs none of this
   package's.
@@ -531,9 +533,7 @@ it.
   no finding and run.
 
 Reading costs a parse of the line per `bash` call, and the files only when it
-runs a runner: on an M-series Mac, a release build, about 30 µs for a line
-with no runner and under 150 µs for `npm run wipe` or `just clean`, beside the
-guard's own 170 to 250 µs for the call.
+runs a runner, beside the guard's own parse of the call.
 
 ### Files
 
@@ -791,7 +791,7 @@ whatever the answer, so the question offers no "for this session". That holds
 for a local address too (`localhost:3000`, a dev server), for every tool: an
 MCP server's tool whose `url` the gate reads asks each time it is sent there,
 and `web_fetch` refuses a local or private address itself (its own SSRF check,
-unchanged), so a rule could never help it. A browser plugin's server
+built on the URL guard's verdict on each address), so a rule could never help it. A browser plugin's server
 reaches `localhost` through the egress proxy, which lets loopback through by
 rule (see
 [The egress proxy](plugins.md#the-egress-proxy)). A rule kept for a safe page
@@ -816,15 +816,22 @@ judged by the same URL guard.
   spelling and then by every address it resolves to, and the proxy connects
   only to the addresses it judged.
 - **Every hop of a `web_fetch`.** `web_fetch` follows redirects by hand and
-  keeps its own SSRF rules at each hop (loopback, private and
-  link-local addresses, local names, and DNS answers). Each redirect target
-  also goes through the URL guard, before any lookup or connection, and a
-  finding refuses the hop (a hop cannot ask): the error is `blocked: the
-  redirect to <address> was refused: <reason>`. That is what stops a redirect
-  to `http://192.0.0.192/` (Oracle's metadata service) or
-  `http://168.63.129.16/` (Azure's), which are public addresses to the SSRF
-  rules, to `http://localhost:9090/` and to an address with a user name or a
-  password. The address the model asked for is not judged again (the gate did).
+  keeps its own SSRF rules at each hop: local names, and every address a name
+  resolves to, which the URL guard's `judge_address` judges (loopback, private,
+  link-local, shared, multicast and reserved ranges, and the cloud metadata
+  services, `http://192.0.0.192/` (Oracle's) and `http://168.63.129.16/`
+  (Azure's) among them; the well-known NAT64 prefix is refused whatever it
+  carries). The benchmarking range `198.18.0.0/15` is refused too, though a
+  fake-IP proxy such as Clash or Surge answers every name from it: to fetch
+  through one, run it in real-IP (redir-host) mode, or exclude the fetched
+  hosts from fake-IP; lulu keeps the refusal. A refusal says why: the guard's
+  reason for the address, and for NAT64 that a translator carries the address
+  to the network behind it. Each redirect target also goes through the URL guard, before any
+  lookup or connection, and a finding refuses the hop (a hop cannot ask): the
+  error is `blocked: the redirect to <address> was refused: <reason>`. That is
+  what stops a redirect to `http://localhost:9090/` and to an address with a
+  user name or a password. The address the model asked for is not judged again
+  (the gate did).
 - **An MCP tool's address arguments.** lulu has no metadata on a discovered
   tool that says which argument is an address, so until it does the gate reads
   the key. For a call of an MCP tool only (a discovered `mcp__server__tool`;

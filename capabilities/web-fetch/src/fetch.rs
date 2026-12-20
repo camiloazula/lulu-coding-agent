@@ -43,6 +43,9 @@ pub(super) enum FetchError {
     BadScheme(String),
     #[error("blocked: {0}")]
     Blocked(&'static str),
+    /// An address the URL guard refuses (or a NAT64 one), with the reason.
+    #[error("blocked: {0}")]
+    AddressRefused(String),
     /// A redirect led to an address the URL guard finds something in. A hop
     /// cannot ask, so it is refused; the address is shown without its user-info.
     #[error("blocked: the redirect to {address} was refused: {reason}")]
@@ -106,9 +109,9 @@ pub(super) fn judge_hop(address: &str, paths: &Paths) -> Vec<Finding<guard_url::
 /// The address the model asked for was judged by the permission gate before
 /// this runs (and the user allowed it, if it had a finding), so it is not
 /// judged again. Every redirect away from it is judged by the same guard with
-/// the same directories, and refused on a finding: a redirect to the cloud
-/// metadata services the SSRF rules below do not know (`192.0.0.192`,
-/// `168.63.129.16`), to a local engine, or to an address carrying a password.
+/// the same directories, and refused on a finding before any lookup: a local
+/// engine's address, or an address carrying a password, which the address
+/// rules below never see.
 pub(super) async fn fetch(raw_url: &str, workspace: &[PathBuf]) -> Result<FetchOk, FetchError> {
     let mut current =
         url::Url::parse(raw_url).map_err(|error| FetchError::InvalidUrl(error.to_string()))?;
@@ -118,8 +121,8 @@ pub(super) async fn fetch(raw_url: &str, workspace: &[PathBuf]) -> Result<FetchO
     loop {
         // Re-run the full SSRF gate on every hop. The literal-host checks
         // catch obvious local names/IPs; resolve_and_validate then resolves
-        // DNS and rejects if any answer is a private/loopback address,
-        // closing the rebinding gap. We pin the connection to exactly those
+        // DNS and rejects if any answer is an address not on the public
+        // internet, closing the rebinding gap. We pin the connection to exactly those
         // validated IPs so the socket can't be steered elsewhere between
         // our check and the connect.
         validate_url(&current)?;

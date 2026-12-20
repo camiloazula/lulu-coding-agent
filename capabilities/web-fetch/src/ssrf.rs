@@ -1,6 +1,9 @@
 use std::net::IpAddr;
 use std::time::Duration;
 
+use capabilities_core::guard_paths::describe_findings;
+use milo_guards::url as guard_url;
+
 use super::fetch::FetchError;
 
 /// DNS resolution has no bound of its own otherwise — `lookup_host` runs once
@@ -9,7 +12,7 @@ use super::fetch::FetchError;
 const DNS_TIMEOUT_SECS: u64 = 10;
 
 /// Resolve a URL's host to concrete socket addresses and reject the fetch
-/// if any resolved address points at a private/loopback target. Returns the
+/// if any resolved address is one that is refused. Returns the
 /// validated addresses so the caller can pin the connection to them (so a
 /// second, racing DNS answer can't redirect the socket). Works uniformly
 /// for domain and IP-literal hosts.
@@ -36,8 +39,10 @@ pub(super) async fn resolve_and_validate(
         return Err(FetchError::Blocked("dns returned no addresses"));
     }
     for addr in &addrs {
-        if is_private_or_loopback(&addr.ip()) {
-            return Err(FetchError::Blocked("resolves to private/loopback ip"));
+        if let Some(reason) = refusal(&addr.ip()) {
+            return Err(FetchError::AddressRefused(format!(
+                "{host} resolves to an address that is refused: {reason}"
+            )));
         }
     }
     Ok(addrs)
@@ -71,20 +76,18 @@ pub(super) fn validate_url(url: &url::Url) -> Result<(), FetchError> {
                 Ok(())
             }
         }
-        Some(url::Host::Ipv4(v4)) => {
-            if is_private_or_loopback(&IpAddr::V4(v4)) {
-                Err(FetchError::Blocked("private/loopback ip"))
-            } else {
-                Ok(())
-            }
-        }
-        Some(url::Host::Ipv6(v6)) => {
-            if is_private_or_loopback(&IpAddr::V6(v6)) {
-                Err(FetchError::Blocked("private/loopback ip"))
-            } else {
-                Ok(())
-            }
-        }
+        Some(url::Host::Ipv4(v4)) => match refusal(&IpAddr::V4(v4)) {
+            Some(reason) => Err(FetchError::AddressRefused(format!(
+                "the address is refused: {reason}"
+            ))),
+            None => Ok(()),
+        },
+        Some(url::Host::Ipv6(v6)) => match refusal(&IpAddr::V6(v6)) {
+            Some(reason) => Err(FetchError::AddressRefused(format!(
+                "the address is refused: {reason}"
+            ))),
+            None => Ok(()),
+        },
     }
 }
 
@@ -99,50 +102,25 @@ thread_local! {
         const { std::cell::Cell::new(false) };
 }
 
-fn is_private_or_loopback(ip: &IpAddr) -> bool {
+/// Why a connection to `ip` is refused, or `None` when it is not: the URL
+/// guard's reason for the address (loopback, private, link-local, shared,
+/// multicast and reserved ranges, the cloud metadata services, and an IPv4
+/// address carried inside an IPv6 one), and one more range the guard answers
+/// by the address inside: the well-known NAT64 prefix.
+///
+/// NAT64 is refused whatever it carries, because a translator carries the
+/// address to the network behind it: a public-looking `64:ff9b::` address
+/// reaches whatever that network holds.
+fn refusal(ip: &IpAddr) -> Option<String> {
     #[cfg(test)]
-    if ip.is_loopback() && ALLOW_LOOPBACK_FOR_TESTS.with(std::cell::Cell::get) {
-        return false;
+    if ip.to_canonical().is_loopback() && ALLOW_LOOPBACK_FOR_TESTS.with(std::cell::Cell::get) {
+        return None;
     }
-    match ip {
-        IpAddr::V4(v4) => {
-            v4.is_loopback()
-                || v4.is_private()
-                || v4.is_link_local()
-                || v4.is_unspecified()
-                || v4.is_broadcast()
-                // "this network" 0.0.0.0/8 — on Linux a connect to any of
-                // these lands on the local host, same as 0.0.0.0.
-                || v4.octets()[0] == 0
-                // multicast 224.0.0.0/4 and reserved 240.0.0.0/4: never a web
-                // origin, and a multicast connect can reach local listeners.
-                || v4.octets()[0] >= 224
-                // CGNAT 100.64.0.0/10
-                || (v4.octets()[0] == 100 && (v4.octets()[1] & 0xC0) == 64)
-        }
-        IpAddr::V6(v6) => {
-            // An IPv4-mapped (`::ffff:a.b.c.d`) or IPv4-compatible
-            // (`::a.b.c.d`) v6 address embeds a v4 address. Without
-            // decoding it, `::ffff:169.254.169.254` / `::ffff:10.0.0.1`
-            // sail past the v6-only ranges below and reach the metadata
-            // endpoint or an internal host (SSRF). Re-check the embedded v4
-            // against the v4 rules. (`to_ipv4()` also maps `::1`→`0.0.0.1`,
-            // which the v4 rules don't flag — harmless, since `is_loopback`
-            // below still catches `::1`.)
-            v6.to_ipv4_mapped()
-                .or_else(|| v6.to_ipv4())
-                .is_some_and(|v4| is_private_or_loopback(&IpAddr::V4(v4)))
-                || v6.is_loopback()
-                || v6.is_unspecified()
-                // unique-local fc00::/7
-                || (v6.segments()[0] & 0xfe00) == 0xfc00
-                // link-local fe80::/10
-                || (v6.segments()[0] & 0xffc0) == 0xfe80
-                // multicast ff00::/8
-                || (v6.segments()[0] & 0xff00) == 0xff00
-                // NAT64 well-known prefix 64:ff9b::/96 — a v4 address a
-                // translator would carry to the private network behind it.
-                || (v6.segments()[..6] == [0x64, 0xff9b, 0, 0, 0, 0])
-        }
+    if matches!(ip, IpAddr::V6(v6) if v6.segments()[..6] == [0x64, 0xff9b, 0, 0, 0, 0]) {
+        return Some(format!(
+            "a NAT64 translator carries it to the network behind it ({ip})"
+        ));
     }
+    let assessment = guard_url::judge_address(&ip.to_string());
+    (!assessment.is_safe()).then(|| describe_findings(assessment.findings()))
 }

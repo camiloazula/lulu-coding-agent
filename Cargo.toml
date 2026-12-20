@@ -150,8 +150,11 @@ rust-version = "1.99"
 # The guards lulu reads are named, not left to the crate's defaults: `shell`
 # (a `bash` line), `url` (the address of a fetch), `file` (the path of a
 # `read`, `write` or `edit`) and `secrets` (the keys in what a `write` or
-# `edit` puts in a file, and in what `redaction` scrubs from a request).
-milo-guards = { version = "0.1.4", default-features = false, features = ["shell", "url", "file", "secrets"] }
+# `edit` puts in a file, and in what `redaction` scrubs from a request). The
+# shell guard's own defaults stay on: `inline` reads the Python and JavaScript
+# a line hands an interpreter with `-c` or `-e`, and its default `ruby` and
+# `perl` features, alongside it, read the Ruby and Perl.
+milo-guards = { version = "0.4.1", default-features = false, features = ["shell", "url", "file", "secrets"] }
 # The OS sandbox under the model's commands (docs/design/sandbox.md): Seatbelt
 # on macOS, Landlock on Linux. Pinned exact: it moves fast (0.5 to 0.81 in nine
 # months) and a bump is a pull request that reruns the sandbox tests. No
