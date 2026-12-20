@@ -26,6 +26,12 @@ harness = false
 
 # Also the fixture plugin's MCP server (started with `serve`), so it brings
 # its own `main`.
+# Times frames while the window scrolls (macOS); prints, checks nothing.
+[[test]]
+name = "scroll_bench"
+path = "tests/scroll_bench.rs"
+harness = false
+
 [[test]]
 name = "fleet_plugins"
 path = "tests/fleet_plugins.rs"
