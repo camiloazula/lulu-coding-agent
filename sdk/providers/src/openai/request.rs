@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 ///
 /// A step's `Part::Thinking` is never sent. The wire format has no thinking
 /// part, so replaying it meant text the model never writes, and each step of
-/// a turn re-sent every earlier chain of thought: stale once its call had a
+/// a turn re-sent every earlier chain of thought: out of date once its call had a
 /// result, and 8 to 15% of a turn's last request on the reasoning models
 /// benched, with no pass lost by leaving it out (`docs/design/engines.md`,
 /// "Thinking is not replayed"). Dropping all of it, the newest step's too,

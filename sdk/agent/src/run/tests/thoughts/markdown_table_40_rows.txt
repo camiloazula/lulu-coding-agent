@@ -1,0 +1,44 @@
+I have to decide how the repeat watch treats a thought before I change anything in sdk/agent/src/run/stream. The stream reader owns two watches, one for the reply and one for the thinking, and both are fed from the same loop that handles each delta as it arrives from the provider. The reply's watch is conservative because a cut there throws away the rest of the answer. The thinking's watch can be eager, since a thought that is cut is dropped and the request is asked again. What I do not know yet is where the cut position is turned into the stop the run sees. StreamStop::ThinkingRepeated carries two token counts, and recover_thinking in thinking_stop.rs matches on it, so the byte offset must be converted somewhere between repeat_watches.rs and stream.rs.
+
+I also want to confirm that a call the model has begun is dropped with the thought, because the commit message says the calls.is_empty gate was removed. The tests under thought_watch/tests are split by topic: catches, spares, layers, bar, shapes and replay. I will read thought_watch.rs first, then the place in stream.rs where feed is called, and only then the tests, so that I know which behaviour each test pins and which is incidental. After that I can say whether the layers agree on one cut point for every chunk size.
+
+| Number | What it is | Where it comes from |
+|---|---|---|
+| **Training maximum** | What the model could take in principle | The model's config (`max_position_embeddings`, GGUF `<arch>.context_length`, `n_ctx_train`). Never the limit by itself. |
+| **Enforced window** | What the server accepts right now | The engine: a loaded context length, `--max-model-len`, `num_ctx`, a slot's `n_ctx`. Often far below the training maximum. |
+| **Practical limit** | What the machine can serve | RAM and the engine's memory guard. No engine reports it in tokens; the person caps it with `context_window`, and a refusal for memory teaches lulu an input limit for the model (below). |
+| Kind | Engines | What lulu must do |
+|---|---|---|
+| **Rejects the prompt alone, up front** | oMLX, llama.cpp, Splash, Anthropic | Generation can then run past the window where the engine does not stop there (oMLX never does; llama.cpp, Splash and Anthropic do, see the last row). Keep `prompt + max_tokens ≤ window` itself. |
+| **Rejects prompt + `max_tokens`, up front** | vLLM, SGLang, OpenRouter | Send a `max_tokens` that fits, or every request near the end fails. |
+| **Rejects up front, rule open** | OpenAI (whether `max_completion_tokens` counts is not measured) | As the strict kind. |
+| **Cuts the prompt silently** | Ollama (drops oldest messages, then shifts), OpenRouter (compresses on endpoints ≤ 8k unless opted out), LM Studio (per-model policy), SGLang with `--allow-auto-truncate` | Stay under the window with margin; compare the reported `usage.prompt_tokens` with lulu's own count to notice a cut. |
+| **No limit at all** | mlx_lm.server, vllm-mlx | The window is only what the person configures. Measured on `mlx_lm.server`: a prompt 17,571 tokens over the model's window was taken whole and a reply ran on past it. |
+| **Stops generating at the window** | llama.cpp (context shift off), Splash (a reply's budget is at most what its prompt leaves of the window; it clamps `max_tokens` to that), Anthropic (`stop_reason: "model_context_window_exceeded"`) | A reply cut by the window looks like one cut by `max_tokens`. |
+| Engine | Release read | Recognised by | Enforced window | Count endpoint (whole request; used only by an adapter) | Handling |
+|---|---|---|---|---|---|
+| [oMLX](engines/omlx.md) | 0.7.0 | `owned_by: "omlx"` | `/v1/models` → `max_model_len` (= `/v1/models/status` → `max_context_window`) | `POST /v1/messages/count_tokens` | Adapter |
+| [Ollama](engines/ollama.md) | 0.35.0 | `GET /` → `Ollama is running`, confirmed by the `/api/ps` shape (`owned_by: "library"` is only a hint) | `/api/ps` → `models[].context_length`, only once loaded | none | Adapter |
+| [LM Studio](engines/lmstudio.md) | 0.4.25 | `/api/v1/models` shape (`loaded_instances`) | `/api/v1/models` → `loaded_instances[].config.context_length` | none over HTTP | Adapter |
+| [llama.cpp server](engines/llamacpp.md) | v0.5.0; live b11960 | `Server: llama.cpp`, `owned_by: "llamacpp"` | `/props` → `default_generation_settings.n_ctx` (per slot; `?model=` in router mode) | `POST /v1/messages/count_tokens`, `POST /v1/chat/completions/input_tokens` | Adapter, measured live; also covers llamafile |
+| [mlx_lm.server](engines/mlx-lm.md) | 0.32.0 | `Server: BaseHTTP/…`, bare model items | none (no limit enforced) | none | Adapter: unknown (`None`) unless configured |
+| [vLLM](engines/vllm.md) | v0.30.0; live 0.31.0 | `owned_by: "vllm"` | `/v1/models` → `max_model_len` | `POST /tokenize` (chat), `POST /v1/messages/count_tokens` | Adapter, measured live |
+| [SGLang](engines/sglang.md) | v0.5.21 (spec); Metal dev build measured | `owned_by: "sglang"`, `GET /` → `SGLang is running` | `/v1/models` → `max_model_len`, tightened by `/server_info` `max_req_input_len` | `POST /tokenize` (chat), `POST /v1/messages/count_tokens` | Adapter |
+| [Splash](engines/splash.md) | 1.8.0 (source and docs, one live check 2026-12-09) | `owned_by: "splash"` | `/v1/models` → `max_model_len` (the served id and each alias) | `POST /v1/chat/completions/count_tokens`, `POST /v1/messages/count_tokens` | Adapter, facts documented; model list, counts, window and `Server` header seen live (2026-12-09) |
+| [Anthropic](engines/anthropic.md) | API, 2026-10-02 | the official endpoint | `/v1/models` → `max_input_tokens`, `max_tokens` | `POST /v1/messages/count_tokens` (an estimate) | Adapter |
+| [OpenAI](engines/openai.md) | API, 2026-10-02 | the official endpoint | not in the API: a built-in table | `POST /v1/responses/input_tokens` (Responses shape) | Adapter, a built-in table |
+| [OpenRouter](engines/openrouter.md) | API v1, 2026-10-02 | model items with `canonical_slug` + `top_provider` | per routed endpoint: `/api/v1/models/{author}/{slug}/endpoints` → `context_length` | none | Adapter |
+| [Others](engines/others.md) | — | — | — | — | **llamafile**: llama.cpp's own server, so the llama.cpp adapter. **Lemonade**: generic already reads its `context_length`. **Docker Model Runner**: generic; its only number (`dmr.context_window`) is the packaged default, not the runtime size, so no window unless configured. **vllm-mlx**: generic; it has no window to read. **TabbyAPI**: generic, not named: a rolling release with no tags, so no stable API to build on |
+| Field | Meaning |
+|---|---|
+| `enforcement` | what it does with a prompt that does not fit: rejects the prompt, rejects prompt + `max_tokens`, cuts the prompt, or has no window |
+| `stops_at_window` | a reply ends at the window (llama.cpp, Anthropic) rather than running past it |
+| `silent_cut` | drops part of a long prompt silently: never, only when configured (LM Studio's policy, SGLang's flag, OpenRouter's compression), or always (Ollama) |
+| `counts_requests` | a count endpoint of its own for a whole request (the adapter's `count_endpoint`; a test pins both together) |
+| `cost` | the reply reports `cached_tokens`; the reported prompt count includes the cached prefix. Per protocol where an engine differs (oMLX reports the cache over Chat Completions only): the engine's row is the Chat Completions one and `profile_on` / `profile_for` give the facts as they hold over the API asked |
+| `thinking` | a request can turn thinking `off`, give it a `token_limit`, an `effort` hint is honoured, and `toggle`: thinking on/off is its own switch, not an effort level (`/thinking` reads it; unknown means it reports that, never a guess) |
+| Row | Value | From the plan |
+|---|---|---|
+| Reply room | `4,096 tokens` | `reply`: the `max_tokens` a request asks for when the prompt leaves room |
+| Thinking allowance | `2,048 tokens`, or `none beyond the reply room` | `reasoning_allowance`: the room a reasoning request adds to `max_tokens` for thinking, and the bound the client puts on it only where nothing on the request controls the thinking: the engine has an off switch and no level goes on the wire, or the person set a `reasoning_budget` the engine cannot take (below). `none` when the caps leave no room (for example a configured `max_tokens` with no `reasoning_budget`, or an engine output cap no larger than the reply): thinking still runs, sharing the reply room, and nothing bounds it but `max_tokens` |
+| Tool result cap | `4,000 characters each, more goes to a file` | `offload_chars`: the length past which a tool result spills to a file; it counts characters, and a `read` is never moved |

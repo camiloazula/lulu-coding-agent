@@ -102,7 +102,8 @@ impl RepeatWatches {
 /// already.
 fn view_of(mut view: WatchView, carried: usize, call_at: Option<usize>) -> WatchView {
     if let Some(peak) = &mut view.stale {
-        peak.at = peak.at.saturating_sub(carried);
+        peak.run_at = peak.run_at.saturating_sub(carried);
+        peak.tally_at = peak.tally_at.saturating_sub(carried);
     }
     if let Some(off) = &mut view.off {
         off.at = off.at.saturating_sub(carried);

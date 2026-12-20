@@ -1,0 +1,65 @@
+I have to decide how the repeat watch treats a thought before I change anything in sdk/agent/src/run/stream. The stream reader owns two watches, one for the reply and one for the thinking, and both are fed from the same loop that handles each delta as it arrives from the provider. The reply's watch is conservative because a cut there throws away the rest of the answer. The thinking's watch can be eager, since a thought that is cut is dropped and the request is asked again. What I do not know yet is where the cut position is turned into the stop the run sees. StreamStop::ThinkingRepeated carries two token counts, and recover_thinking in thinking_stop.rs matches on it, so the byte offset must be converted somewhere between repeat_watches.rs and stream.rs.
+
+I also want to confirm that a call the model has begun is dropped with the thought, because the commit message says the calls.is_empty gate was removed. The tests under thought_watch/tests are split by topic: catches, spares, layers, bar, shapes and replay. I will read thought_watch.rs first, then the place in stream.rs where feed is called, and only then the tests, so that I know which behaviour each test pins and which is incidental. After that I can say whether the layers agree on one cut point for every chunk size.
+
+The search printed:
+sdk/agent/src/present/notices.rs:160:fn thinking_recovery(recovery: crate::ThinkingRecovery, lasting: bool) -> String {
+sdk/agent/src/present/notices.rs:189:pub fn thinking_cut(thought: usize, limit: usize, recovery: crate::ThinkingRecovery) -> String {
+sdk/agent/src/present/notices.rs:206:pub fn thinking_repeat(thought: usize, looped: usize, recovery: crate::ThinkingRecovery) -> String {
+sdk/agent/src/present/setting_words.rs:46:pub fn reasoning(thinking: Option<&str>, effort: Option<&str>) -> String {
+sdk/agent/src/present/setting_words.rs:64:pub fn reasoning_brief(thinking: Option<&str>, effort: Option<&str>) -> String {
+sdk/agent/src/present/setting_words.rs:106:pub fn applies_when_thinking_is_on(notice: &str) -> String {
+sdk/agent/src/present/tests/notices.rs:10:fn a_thinking_cut_off_reads_in_tokens() {
+sdk/agent/src/present/tests/notices.rs:30:fn a_thinking_stop_says_what_the_run_did_about_it() {
+sdk/agent/src/present/stream_filter/tests.rs:11:fn strips_closed_thinking_block() {
+sdk/agent/src/bundle/model_facts.rs:132:    pub fn has_thinking_switch(model: &ModelRef, cfg: &Config) -> bool {
+sdk/agent/src/bundle/effort.rs:48:pub fn thinking_key(provider: &ProviderName) -> String {
+sdk/agent/src/bundle/effort.rs:170:pub fn thinking_setting(cfg: &Config, provider: &ProviderName) -> Option<LiveSetting> {
+sdk/agent/src/bundle/effort/tests.rs:217:fn thinking(cfg: &Config, provider: &ProviderName) -> LiveSetting {
+sdk/agent/src/bundle/effort/tests.rs:307:fn a_thinking_switch_is_kept_per_provider_name() {
+sdk/agent/src/bundle/effort/tests/thinking_switch.rs:61:fn the_effort_is_sent_only_while_thinking_is_on_and_the_toggle_keeps_it() {
+sdk/agent/src/bundle/effort/tests/thinking_switch.rs:136:fn thinking_on_is_capped_where_the_engine_takes_a_cap() {
+sdk/agent/src/bundle/effort/tests/thinking_switch.rs:311:fn an_unresolved_protocol_has_no_thinking_setting() {
+sdk/agent/src/bundle/model_facts/tests.rs:76:fn a_thinking_switch_follows_the_protocol_the_provider_speaks() {
+sdk/agent/src/bundle/model_facts/tests.rs:114:async fn a_clouds_thinking_switch_follows_its_model_list() {
+sdk/agent/src/turn/draft.rs:377:    pub fn append_thinking(&mut self, data: &str) {
+sdk/agent/src/turn/trace/book.rs:290:    pub(in crate::turn) fn trace_part_began(&mut self, thinking: bool) {
+sdk/agent/src/turn/tests/notices.rs:109:fn a_thinking_cut_off_is_a_notice() {
+sdk/agent/src/turn/tests/resets.rs:248:fn thinking_turn() -> Held {
+sdk/agent/src/turn/tests/resets.rs:258:fn a_turn_that_ends_thinking_lets_its_part_go() {
+sdk/agent/src/turn/tests/resets.rs:268:fn an_abandon_while_thinking_drops_the_thought() {
+sdk/agent/src/turn/tests/saved.rs:85:fn thinking(data: &str) -> AgentEvent {
+sdk/agent/src/turn/tests/support.rs:90:pub(super) fn thinking(data: &str) -> AgentEvent {
+sdk/agent/src/settings/choices.rs:67:    pub fn thinking_state(&self) -> Option<&str> {
+sdk/agent/src/settings/choices.rs:92:pub fn thinking(state: Option<&str>) -> Vec<ChoiceRow> {
+sdk/agent/src/settings/choices.rs:154:    fn thinking_comes_first_and_the_current_effort_is_chosen() {
+sdk/agent/src/settings/choices.rs:169:    fn an_engine_with_no_switch_locks_the_thinking_row() {
+sdk/agent/src/op_loop/tests/first_reading.rs:88:async fn the_first_request_to_vllm_carries_its_thinking_fields() {
+sdk/agent/src/op_loop/tests/first_reading.rs:109:async fn the_first_request_to_splash_over_messages_carries_thinking_and_effort() {
+sdk/agent/src/op_loop/tests/failed_replies.rs:64:async fn an_unknown_verb_and_thinking_with_no_off_switch_are_refused() {
+sdk/agent/src/run/api.rs:67:    pub fn thinking(&self) -> Option<&capabilities_core::LiveSetting> {
+sdk/agent/src/run/stream.rs:427:    async fn thinking(&mut self, events: &Events, delta: String) -> ControlFlow<()> {
+sdk/agent/src/run/api/runner_builder.rs:71:    pub fn thinking(mut self, setting: LiveSetting) -> Self {
+sdk/agent/src/run/tests/engine_controls_thinking.rs:144:async fn without_a_level_on_the_wire_one_cut_turns_thinking_off_for_the_turn() {
+sdk/agent/src/run/tests/engine_controls_thinking.rs:275:async fn the_third_stop_is_thinking_stopped_even_after_a_cut_call() {
+sdk/agent/src/run/tests/thinking_cutoff.rs:26:pub(super) fn thinking(bytes: usize) -> Vec<StreamEvent> {
+sdk/agent/src/run/tests/thinking_cutoff.rs:183:pub(super) fn varied_thinking(bytes: usize) -> Vec<StreamEvent> {
+sdk/agent/src/run/tests/engine_off_switch.rs:354:fn messages_thinking_then_answer(bytes: usize) -> &'static str {
+sdk/agent/src/run/tests/engine_off_switch.rs:391:async fn a_level_the_list_published_is_sent_and_the_thinking_is_not_cut() {
+sdk/agent/src/run/tests/thinking_repeat.rs:197:fn thinking_cuts(run: &Run) -> usize {
+sdk/agent/src/run/tests/thinking_repeat.rs:204:fn streamed_thinking(run: &Run) -> usize {
+sdk/agent/src/run/tests/thinking_repeat.rs:589:async fn the_thinking_watch_and_the_text_watch_read_apart() {
+sdk/agent/src/run/tests/recorded_loop.rs:97:fn thinking_loop_parts() -> (&'static str, &'static str) {
+sdk/agent/src/run/tests/request_events.rs:191:fn thinking_turn(thought: &[&str], answer: &str) -> Vec<StreamEvent> {
+sdk/agent/src/run/tests/request_events.rs:202:async fn the_report_says_where_the_thinking_watch_went_off() {
+sdk/agent/src/run/tests/thinking_cutoff/after_cut.rs:32:async fn thinking_within_the_allowance_is_untouched() {
+sdk/agent/src/run/tests/bad_model/nudges.rs:219:async fn a_thought_stopped_for_looping_says_thinking_stopped() {
+sdk/agent/src/run/tests/bad_model/cut_and_repeat.rs:88:async fn a_model_whose_thinking_repeats_is_stopped_and_its_next_try_runs_the_real_call() {
+sdk/agent/src/run/tests/bad_model/cut_and_repeat.rs:126:async fn a_model_whose_thinking_repeats_with_no_off_switch_is_stopped_and_told() {
+sdk/agent/src/run/tests/exits.rs:623:async fn thinking_stopped_twice_ends_incomplete() {
+sdk/agent/src/run/tests/thinking_cutoff/limits.rs:12:async fn thinking_within_the_backstop_is_untouched_where_the_engine_has_no_off_switch() {
+sdk/agent/src/run/tests/thinking_cutoff/limits.rs:296:fn with_no_max_tokens_only_an_allowance_limits_the_thinking() {
+sdk/agent/src/run/stream/thinking_stop.rs:19:pub(in crate::run) async fn recover_thinking<D: Deps>(
+sdk/agent/src/run/stream/thinking_stop.rs:104:fn thinking_limit(reasoning: Option<&model::Reasoning>, allowance: usize) -> Option<usize> {
+sdk/agent/src/run/stream/thinking_stop.rs:154:pub(in crate::run) fn thinking_guard(
+sdk/agent/src/run/stream/thinking_stop.rs:257:async fn recover_thinking_stop<D: Deps>(

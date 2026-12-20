@@ -10,6 +10,7 @@ use model::{Message, Part, Reasoning, ToolChoice};
 
 use crate::{IncompleteReason, ThinkingRecovery};
 
+use super::jittery_thought::fresh_prose;
 use super::*;
 
 mod after_cut;
@@ -22,10 +23,12 @@ mod limits;
 const WINDOW: usize = 8_192;
 const ALLOWANCE_TOKENS: usize = 512;
 
-/// `bytes` bytes of thinking, in chunks, as a model streams it.
+/// `bytes` bytes of thinking, in chunks, as a model streams it: words that
+/// are never said twice (a thought that repeats is cut by the repeat watch,
+/// which these tests leave alone), each chunk padded with spaces to 256 bytes.
 pub(super) fn thinking(bytes: usize) -> Vec<StreamEvent> {
     (0..bytes / 256)
-        .map(|_| StreamEvent::ThinkingDelta("x".repeat(256)))
+        .map(|chunk| StreamEvent::ThinkingDelta(format!("{:<256}", fresh_prose(chunk * 36, 36))))
         .collect()
 }
 

@@ -1,0 +1,23 @@
+I need to understand what thinking_guard returns for each kind of request before I add the backstop, so let me go through the match arms one at a time and write down the limit and the recovery for each.
+
+The inputs are the reasoning setting, the facts about the engine (off_switch and step), the window plan, and max_tokens. The function first computes slack, which is only set for a Capped request: the cap plus half of it. Then backstop is the larger of max_tokens and slack, or None when neither is set or the value is zero. Then allowance is the plan's reasoning_allowance when it is above zero.
+
+Case 1: Reasoning::Capped with an off switch. The limit is thinking_limit(reasoning, allowance), which for Capped is the cap plus half, or the backstop if that is None. The recovery is ReasoningOff. So a capped request on an engine that can turn thinking off is cut at one and a half times its cap, and the next request goes without reasoning.
+
+Case 2: Reasoning::Capped without an off switch. This does not match the first arm because of the guard, and it does not match the second arm because that arm excludes Capped. So it falls to the last arm: the limit is the backstop and the recovery is Told. The backstop here is the larger of max_tokens and the slack, so a capped request is still never cut before one and a half times its cap.
+
+Case 3: Reasoning::Effort, the engine takes levels, and there is a level below. facts.step is Some and step.below is Some(to). The recovery is SteppedDown { to }. cut_here is true only when the person set a reasoning budget, because facts.step is Some. So without a budget the limit is the backstop, and with a budget it is the allowance.
+
+Case 4: Reasoning::Effort, the engine takes levels, and this is the lowest level. facts.step is Some but below is None. If there is an off switch the recovery is ReasoningOff, otherwise Told. cut_here is again only true with a budget. So the limit is the backstop unless the person set a budget.
+
+Case 5: Reasoning::Effort on an engine that ignores the level. facts.step is None. With an off switch the recovery is ReasoningOff and cut_here is true, since facts.step.is_none() and the recovery is not Told, so the limit is the allowance. Without an off switch the recovery is Told and cut_here is false unless a budget is set, so the limit is the backstop.
+
+Case 6: Reasoning::Off, or no reasoning at all. The last arm: the backstop and Told.
+
+Now where does the new backstop go? Decision 3 says three quarters of the plan's whole reply for the request's kind, or max_tokens when that is less, and never under the slack. So backstop becomes max(min(max_tokens, plan.thinking_backstop(reasoning_on)), slack). That changes the value in cases 2, 3, 4, 5 without a switch, and 6, and in case 1 only when thinking_limit returns None, which happens when the cap is zero.
+
+What about the recovery at the backstop? The decision says ReasoningOff where the engine has an off switch, else the ladder. In case 3 the recovery is already SteppedDown, which is the ladder. In case 6 the request already has reasoning off, so ReasoningOff would change nothing; Told is right there. In case 2 there is no off switch by definition. So the only arm where the recovery would change is the last one when reasoning is None but the engine thinks anyway and has a switch. Is that possible? A request with reasoning None on an engine with an off switch means lulu did not ask for thinking and the engine did it by default. Then asking with reasoning off is exactly the right move. So in the last arm: if facts.off_switch and the reasoning is not already Off, ReasoningOff, else Told.
+
+Let me check that against the tests named in the brief. limits.rs has rows for 10,240, 1,692 and 1,024. The first becomes 7,680 because three quarters of 10,240 is 7,680. The other two stay because for those rows max_tokens is already below three quarters of the plan's reply. That matches the brief, so my reading of the arms is consistent with what the tests expect.
+
+I have enough to write the change. I will add thinking_backstop to WindowPlan first, with its own tests, then change the one line that computes backstop, then the last arm's recovery, then update the rows.

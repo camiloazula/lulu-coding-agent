@@ -289,8 +289,8 @@ async fn the_report_says_where_a_call_ended_the_reading() {
 }
 
 /// A thought that loops with no exact copy is cut by the stale meter, and the
-/// report names the rule, the stream, how much of the window was stale and
-/// the highest share the thinking's view saw.
+/// report names the rule, the stream, how many words the bar counted and the
+/// highest the meter's two bars rose.
 #[tokio::test]
 async fn the_report_names_the_stale_meter_when_it_cuts_a_thought() {
     let deltas = jittery_thought();
@@ -308,21 +308,20 @@ async fn the_report_names_the_stale_meter_when_it_cuts_a_thought() {
     assert_eq!(report.rules, REPEAT_RULES);
     let found = report.fired.expect("the loop was cut");
     assert_eq!(found.stream, WatchedStream::Thinking);
-    assert_eq!(found.rule, RepeatRule::Stale);
-    assert!(
-        found.copies >= 80,
-        "{found:?}: stale grams of the window's 100"
-    );
+    // (Its copies each say a counter and a few words of its own order, so the
+    // tally reaches its bar in the 20th copy of 40, before the run does.)
+    assert_eq!(found.rule, RepeatRule::StaleTally);
+    assert_eq!(found.copies, 300, "{found:?}: the tally's bar, in words");
     assert!(found.at > 0 && found.period > 0, "{found:?}");
     assert!(!found.sample.is_empty());
     let peak = report
         .thinking
         .expect("it thought")
         .stale
-        .expect("a window was judged");
-    assert!(peak.percent >= 80, "{peak:?}");
+        .expect("the meter counted words");
+    assert!(peak.tally >= 300, "{peak:?}");
     assert!(
-        peak.at >= found.at,
+        peak.tally_at >= found.at,
         "{peak:?} after the stale stretch began at {}",
         found.at
     );
@@ -351,7 +350,7 @@ async fn the_report_names_the_wordless_run_when_it_cuts_a_flood() {
 
 /// The reply's meter only records: a reply that is mostly lines it has said
 /// before, with no block of them coming round, is answered whole, and the
-/// report holds the highest share of stale words it saw.
+/// report holds the highest its two bars rose.
 #[tokio::test]
 async fn the_reply_meter_records_its_peak_and_never_cuts() {
     let lines = [
@@ -383,7 +382,10 @@ async fn the_reply_meter_records_its_peak_and_never_cuts() {
     assert_eq!(report.fired, None, "the reply meter never cuts");
     let text = report.text.expect("it answered");
     let peak = text.stale.expect("the reply meter read its lines");
-    assert!(peak.percent >= 90, "{peak:?}");
-    assert!(peak.at > 0 && peak.at < report.text_bytes, "{peak:?}");
+    assert!(peak.tally >= 300, "{peak:?}");
+    assert!(
+        peak.tally_at > 0 && peak.tally_at < report.text_bytes,
+        "{peak:?}"
+    );
     assert_eq!(report.thinking, None);
 }

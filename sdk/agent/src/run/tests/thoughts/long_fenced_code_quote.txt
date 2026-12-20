@@ -1,0 +1,56 @@
+I have to decide how the repeat watch treats a thought before I change anything in sdk/agent/src/run/stream. The stream reader owns two watches, one for the reply and one for the thinking, and both are fed from the same loop that handles each delta as it arrives from the provider. The reply's watch is conservative because a cut there throws away the rest of the answer. The thinking's watch can be eager, since a thought that is cut is dropped and the request is asked again. What I do not know yet is where the cut position is turned into the stop the run sees. StreamStop::ThinkingRepeated carries two token counts, and recover_thinking in thinking_stop.rs matches on it, so the byte offset must be converted somewhere between repeat_watches.rs and stream.rs.
+
+I also want to confirm that a call the model has begun is dropped with the thought, because the commit message says the calls.is_empty gate was removed. The tests under thought_watch/tests are split by topic: catches, spares, layers, bar, shapes and replay. I will read thought_watch.rs first, then the place in stream.rs where feed is called, and only then the tests, so that I know which behaviour each test pins and which is incidental. After that I can say whether the layers agree on one cut point for every chunk size.
+
+```rust
+/// the thinking room `max_tokens` leaves beyond the answer's: late in a turn
+/// `max_tokens` shrinks to little more than that, and a healthy thought that
+/// fits (with a short call after it) must not be cut. A `Capped` request has
+/// half as long again as its cap if that is more, as [`thinking_limit`]
+/// allows it, since the count is of bytes, not tokens. A request with no
+/// `max_tokens` has no length limit. What stops a thought before the backstop
+/// is the repeat watch.
+pub(in crate::run) fn thinking_guard(
+    reasoning: Option<&model::Reasoning>,
+    facts: ThinkingFacts,
+    plan: &capabilities_core::budget::WindowPlan,
+    max_tokens: Option<u32>,
+) -> (Option<usize>, ThinkingRecovery) {
+    let slack = match reasoning {
+        Some(model::Reasoning::Capped { tokens: limit, .. }) => {
+            Some(limit.saturating_add(limit / 2))
+        }
+        _ => None,
+    };
+    let backstop = max_tokens
+        .map(|max| max as usize)
+        .into_iter()
+        .chain(slack)
+        .max()
+        .filter(|limit| *limit > 0);
+    let allowance = Some(plan.reasoning_allowance).filter(|tokens| *tokens > 0);
+    match reasoning {
+        Some(model::Reasoning::Capped { .. }) if facts.off_switch => (
+            thinking_limit(reasoning, plan.reasoning_allowance).or(backstop),
+            ThinkingRecovery::ReasoningOff,
+        ),
+        Some(reasoning)
+            if reasoning.is_on() && !matches!(reasoning, model::Reasoning::Capped { .. }) =>
+        {
+            let recovery = match facts.step.and_then(|step| step.below) {
+                Some(to) => ThinkingRecovery::SteppedDown { to },
+                None if facts.off_switch => ThinkingRecovery::ReasoningOff,
+                None => ThinkingRecovery::Told,
+            };
+            let cut_here = if plan.reasoning_budget_set {
+                // The person's budget: sent where the engine takes it, and
+                // held here where it cannot.
+                true
+            } else {
+                // Only a fallback: nothing on the wire controls the thinking,
+                // and a re-ask can differ.
+                facts.step.is_none() && recovery != ThinkingRecovery::Told
+            };
+            (allowance.filter(|_| cut_here).or(backstop), recovery)
+        }
+```

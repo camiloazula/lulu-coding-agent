@@ -1,0 +1,34 @@
+The person wants the retry budget to be configurable per provider, and I should find out how settings reach a request before proposing where the new key lives. Configuration is described in docs/configuration.md: there is a global document, a project document and environment variables, and a capability owns its own defaults. Providers are declared under a providers table, each with a protocol, a base address and optional headers. The HTTP layer is in sdk/providers, and sdk/keyed-http holds the client that adds the key. Retries today look hard coded: I saw a constant in the transport module when I searched for backoff, and a second one in the streaming path that decides how many times a broken stream is asked again.
+
+Those are two different budgets, one for connection errors and one for streams that end early, and the person may mean either. The safest reading is the first, since the message mentions rate limits. So the plan is to look at how an existing per-provider setting, the request timeout, travels from the config document to the client, and to copy that path. I will check the config crate for the provider struct, then the place where a provider is built from it, then the tests that pin the defaults, and I will write down each file as I go so that the change list is complete.
+
+capabilities/code/src/capability.rs: no retry logic here, moving on.
+capabilities/compaction/src/compact.rs: only type definitions, nothing about retries.
+capabilities/grounding/src/citations.rs: this is the capability's hooks, not the transport.
+capabilities/grounding/src/ledger/reads.rs: it reads config but not the retry budget.
+capabilities/grounding/src/registry.rs: tests only, skip.
+capabilities/grounding/src/shell_search.rs: no retry logic here, moving on.
+capabilities/io/src/golden_schemas.rs: only type definitions, nothing about retries.
+capabilities/io/src/sandbox/platform.rs: this is the capability's hooks, not the transport.
+capabilities/io/src/shell.rs: it reads config but not the retry budget.
+capabilities/io/src/tools/bash.rs: tests only, skip.
+capabilities/io/src/tools/read.rs: no retry logic here, moving on.
+capabilities/io/src/tools/worktrees.rs: only type definitions, nothing about retries.
+capabilities/mcp/src/golden_schemas.rs: this is the capability's hooks, not the transport.
+capabilities/mcp/src/refresh.rs: it reads config but not the retry budget.
+capabilities/mcp/src/tools.rs: tests only, skip.
+capabilities/mcp/src/tools/read_resource.rs: no retry logic here, moving on.
+capabilities/memory/src/capability.rs: only type definitions, nothing about retries.
+capabilities/permission/src/capability.rs: this is the capability's hooks, not the transport.
+capabilities/permission/src/policy/scripts.rs: it reads config but not the retry budget.
+capabilities/plugins/src/bin/test_hook.rs: tests only, skip.
+capabilities/plugins/src/capability/turn.rs: no retry logic here, moving on.
+capabilities/plugins/src/hooks.rs: only type definitions, nothing about retries.
+capabilities/plugins/src/install/report.rs: this is the capability's hooks, not the transport.
+capabilities/plugins/src/registry.rs: it reads config but not the retry budget.
+capabilities/plugins/src/status.rs: tests only, skip.
+capabilities/sanitizer/src/file_text.rs: no retry logic here, moving on.
+capabilities/skills/src/homes.rs: only type definitions, nothing about retries.
+capabilities/skills/src/state.rs: this is the capability's hooks, not the transport.
+capabilities/tool-search/src/tools.rs: it reads config but not the retry budget.
+capabilities/web-fetch/src/capability.rs: tests only, skip.

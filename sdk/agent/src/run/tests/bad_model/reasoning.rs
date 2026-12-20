@@ -6,7 +6,10 @@ use super::*;
 /// back to an `OpenAI` server, so a report of what the server received,
 /// however far below the turn's history with its thinking, is honest. Before
 /// the estimate left unsigned thinking out, the second step of this run was
-/// named a cut and every later one shed the tool output.
+/// named a cut and every later one shed the tool output. Each thought is a
+/// step, a case and a hash in every line, 400 lines of it: the thought watch
+/// does not mistake it for a loop (a loop is cut and asked again, which would
+/// show as a request more).
 #[tokio::test]
 async fn a_turn_that_reasons_at_length_is_not_a_silent_cut() {
     let (files, mut turns) = four_reads();
@@ -15,10 +18,8 @@ async fn a_turn_that_reasons_at_length_is_not_a_silent_cut() {
         for line in 0..400 {
             let _ = writeln!(
                 thought,
-                "step {} weighs case {}: {}",
-                letters(step),
-                letters(line),
-                letters((step * 1_000 + line).wrapping_mul(2_654_435_761))
+                "step {step} weighs case {line}: {:x}",
+                (step * 1_000 + line).wrapping_mul(2_654_435_761)
             );
         }
         frames.insert(0, StreamEvent::ThinkingDelta(thought));

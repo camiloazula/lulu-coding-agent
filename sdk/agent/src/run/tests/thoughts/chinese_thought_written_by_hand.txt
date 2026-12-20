@@ -1,0 +1,15 @@
+先看一下配置是怎么读进来的。docs/configuration.md 里说配置有三个来源：全局文档、项目文档和环境变量，后面的会覆盖前面的。提供方的设置放在 providers 表里，每个提供方有 protocol、base_url 和 headers 三个字段，超时时间是 request_timeout_secs。
+
+我要找的是重试次数现在写在哪里。刚才搜索 backoff 得到两处结果，一处在 sdk/providers/src/transport.rs，常量名是 MAX_ATTEMPTS，值是 3；另一处在 sdk/agent/src/run/stream/stream_break.rs，那里决定一条中断的流最多重新请求几次，值是 2。这两个数字管的不是一回事。第一个管的是连接失败和 429、503 这类状态码，第二个管的是流已经开始之后中途断掉的情况。
+
+用户的原话是“被限流的时候多试几次”，限流返回的是 429，所以他要的是第一个。那么新的配置项应该是 providers 表里每个提供方下面的一个字段，名字可以叫 max_attempts，默认值保持 3。
+
+接下来要确认默认值是谁负责的。GUIDELINES.md 里有一条规则：能力模块自己负责它的配置默认值，启动时只写全局文档。但提供方不是能力模块，它的结构体在 sdk/config 里。所以默认值应该写在 sdk/config 的提供方结构体上，用 serde 的 default 属性。
+
+然后是这个值怎样传到发请求的地方。请求超时走的路径是：config 里的 ProviderConfig，到 providers 里构建客户端的函数，再到 keyed-http 的客户端。我照着这条路径加一个字段就可以了。需要改的文件大概是四个：sdk/config/src/provider.rs 加字段和默认值，sdk/providers/src/build.rs 把它传下去，sdk/providers/src/transport.rs 把常量换成参数，docs/configuration.md 加一行说明。
+
+还有测试。transport.rs 里应该有测试固定了重试三次的行为，我得找到它，确认默认情况下它不用改，然后再加一个测试：把 max_attempts 设成 5，服务器连续返回四次 429，第五次成功，请求应该成功。再加一个边界：设成 1 的时候不重试，第一次 429 就直接报错。
+
+有一点要小心：值为 0 怎么办？0 次尝试没有意义。可以在读配置的时候把 0 当成 1，或者直接报配置错误。别的字段是怎么处理非法值的？request_timeout_secs 为 0 的时候好像是当成没有设置。为了一致，我也把 0 当成没有设置，用默认值 3。这一点要写进文档里。
+
+好，顺序是：先读 sdk/config/src/provider.rs 确认结构体的样子，再读 transport.rs 里用到 MAX_ATTEMPTS 的地方，然后动手改。

@@ -1,0 +1,84 @@
+The person wants the retry budget to be configurable per provider, and I should find out how settings reach a request before proposing where the new key lives. Configuration is described in docs/configuration.md: there is a global document, a project document and environment variables, and a capability owns its own defaults. Providers are declared under a providers table, each with a protocol, a base address and optional headers. The HTTP layer is in sdk/providers, and sdk/keyed-http holds the client that adds the key. Retries today look hard coded: I saw a constant in the transport module when I searched for backoff, and a second one in the streaming path that decides how many times a broken stream is asked again.
+
+Those are two different budgets, one for connection errors and one for streams that end early, and the person may mean either. The safest reading is the first, since the message mentions rate limits. So the plan is to look at how an existing per-provider setting, the request timeout, travels from the config document to the client, and to copy that path. I will check the config crate for the provider struct, then the place where a provider is built from it, then the tests that pin the defaults, and I will write down each file as I go so that the change list is complete.
+
+The glossary says:
+(`capabilities/permission/src/capability.rs`, `PermissionCapability::kind`).
+
+**backend**: the part behind an interface: the HTTP backends (`sdk/providers`),
+io's file system and shell, and memory's store, `BackendKind`
+(`capabilities/memory/src/backend/mod.rs`).
+Also used for: a wire protocol, `BackendProtocol`
+(`sdk/model/src/provider.rs`).
+
+**board**: a picture the app's screenshot test draws, dark and light, and
+compares with its reference in `docs/design/app-screens/`: `Run::Board`
+(`clients/app/tests/screenshots/suites.rs`).
+Also used for: a session's jobs, `JobBoard` (`sdk/shell-jobs/src/jobs.rs`).
+
+**budget**: the share of the context window a part of a request may use:
+`capabilities_core::budget`, every threshold from `WindowPlan`
+(`sdk/context-store/src/budget.rs`).
+Also used for: a command's foreground time before it becomes a job
+(`sdk/shell-jobs/src/jobs.rs`, its module doc).
+
+**bundle**: an agent as built: runner, config, model, registry and
+capabilities, `AgentBundle` (`sdk/agent/src/bundle.rs`).
+Also used for: the macOS app, `Lulu.app` ("The app bundle",
+`CONTRIBUTING.md`).
+
+**capability**: a feature plugged into the agent: a `capability-*` crate
+
+So backend has two meanings. Reading the entries again with that in mind:
+(`capabilities/permission/src/capability.rs`, `PermissionCapability::kind`).
+
+**backend**: the part behind an interface: the HTTP backends (`sdk/providers`),
+io's file system and shell, and memory's store, `BackendKind`
+(`capabilities/memory/src/backend/mod.rs`).
+Also used for: a wire protocol, `BackendProtocol`
+(`sdk/model/src/provider.rs`).
+
+**board**: a picture the app's screenshot test draws, dark and light, and
+compares with its reference in `docs/design/app-screens/`: `Run::Board`
+(`clients/app/tests/screenshots/suites.rs`).
+Also used for: a session's jobs, `JobBoard` (`sdk/shell-jobs/src/jobs.rs`).
+
+**budget**: the share of the context window a part of a request may use:
+`capabilities_core::budget`, every threshold from `WindowPlan`
+(`sdk/context-store/src/budget.rs`).
+Also used for: a command's foreground time before it becomes a job
+(`sdk/shell-jobs/src/jobs.rs`, its module doc).
+
+**bundle**: an agent as built: runner, config, model, registry and
+capabilities, `AgentBundle` (`sdk/agent/src/bundle.rs`).
+Also used for: the macOS app, `Lulu.app` ("The app bundle",
+`CONTRIBUTING.md`).
+
+**capability**: a feature plugged into the agent: a `capability-*` crate
+
+Now I compare each entry with the names in the code, one more time through the list:
+(`capabilities/permission/src/capability.rs`, `PermissionCapability::kind`).
+
+**backend**: the part behind an interface: the HTTP backends (`sdk/providers`),
+io's file system and shell, and memory's store, `BackendKind`
+(`capabilities/memory/src/backend/mod.rs`).
+Also used for: a wire protocol, `BackendProtocol`
+(`sdk/model/src/provider.rs`).
+
+**board**: a picture the app's screenshot test draws, dark and light, and
+compares with its reference in `docs/design/app-screens/`: `Run::Board`
+(`clients/app/tests/screenshots/suites.rs`).
+Also used for: a session's jobs, `JobBoard` (`sdk/shell-jobs/src/jobs.rs`).
+
+**budget**: the share of the context window a part of a request may use:
+`capabilities_core::budget`, every threshold from `WindowPlan`
+(`sdk/context-store/src/budget.rs`).
+Also used for: a command's foreground time before it becomes a job
+(`sdk/shell-jobs/src/jobs.rs`, its module doc).
+
+**bundle**: an agent as built: runner, config, model, registry and
+capabilities, `AgentBundle` (`sdk/agent/src/bundle.rs`).
+Also used for: the macOS app, `Lulu.app` ("The app bundle",
+`CONTRIBUTING.md`).
+
+**capability**: a feature plugged into the agent: a `capability-*` crate

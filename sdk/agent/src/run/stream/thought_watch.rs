@@ -11,10 +11,13 @@
 //!    reply exemptions, so it goes off for the rest of the stream where the
 //!    reply's would (a tool call written as text), and is not fed once the
 //!    model has begun a call.
-//! 2. **The stale meter** ([`StaleMeter`], [`StalePolicy::THINKING`]): most of
-//!    the latest words are ones already said, in the same grams of four words. It
-//!    reads the loops with no exact copy (a counter that rises, a line break
-//!    that moves, a few phrasings taking turns).
+//! 2. **The stale meter** ([`StaleMeter`], [`StalePolicy::THINKING`]): the
+//!    thought has stopped saying anything new. Its run is a hundred words in
+//!    a row, each closing a gram of four said four times already: the same
+//!    lines again, whatever the line breaks, the blank lines and a counter
+//!    do. Its tally reads the loops that say a little that is new each time
+//!    (a name in each copy, a few phrasings taking turns), and needs them to
+//!    go on for three hundred words more than they say new.
 //! 3. **The wordless run**: [`MAX_WORDLESS_RUN`] bytes in a row with no letter
 //!    or digit. It includes whitespace, and reads what the meter cannot,
 //!    having no words: `....`, `***`, `✅✅`, `- - -`.
@@ -26,7 +29,7 @@
 //! it are the same however the stream is cut into pieces.
 
 use super::repetition::RepeatWatch;
-use super::stale_meter::{StaleMeter, StalePolicy};
+use super::stale_meter::{StaleBar, StaleMeter, StalePolicy};
 use super::watch_report::{RepeatRule, RuleHit, WatchView};
 
 /// Bytes in a row with no letter or digit that are a loop, wherever they
@@ -105,9 +108,12 @@ impl ThoughtWatch {
                     keep: fire.from,
                     read: stale_read,
                     hit: Some(RuleHit {
-                        rule: RepeatRule::Stale,
+                        rule: match fire.bar {
+                            StaleBar::Run => RepeatRule::StaleRun,
+                            StaleBar::Tally => RepeatRule::StaleTally,
+                        },
                         period: fire.detected - fire.from,
-                        copies: fire.stale_grams,
+                        copies: fire.words,
                     }),
                 });
             }

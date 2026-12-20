@@ -1,34 +1,26 @@
 //! The bar every layer of the thought watch is held to, as a table.
 //!
-//! - **A negative** (a thought that is not a loop) is never cut, and the
-//!   share of its latest words that are stale never passes
-//!   [`WORST_NEGATIVE_PERCENT`]: the meter fires at 80, so a thought it
-//!   would spare is at least a quarter below the line.
-//! - **A positive** (a loop) is cut within [`FIRE_WITHIN`] bytes of its
-//!   start: its first copy's, or where one copy is more than
-//!   [`LONG_COPY`] bytes, its third copy's (a meter that reads what is said
-//!   for the third time cannot know a longer loop earlier).
-//!
-//! Two rows are held to more room, and say why. A flood of nothing is the
-//! wordless run's and takes its two kilobytes. A paraphrase spiral, each
-//! round of which picks one of five phrasings of each of three ideas, says
-//! something new at most of its seams until a fair share of the 125 rounds
-//! has been said; the meter has to wait for those.
+//! - **A negative** (a thought that is not a loop) is never cut, and never
+//!   comes near either bar of the meter (`spares.rs`, over the committed
+//!   corpus): the run stays at 60 words of its 100, the tally at 150 of its
+//!   300.
+//! - **A positive** (a loop) is cut within a room of bytes after the loop
+//!   began, whatever the size of the pieces the stream comes in: 2,500 where
+//!   the run reads it (a hundred words said four times, and the copies it
+//!   takes to say them that many times), 8,500 where the tally does (it says
+//!   a little that is new in every copy, and the tally has to wait for what
+//!   falls away from it). Four rows are held to more room, and say why:
+//!   a flood of nothing is the wordless run's and takes its two kilobytes;
+//!   a unit of 37 letters is a word of 16 of them at a time; the paraphrase
+//!   spiral says something new at most of its seams until a fair share of its
+//!   120 rounds has been said; and the restarted list of the recording has
+//!   its four passes, the third of which is where it can first be known.
 
 use std::fmt::Write as _;
 
-use super::shapes::{floods, missed, Shape};
-use super::spares::{constructed, fixture_thoughts, repo_files, WORST_NEGATIVE_PERCENT};
+use super::shapes::{floods, loops, unbroken_runs, Shape, FLOOD_ROOM, RUN_ROOM};
+use super::spares::{WORST_RUN, WORST_TALLY};
 use super::*;
-
-/// How far into a loop it is cut at the latest, in bytes.
-const FIRE_WITHIN: usize = 1_500;
-
-/// What a flood of nothing takes: the run, and the character that ends it.
-const FLOOD_WITHIN: usize = 2048 + 4;
-
-/// What the paraphrase spiral takes (measured: 3,148 bytes).
-const SPIRAL_WITHIN: usize = 3_500;
 
 const THINKING_LOOP: &str =
     include_str!("../../../tests/looping_replies/thinking_paragraph_loop.txt");
@@ -40,176 +32,112 @@ const BLOCK_2026_11_06: &str = "Actually, the context tells me a lot. Let me loo
     I used `web_fetch` to fetch specific URLs. Let me check the spilled outputs and my actual tool calls.\n\
     Let me be honest about what I did. I didn't actually run searches, I used `web_fetch` to fetch specific URLs.\n";
 
-/// A loop, where it is counted from, and how soon it has to be cut.
-struct Positive {
-    name: String,
-    text: String,
-    from: usize,
-    within: usize,
-}
+/// What the restarted list takes, from its third pass.
+const RESTARTED_LIST_ROOM: usize = 11_500;
 
-impl Positive {
-    fn of(shape: Shape, within: usize) -> Self {
-        Self {
-            from: shape.counted_from(),
-            name: shape.name,
-            text: shape.text,
-            within,
-        }
+/// The incident's paragraph with a counter in front of each of forty copies,
+/// and the byte at which its loop begins.
+pub(super) fn counting_incident() -> (String, usize) {
+    let lead_end = THINKING_LOOP.find("Let me look").expect("the loop starts");
+    let (lead, looped) = THINKING_LOOP.split_at(lead_end);
+    let paragraph = &looped[..looped.len() / 8];
+    let mut text = lead.to_string();
+    for copy in 1..=40 {
+        let _ = write!(text, "({copy}) {paragraph}");
     }
-
-    fn at_start(name: &str, text: String, within: usize) -> Self {
-        Self {
-            name: name.to_string(),
-            text,
-            from: 0,
-            within,
-        }
-    }
+    (text, lead_end)
 }
 
 /// Every loop of the tests, with its room.
-fn positives() -> Vec<Positive> {
-    let mut rows: Vec<Positive> = missed()
-        .into_iter()
-        .map(|shape| {
-            let within = if shape.name == "a paraphrase spiral" {
-                SPIRAL_WITHIN
-            } else {
-                FIRE_WITHIN
-            };
-            Positive::of(shape, within)
-        })
-        .collect();
-    rows.extend(
-        floods()
-            .into_iter()
-            .map(|shape| Positive::of(shape, FLOOD_WITHIN)),
-    );
-    let lead_end = THINKING_LOOP.find("Let me look").expect("the loop starts");
-    let (incident_lead, looped) = THINKING_LOOP.split_at(lead_end);
-    let paragraph = &looped[..looped.len() / 8];
-    let mut counting = incident_lead.to_string();
-    for copy in 1..=40 {
-        let _ = write!(counting, "({copy}) {paragraph}");
-    }
-    // The recorded loops that begin the thought: counted from the
-    // 400th word, which a meter has to wait for, where the exact rule does
-    // not (the paragraph and the block are its own).
-    let floor = floor_byte(&counting);
-    rows.push(Positive::at_start(
+fn positives() -> Vec<Shape> {
+    let mut rows = loops();
+    rows.extend(unbroken_runs());
+    rows.extend(floods());
+    let (counting, lead_end) = counting_incident();
+    rows.push(Shape::at(
         "the incident paragraph",
         THINKING_LOOP.to_string(),
-        FIRE_WITHIN,
+        0,
+        RUN_ROOM,
     ));
-    rows.push(Positive {
-        from: floor,
-        ..Positive::at_start("the incident paragraph, counting up", counting, FIRE_WITHIN)
-    });
-    rows.push(Positive::at_start(
+    rows.push(Shape::at(
+        "the incident paragraph, counting up",
+        counting,
+        lead_end,
+        RUN_ROOM,
+    ));
+    rows.push(Shape::at(
         "the 2026-11-06 block",
         BLOCK_2026_11_06.repeat(30),
-        FIRE_WITHIN,
+        0,
+        RUN_ROOM,
     ));
-    rows.push(Positive::at_start(
+    rows.push(Shape::at(
         "`- eval` 400 times",
         "- `eval`\n".repeat(400),
-        FIRE_WITHIN,
+        0,
+        RUN_ROOM,
     ));
-    rows.push(Positive::at_start(
+    rows.push(Shape::at(
         "the newline flood",
         "\n".repeat(40_000),
-        FLOOD_WITHIN,
+        0,
+        FLOOD_ROOM,
     ));
-    let floor = floor_byte(REQ5);
-    rows.push(Positive {
-        from: floor,
-        ..Positive::at_start(
-            "Nemotron req5, the two lines counting up",
-            REQ5.to_string(),
-            FIRE_WITHIN,
-        )
-    });
+    rows.push(Shape::at(
+        "Nemotron req5, the two lines counting up",
+        REQ5.to_string(),
+        0,
+        RUN_ROOM,
+    ));
     // The restarted list: counted from the third pass of it.
     let third_pass = REQ1
         .match_indices("1. quiz")
         .nth(2)
         .expect("a third pass")
         .0;
-    rows.push(Positive {
-        from: third_pass,
-        ..Positive::at_start(
-            "Nemotron req1, the list restarted",
-            REQ1.to_string(),
-            FIRE_WITHIN,
-        )
-    });
+    rows.push(Shape::at(
+        "Nemotron req1, the list restarted",
+        REQ1.to_string(),
+        third_pass,
+        RESTARTED_LIST_ROOM,
+    ));
     rows
-}
-
-/// The byte at which `text` has said as many words as the meter's floor.
-fn floor_byte(text: &str) -> usize {
-    let mut meter = StaleMeter::new(StalePolicy::THINKING);
-    let mut fed = 0;
-    for piece in pieces(text, 1) {
-        fed += piece.len();
-        // (A word ends with the character after it.)
-        let _ = meter.feed(piece);
-        if meter.words() >= StalePolicy::THINKING.min_words {
-            return fed;
-        }
-    }
-    panic!("the text has fewer words than the floor")
 }
 
 /// Every positive is cut, in every piece size, within its room.
 #[test]
 fn every_loop_is_cut_within_the_bar() {
     let mut late = Vec::new();
-    for row in positives() {
+    let rows = positives();
+    assert_eq!(rows.len(), 57, "{} loops", rows.len());
+    for row in rows {
         let (_, fed) = cut_of(&row.text).unwrap_or_else(|| panic!("{}: no cut", row.name));
-        let took = fed.saturating_sub(row.from);
-        if took > row.within {
-            late.push(format!("{}: {took} bytes, room {}", row.name, row.within));
+        let took = fed.saturating_sub(row.loop_at);
+        if took > row.room {
+            late.push(format!("{}: {took} bytes, room {}", row.name, row.room));
         }
     }
     assert!(late.is_empty(), "{late:#?}");
 }
 
-/// Every corpus of thoughts that are not loops, its worst share of stale
-/// words, and the line it must stay under.
+/// The loops that say a little that is new in every copy are the tally's,
+/// and the others are not: no loop that the run reads waits for the tally.
 #[test]
-fn the_worst_negative_of_every_corpus_stays_under_the_line() {
-    let worst = |texts: Vec<String>| texts.iter().map(|text| peak_of(text)).max().unwrap_or(0);
-    let fixtures = worst(
-        fixture_thoughts()
-            .into_iter()
-            .map(|(_, text)| text)
-            .collect(),
-    );
-    let shapes = worst(constructed().into_iter().map(|(_, text)| text).collect());
-    let markdown = worst(
-        repo_files("md")
-            .iter()
-            .filter(|path| {
-                !path
-                    .file_name()
-                    .is_some_and(|name| name.to_string_lossy().starts_with("THIRD-PARTY-NOTICES"))
-            })
-            .map(|path| std::fs::read_to_string(path).unwrap_or_default())
-            .collect(),
-    );
-    let table = [
-        ("the engine fixtures' thoughts", fixtures),
-        ("lists, quotes and walks", shapes),
-        ("the repository's markdown", markdown),
-    ];
-    for (corpus, percent) in table {
-        assert!(
-            percent <= WORST_NEGATIVE_PERCENT,
-            "{corpus}: {percent}% stale, the line is {WORST_NEGATIVE_PERCENT}%\n{table:?}"
-        );
+fn the_loops_that_say_something_new_are_the_tallys() {
+    let mut by_tally = 0;
+    for row in positives() {
+        let (cut, _) = cut_of(&row.text).expect("a cut");
+        let tally = cut.rule == RepeatRule::StaleTally;
+        assert_eq!(tally, row.is_read_by_the_tally(), "{}: {cut:?}", row.name);
+        by_tally += usize::from(tally);
     }
-    // The margin against the meter's own line.
-    const { assert!(StalePolicy::THINKING.percent * 3 >= WORST_NEGATIVE_PERCENT * 4) };
+    assert_eq!(by_tally, 13);
+}
+
+/// The margin of the negatives against the bars is the policy's own.
+#[test]
+fn the_margins_are_a_share_of_the_policy() {
+    const { assert!(WORST_RUN * 5 <= StalePolicy::THINKING.run_words * 3) };
+    const { assert!(WORST_TALLY * 2 <= StalePolicy::THINKING.tally_words) };
 }

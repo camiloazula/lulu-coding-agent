@@ -1,17 +1,20 @@
 //! How the three layers of the watch work together: which decides when two
 //! could, what is read once a call has begun, and what the watch reports.
 
-use super::shapes::{lead, looped, LEAD_WORDS};
+use std::fmt::Write as _;
+
+use super::shapes::LEAD_GROUNDING;
 use super::*;
 
 const SHORT: &str = "Wait, the check says 11.\nBut I counted 5 plugins.\nLet me look again.\n";
 
 /// A counter loop of `copies` copies after a lead: no exact rule reads it.
 fn counting_loop(copies: usize) -> String {
-    looped("counting", lead(LEAD_WORDS), copies, |copy| {
-        format!("Attempt {}: {SHORT}\n", copy + 1)
-    })
-    .text
+    let mut text = LEAD_GROUNDING.to_string();
+    for copy in 1..=copies {
+        let _ = writeln!(text, "Attempt {copy}: {SHORT}");
+    }
+    text
 }
 
 /// Where two layers could decide, the one whose deciding character comes
@@ -22,9 +25,8 @@ fn the_layer_that_decides_first_decides() {
     let counting = counting_loop(40);
     let flood = "*".repeat(5000);
     let (cut, _) = cut_of(&format!("{counting}{flood}")).expect("a cut");
-    assert_eq!(cut.rule, RepeatRule::Stale);
-    let (cut, _) =
-        cut_of(&format!("{}{flood}{}", lead(LEAD_WORDS), counting_loop(40))).expect("a cut");
+    assert_eq!(cut.rule, RepeatRule::StaleRun);
+    let (cut, _) = cut_of(&format!("{LEAD_GROUNDING}{flood}{}", counting_loop(40))).expect("a cut");
     assert_eq!(cut.rule, RepeatRule::Wordless);
 }
 
@@ -54,7 +56,10 @@ fn after_a_call_began_the_meter_and_the_wordless_run_read_on() {
         .into_iter()
         .find_map(|piece| watch.feed(piece));
     assert!(cut.is_some());
-    assert_eq!(watch.fired().map(|hit| hit.rule), Some(RepeatRule::Stale));
+    assert_eq!(
+        watch.fired().map(|hit| hit.rule),
+        Some(RepeatRule::StaleRun)
+    );
 
     let mut watch = ThoughtWatch::new();
     watch.call_began();
@@ -65,8 +70,9 @@ fn after_a_call_began_the_meter_and_the_wordless_run_read_on() {
     );
 }
 
-/// What a cut says of itself: the rule, how long the stale stretch was, how
-/// many of the window's grams were stale; the wordless run's length.
+/// What a cut says of itself: the rule, how many bytes the stale stretch
+/// spans, how many words the bar counted (a hundred, the run's bar); the
+/// wordless run's length.
 #[test]
 fn a_cut_names_its_rule_and_what_it_saw() {
     let mut watch = ThoughtWatch::new();
@@ -75,8 +81,8 @@ fn a_cut_names_its_rule_and_what_it_saw() {
         .into_iter()
         .find_map(|piece| watch.feed(piece));
     let hit = watch.fired().expect("a layer decided");
-    assert_eq!(hit.rule, RepeatRule::Stale);
-    assert!(hit.copies >= 80, "{hit:?}");
+    assert_eq!(hit.rule, RepeatRule::StaleRun);
+    assert_eq!(hit.copies, 100, "{hit:?}");
     assert!(hit.period > 0 && keep.is_some_and(|keep| keep + hit.period <= counting.len()));
 
     let mut watch = ThoughtWatch::new();
@@ -88,17 +94,16 @@ fn a_cut_names_its_rule_and_what_it_saw() {
     );
 }
 
-/// What the thought's report shows: the meter's peak (of the windows it
-/// judges) where it was, and the
-/// exact watch's view as before (here, that a tool call written as text
-/// switched it off while the meter kept reading).
+/// What the thought's report shows: what the meter's two bars counted at
+/// most, and where, and the exact watch's view as before (here, that a tool
+/// call written as text switched it off while the meter kept reading).
 #[test]
 fn the_view_holds_the_exact_watchs_and_the_meters_peak() {
     let mut watch = ThoughtWatch::new();
-    let opener = format!("{}I could write <tool_call> here.\n", lead(LEAD_WORDS));
+    let opener = format!("{LEAD_GROUNDING}I could write <tool_call> here.\n");
     assert_eq!(watch.feed(&opener), None);
     let view = watch.view();
-    assert_eq!(view.stale, None, "no window of new words is judged");
+    assert_eq!(view.stale, None, "nothing was said twice");
     assert_eq!(
         view.off.map(|off| off.why),
         Some(crate::run::stream::watch_report::WatchOffWhy::ToolCallText)
@@ -107,5 +112,5 @@ fn the_view_holds_the_exact_watchs_and_the_meters_peak() {
     let _ = pieces(&counting, 61)
         .into_iter()
         .find_map(|piece| watch.feed(piece));
-    assert!(watch.view().stale.is_some_and(|peak| peak.percent >= 80));
+    assert!(watch.view().stale.is_some_and(|peak| peak.run >= 100));
 }

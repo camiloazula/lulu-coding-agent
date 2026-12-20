@@ -66,8 +66,9 @@
 //!
 //! The words of a reply's prose lines (not fenced, not in a call, not a
 //! table row) are also read by a stale meter ([`StaleMeter`], reply policy),
-//! which never cuts: its highest share is in the request's report, so that a
-//! loop of the kind no rule here reads can be seen in the record.
+//! which never cuts: what its two bars counted at most, and where, is in the
+//! request's report, so that a loop of the kind no rule here reads can be seen
+//! in the record.
 //!
 //! A watch can be primed with the text a length-limit continuation carries
 //! ([`RepeatWatch::after`]): a loop whose copies straddle the two streams is
@@ -446,6 +447,8 @@ impl RepeatWatch {
         self.line_encoded = false;
         self.line_first = None;
         let at = std::mem::replace(&mut self.line_at, self.seen_bytes);
+        // (The line is read without its indentation: its words begin after it.)
+        let indent = line.len() - line.trim_start().len();
         let line = line.trim();
         let words = line.split_whitespace().collect::<Vec<_>>().join(" ");
         // A quoted fence ends where its quote does: at a line that is not
@@ -515,7 +518,7 @@ impl RepeatWatch {
         }
         if !at_fence && !was_in_fence && !self.unsure && !line.starts_with('|') {
             if let Some(meter) = &mut self.notes.prose_meter {
-                meter.skip_to(at);
+                meter.skip_to(at + indent);
                 meter.feed(line);
                 meter.feed("\n");
             }

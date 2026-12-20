@@ -553,8 +553,9 @@ text, changes to the settings, and what could not be placed.
   and for each of the two streams whether its watch went off and where (a
   tool call written as text, in a fence or not, or a call the model began),
   whether it ended inside an open fence, the line said most often, the
-  longest run of whitespace and the highest share of stale grams its meter
-  judged and where (the thinking's cuts at 80%, the reply's only records);
+  longest run of whitespace and what its stale meter's two bars counted at
+  most, in words, and where (the run, cut at 100, and the tally, cut at 300, in
+  the thinking; the reply's only records);
   and, when a watch cut a loop, the rule that found
   it, where it began, its period and copies, and its first 200 characters.
   It describes only: it changes nothing a watch does. A report that does not

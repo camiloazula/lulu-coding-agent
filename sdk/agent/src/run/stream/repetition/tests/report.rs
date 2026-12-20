@@ -202,7 +202,7 @@ fn the_reply_meter_reads_prose_lines_and_not_fences_calls_or_tables() {
     let lead = "Some other words that begin the reply and say it plainly.\n";
     let body = going_round(60);
     let prose = peak_of(&format!("{lead}{body}")).expect("a full window was read");
-    assert!(prose.percent >= 90, "{prose:?}");
+    assert!(prose.tally >= 300, "{prose:?}");
     assert_eq!(
         peak_of(&format!("{lead}```\n{body}```\n")),
         None,
@@ -243,11 +243,33 @@ fn the_reply_meter_peak_of_a_continuation_is_the_streams_own() {
     let own = going_round(20);
     assert_eq!(watch.feed(&own), None);
     let peak = watch.view().stale.expect("the continuation went round too");
-    assert!(peak.percent >= 90, "{peak:?}");
+    assert!(peak.tally >= 300, "{peak:?}");
     // (Counted from the start of the carried text, as every place of this
     // watch; the request's report takes the carried bytes off.)
     assert!(
-        (carried_text.len()..carried_text.len() + own.len()).contains(&peak.at),
+        (carried_text.len()..carried_text.len() + own.len()).contains(&peak.tally_at),
         "{peak:?}"
     );
+}
+
+/// Where the reply meter's peak is, is the byte of the word, not of the
+/// indentation of its line.
+#[test]
+fn the_reply_meter_peak_is_at_a_word_of_an_indented_line() {
+    let mut reply = String::new();
+    for line in going_round(60).lines() {
+        reply.push_str("    ");
+        reply.push_str(line);
+        reply.push('\n');
+    }
+    let mut watch = RepeatWatch::after("");
+    assert_eq!(watch.feed(&reply), None, "no loop for the exact rule");
+    let peak = watch.view().stale.expect("the meter read its lines");
+    for at in [peak.run_at, peak.tally_at] {
+        assert!(
+            reply[at..].starts_with(|ch: char| ch.is_alphabetic()),
+            "{at}: {:?}",
+            &reply[at..at + 12]
+        );
+    }
 }

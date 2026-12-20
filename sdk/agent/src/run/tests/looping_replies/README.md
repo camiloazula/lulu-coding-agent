@@ -40,8 +40,9 @@ prose each time the watch cuts), so no block of lines comes round three times, a
 carry a rising number, so no line is said twice. No rule of the reply's reads them: one
 that did made false cuts. (The reply's stale meter, which only records, sees them.)
 Fed as thoughts, where a false cut costs a retry and not the rest of an answer, the
-thought watch's stale meter cuts both: the restarted list in the third pass of it, and
-the two lines counting up once the thought has said 400 words
+thought watch's stale meter cuts both: the restarted list by its tally, 11 KB after the
+third pass of it began (each pass says a little that is new, and the tally waits for what
+falls away from it), and the two lines counting up by its run, about 900 bytes in
 (`run/stream/thought_watch/tests/catches.rs`). The words and definitions are the only content (nothing to
 redact); the files are as received, with no trailing newline.
 
@@ -58,6 +59,8 @@ third copy; with a counter in front of each of forty copies it is the stale mete
 (`recorded_loop.rs`, `known_blind_spot_the_exact_rule_does_not_cut_copies_that_count_up` and
 `a_thought_whose_copies_count_up_is_cut_by_the_stale_meter`). The other loops of the
 thought watch's tests (each shape the exact rule missed: blank lines that change, a counter,
-a spiral, a paraphrase spiral, text in scripts with no spaces, floods of nothing) are not
+a spiral, a paraphrase spiral, a name that is new in each copy, one unbroken run of letters,
+text in scripts with no spaces, floods of nothing) are not
 fixtures: `thought_watch/tests/shapes.rs` builds them, so that each is a
-lead of prose that never repeats and then the loop, and the tests say where it began.
+real lead (`../thoughts/leads/`) and then the loop, and the tests say where it began.
+The thoughts that are not loops, which are never cut, are in [`../thoughts/`](../thoughts/README.md).

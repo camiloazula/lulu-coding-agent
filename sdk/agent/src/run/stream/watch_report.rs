@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 /// The version of the repeat rules that watched the stream. Bumped when a
 /// rule or a threshold changes, so a report is read against the rules that
 /// made it.
-pub const REPEAT_RULES: u32 = 2;
+pub const REPEAT_RULES: u32 = 3;
 
 /// The characters of the most said line a report keeps.
 pub const TOP_LINE_CHARS: usize = 80;
@@ -61,21 +61,29 @@ pub struct WatchView {
     pub top_line: Option<TopLine>,
     /// The longest run of whitespace seen, in bytes.
     pub blank_run: usize,
-    /// The highest share of the latest words that were stale, and where; the
-    /// thinking's cuts at one level, the reply's only records it.
+    /// The most the stale meter counted on its two bars, and where; the
+    /// thinking's cuts at a bar, the reply's only records.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stale: Option<StalePeak>,
 }
 
-/// The highest share of stale grams a stream's meter saw in a full
-/// window (`stale_meter.rs`).
+/// The most a stream's stale meter counted on each of its bars
+/// (`stale_meter.rs`), in words (a character of a script written without
+/// spaces is half a word), whether or not a bar was reached: a thought is cut
+/// at 100 on the run or 300 on the tally, a reply never.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StalePeak {
-    /// How many of the window's grams, in percent, were stale.
-    pub percent: usize,
-    /// The byte of the stream's own text (or thought) its latest word began
-    /// at.
-    pub at: usize,
+    /// The longest run of words in a row that each closed a gram the stream
+    /// had already said four times.
+    pub run: usize,
+    /// The byte of the stream's own text (or thought) that run's last word
+    /// began at.
+    pub run_at: usize,
+    /// The highest the tally rose: a gram said three times already adds a
+    /// word, any other takes three away.
+    pub tally: usize,
+    /// The byte the word that made that tally began at.
+    pub tally_at: usize,
 }
 
 /// A watch that stopped reading.
@@ -155,11 +163,17 @@ pub enum RepeatRule {
     UnendedLine,
     /// A run of whitespace.
     BlankRun,
-    /// Most of the latest words were ones the stream had already said, in the
-    /// same grams of four words ([`StalePeak`]): a loop that is not made of exact
-    /// copies. `period` is the bytes the stale stretch spans and `copies` how
-    /// many of the window's grams were stale. Only a thought is cut by it.
-    Stale,
+    /// A run of words that each closed a gram of four the stream had already
+    /// said four times ([`StalePeak::run`]): the same lines again, whatever
+    /// the line breaks, the blank lines and a counter do. `period` is the
+    /// bytes the run spans and `copies` its words. Only a thought is cut by
+    /// it.
+    StaleRun,
+    /// The stream kept saying what it had said, with too little new between
+    /// ([`StalePeak::tally`]): a loop that is not made of exact copies.
+    /// `period` is the bytes since the tally last rose from nothing and
+    /// `copies` its words. Only a thought is cut by it.
+    StaleTally,
     /// A run of bytes with no letter or digit in it: a thought that says
     /// `....`, `***`, `✅✅` or `- - -` and nothing else. `period` is the run.
     Wordless,

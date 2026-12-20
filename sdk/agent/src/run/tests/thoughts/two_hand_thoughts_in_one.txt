@@ -1,0 +1,39 @@
+I need to understand what thinking_guard returns for each kind of request before I add the backstop, so let me go through the match arms one at a time and write down the limit and the recovery for each.
+
+The inputs are the reasoning setting, the facts about the engine (off_switch and step), the window plan, and max_tokens. The function first computes slack, which is only set for a Capped request: the cap plus half of it. Then backstop is the larger of max_tokens and slack, or None when neither is set or the value is zero. Then allowance is the plan's reasoning_allowance when it is above zero.
+
+Case 1: Reasoning::Capped with an off switch. The limit is thinking_limit(reasoning, allowance), which for Capped is the cap plus half, or the backstop if that is None. The recovery is ReasoningOff. So a capped request on an engine that can turn thinking off is cut at one and a half times its cap, and the next request goes without reasoning.
+
+Case 2: Reasoning::Capped without an off switch. This does not match the first arm because of the guard, and it does not match the second arm because that arm excludes Capped. So it falls to the last arm: the limit is the backstop and the recovery is Told. The backstop here is the larger of max_tokens and the slack, so a capped request is still never cut before one and a half times its cap.
+
+Case 3: Reasoning::Effort, the engine takes levels, and there is a level below. facts.step is Some and step.below is Some(to). The recovery is SteppedDown { to }. cut_here is true only when the person set a reasoning budget, because facts.step is Some. So without a budget the limit is the backstop, and with a budget it is the allowance.
+
+Case 4: Reasoning::Effort, the engine takes levels, and this is the lowest level. facts.step is Some but below is None. If there is an off switch the recovery is ReasoningOff, otherwise Told. cut_here is again only true with a budget. So the limit is the backstop unless the person set a budget.
+
+Case 5: Reasoning::Effort on an engine that ignores the level. facts.step is None. With an off switch the recovery is ReasoningOff and cut_here is true, since facts.step.is_none() and the recovery is not Told, so the limit is the allowance. Without an off switch the recovery is Told and cut_here is false unless a budget is set, so the limit is the backstop.
+
+Case 6: Reasoning::Off, or no reasoning at all. The last arm: the backstop and Told.
+
+Now where does the new backstop go? Decision 3 says three quarters of the plan's whole reply for the request's kind, or max_tokens when that is less, and never under the slack. So backstop becomes max(min(max_tokens, plan.thinking_backstop(reasoning_on)), slack). That changes the value in cases 2, 3, 4, 5 without a switch, and 6, and in case 1 only when thinking_limit returns None, which happens when the cap is zero.
+
+What about the recovery at the backstop? The decision says ReasoningOff where the engine has an off switch, else the ladder. In case 3 the recovery is already SteppedDown, which is the ladder. In case 6 the request already has reasoning off, so ReasoningOff would change nothing; Told is right there. In case 2 there is no off switch by definition. So the only arm where the recovery would change is the last one when reasoning is None but the engine thinks anyway and has a switch. Is that possible? A request with reasoning None on an engine with an off switch means lulu did not ask for thinking and the engine did it by default. Then asking with reasoning off is exactly the right move. So in the last arm: if facts.off_switch and the reasoning is not already Off, ReasoningOff, else Told.
+
+Let me check that against the tests named in the brief. limits.rs has rows for 10,240, 1,692 and 1,024. The first becomes 7,680 because three quarters of 10,240 is 7,680. The other two stay because for those rows max_tokens is already below three quarters of the plan's reply. That matches the brief, so my reading of the arms is consistent with what the tests expect.
+
+I have enough to write the change. I will add thinking_backstop to WindowPlan first, with its own tests, then change the one line that computes backstop, then the last arm's recovery, then update the rows.
+
+Let me work out the numbers for an 8K window first, then for 32K, so I can see whether three quarters is the right share.
+
+For an 8,192 token window the plan gives the reply 2,048 tokens. With reasoning on, the reasoning_reply is larger: the plan adds the allowance, and for this window that is 1,024, so the whole reply is 3,072. Three quarters of 3,072 is 2,304. The watch counts bytes and divides by 4, so 2,304 tokens is 9,216 bytes of thought. At the engine's real rate of about 3.3 bytes per token for English that is closer to 2,790 tokens, which is still under 3,072. Good: the backstop fires before the engine's limit even when the byte count runs high.
+
+For a 32,768 token window the reply is 8,192 and the allowance 2,048, so the reasoning reply is 10,240. Three quarters is 7,680 tokens, which is 30,720 bytes. At 3.3 bytes per token the engine has produced about 9,309 tokens by then. That is under 10,240 by 931 tokens. So the margin is about 9 percent. If the thought is Chinese the ratio is different: about 3 bytes per character and roughly 1.5 characters per token, so 4.5 bytes per token. Then 30,720 bytes is only 6,827 tokens and the backstop fires early, at two thirds of the limit. That is fine, early is safe.
+
+What if the text is dense code with many short tokens? Say 2.5 bytes per token. Then 30,720 bytes is 12,288 tokens, which is past 10,240. So for code-heavy thoughts the engine's limit fires first and the backstop never does. How likely is that? A thought is mostly prose. The incident thought was prose with a few backticked names. I measured the fixture thoughts earlier: 73,143 bytes in 58 thoughts, and the engines reported 21,480 reasoning tokens for them in total, which is 3.4 bytes per token. So 3.3 to 3.4 is the right figure and the 2.5 case is rare.
+
+Now the incident itself. max_tokens was 10,240 and the thought ran 153 seconds. That is 66.9 tokens per second. With the backstop at 7,680 counted tokens, which is about 9,309 real tokens, the stop would have come at 139 seconds, saving 14 seconds. If the bytes per token were 3.0, the stop would have come at 10,240 real tokens, saving nothing. Hmm. So the backstop only helps when bytes per token is above 3.0. The decision note says it saves 18 to 35 seconds, which corresponds to 3.5 to 4.0 bytes per token. With my 3.3 figure it is 14 seconds. Either way it is a last line and not the guard.
+
+Would two thirds be better? Two thirds of 10,240 is 6,827 counted tokens, 27,307 bytes, 8,275 real tokens at 3.3, saving 29 seconds. But then a healthy long thought of 7,000 counted tokens would be cut, and the plan gives the model 10,240 because it may need them. Three quarters keeps 7,680 for thinking and leaves 2,560 for the answer, which is more than the plain reply of 2,048 on the small window. Two thirds leaves 3,413. I think three quarters is the better trade: the answer room it leaves is already above the smallest reply the plan ever gives.
+
+Last check, the small request late in a turn. max_tokens can shrink to 1,692 or 1,024 there. Three quarters of the plan's reasoning reply is 7,680 on the big window, which is above both, so min(max_tokens, 7,680) is max_tokens and nothing changes for them. On the 8K window three quarters is 2,304, also above both. So those rows keep their limits, as the brief says.
+
+So: 10,240 becomes 7,680; 3,072 becomes 2,304; 1,692 and 1,024 stay. I will write these four as the test rows.

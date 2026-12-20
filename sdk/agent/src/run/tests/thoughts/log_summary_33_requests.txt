@@ -1,0 +1,38 @@
+I have to decide how the repeat watch treats a thought before I change anything in sdk/agent/src/run/stream. The stream reader owns two watches, one for the reply and one for the thinking, and both are fed from the same loop that handles each delta as it arrives from the provider. The reply's watch is conservative because a cut there throws away the rest of the answer. The thinking's watch can be eager, since a thought that is cut is dropped and the request is asked again. What I do not know yet is where the cut position is turned into the stop the run sees. StreamStop::ThinkingRepeated carries two token counts, and recover_thinking in thinking_stop.rs matches on it, so the byte offset must be converted somewhere between repeat_watches.rs and stream.rs.
+
+I also want to confirm that a call the model has begun is dropped with the thought, because the commit message says the calls.is_empty gate was removed. The tests under thought_watch/tests are split by topic: catches, spares, layers, bar, shapes and replay. I will read thought_watch.rs first, then the place in stream.rs where feed is called, and only then the tests, so that I know which behaviour each test pins and which is incidental. After that I can say whether the layers agree on one cut point for every chunk size.
+
+The session had 33 requests:
+Request 1: 5889 input tokens, 794 output tokens, 3330 ms.
+Request 2: 5160 input tokens, 288 output tokens, 6765 ms.
+Request 3: 1267 input tokens, 1070 output tokens, 2287 ms.
+Request 4: 4882 input tokens, 1361 output tokens, 4823 ms.
+Request 5: 6577 input tokens, 210 output tokens, 2483 ms.
+Request 6: 6283 input tokens, 180 output tokens, 5897 ms.
+Request 7: 7771 input tokens, 1037 output tokens, 7377 ms.
+Request 8: 9307 input tokens, 1198 output tokens, 7698 ms.
+Request 9: 6273 input tokens, 272 output tokens, 2063 ms.
+Request 10: 2803 input tokens, 1113 output tokens, 5473 ms.
+Request 11: 8795 input tokens, 529 output tokens, 6470 ms.
+Request 12: 4856 input tokens, 1113 output tokens, 6294 ms.
+Request 13: 6250 input tokens, 1069 output tokens, 1199 ms.
+Request 14: 4492 input tokens, 354 output tokens, 4190 ms.
+Request 15: 2861 input tokens, 968 output tokens, 1695 ms.
+Request 16: 5958 input tokens, 1177 output tokens, 5473 ms.
+Request 17: 2637 input tokens, 680 output tokens, 1371 ms.
+Request 18: 3477 input tokens, 1234 output tokens, 3782 ms.
+Request 19: 4860 input tokens, 306 output tokens, 6338 ms.
+Request 20: 1269 input tokens, 451 output tokens, 1858 ms.
+Request 21: 3631 input tokens, 1228 output tokens, 2243 ms.
+Request 22: 2441 input tokens, 1327 output tokens, 6777 ms.
+Request 23: 8794 input tokens, 821 output tokens, 3325 ms.
+Request 24: 7818 input tokens, 417 output tokens, 3269 ms.
+Request 25: 8662 input tokens, 312 output tokens, 7652 ms.
+Request 26: 4367 input tokens, 899 output tokens, 7880 ms.
+Request 27: 1482 input tokens, 604 output tokens, 1286 ms.
+Request 28: 3899 input tokens, 1357 output tokens, 8242 ms.
+Request 29: 5398 input tokens, 129 output tokens, 6449 ms.
+Request 30: 3032 input tokens, 1378 output tokens, 5931 ms.
+Request 31: 5974 input tokens, 80 output tokens, 2542 ms.
+Request 32: 7358 input tokens, 128 output tokens, 718 ms.
+Request 33: 1431 input tokens, 147 output tokens, 7715 ms.

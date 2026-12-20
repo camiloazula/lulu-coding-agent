@@ -1,0 +1,39 @@
+The review says the spares tests do not test what they claim, so I should go through the tests in thought_watch/tests one by one and decide for each whether it stays, changes or goes.
+
+the_engine_fixtures_thoughts_are_never_cut: stays. It reads the 58 real thoughts and asserts none is cut. The second half, which checks the peak without the second condition, goes away with the condition itself.
+
+lists_quotes_and_walks_are_never_cut: changes. The shapes are fine as ideas but every name in them comes from prose(), which makes up words nobody said before. I should build them from real file names of this repository and say the names once earlier in the thought, the way a model does after it listed a folder.
+
+a_list_of_deep_paths_is_spared_by_its_new_names: goes. It pins the second condition, and it asserts a peak of 0 because no window is judged, which is exactly the hole the review found.
+
+a_draft_said_three_times_is_not_yet_a_loop_and_many_times_is: changes. The draft is made-up words again. A real draft has function words that repeat, so its peak said twice will not be 0. I need to measure it and pin whatever the new number is, with room.
+
+the_repositorys_markdown_is_never_cut: changes. It walks every markdown file it finds on disk, including ones that are not tracked. The review wants a pinned corpus. I can keep a short list of files by path, or copy a few into the test folder. Copying is safer, since docs change and a test here should not fail when somebody edits the glossary.
+
+the_repositorys_rust_is_cut_only_in_its_tables_of_cases: goes, or becomes ignored. It allows one test file in a hundred to be cut and nine are cut today. That is a tolerance, not a claim. If I want to keep the information I can print the table from the replay recipe.
+
+every_loop_is_cut_within_the_bar: stays, with new rows for the loops the review found: a new name in each copy, a new name in every second copy, a counter with a new name, and the long unbroken runs.
+
+the_worst_negative_of_every_corpus_stays_under_the_line: changes with the corpus. The constant at the end, which asserts the ratio of the two thresholds at compile time, has to follow the new policy.
+
+every_shape_the_exact_rule_missed_is_cut: stays. The leads are made-up words, which is fine for a positive, but I would rather use the same real leads everywhere so there is one kind of lead.
+
+a_flood_of_nothing_is_cut_where_it_began: stays, it is about the wordless run.
+
+the_incident_paragraph_is_cut_at_its_third_copy_by_the_exact_rule: stays.
+
+the_incident_paragraph_with_a_counter_is_cut_by_the_meter: stays, but the byte range it asserts depends on the floor, so the numbers change.
+
+the_recorded_sessions_loops_are_cut_by_the_exact_rule: stays.
+
+the_recorded_nemotron_loops_are_cut_when_they_are_thoughts: stays, numbers may move.
+
+the_kept_part_ends_where_the_stale_stretch_began: stays.
+
+a_flood_after_a_short_lead_is_cut_without_the_word_floor: stays.
+
+a_short_thought_is_not_cut_by_the_meter_whatever_it_says: this one depends on the design. If the floor becomes bytes, the text has to be shorter than the floor in bytes and the name should say bytes.
+
+So of seventeen tests, nine stay as they are or with new numbers, five change their corpus, two go, and one depends on the floor. The new tests I need are the must-not-cut rows from the review: the hand trace, the log summary, the diff lines, the case table, the walks with real names, the quoted output, the events, and the Chinese ones. Each of those needs a committed text so that the test does not depend on what is on disk.
+
+Where do the committed texts go? The recorded loops live in sdk/agent/src/run/tests/looping_replies with a README. The thoughts that are not loops could sit beside them in a folder of their own, with a README that says which are written by hand and which are recorded. I will propose run/tests/thoughts and mention it in the README of looping_replies so the two folders point at each other.

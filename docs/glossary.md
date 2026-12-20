@@ -233,10 +233,12 @@ page, `ShownSheet` (`clients/app/src/views/shell/sheet.rs`).
 **slot**: a mutually exclusive place in the capability set:
 `CapabilityKind::Slot` (`sdk/capabilities-core/src/capability.rs`).
 
-**stale meter**: the reader of a stream that says how much of it is words
-already said, in the same grams of four: `StaleMeter`
-(`sdk/agent/src/run/stream/stale_meter.rs`). A thought's cuts it; a reply's
-only records.
+**stale meter**: the reader of a stream's words that says when it has
+stopped saying anything new, on two bars over the grams of four words it has
+said before (a hundred in a row said four times already, and a tally that a
+gram said three times raises and any other lowers): `StaleMeter`
+(`sdk/agent/src/run/stream/stale_meter.rs`). A thought's cuts at either bar; a
+reply's only records.
 
 **step**: one tool call as a turn shows it, `Block::ToolCall`, or several
 folded, `Block::Steps` (`sdk/agent/src/turn/block.rs`).

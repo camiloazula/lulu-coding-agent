@@ -27,7 +27,8 @@ fn fresh_words(from: usize, count: usize) -> String {
 }
 
 /// The meter on `text`, fed in pieces of `step` characters and then a
-/// space, so the last word ends.
+/// space, so the last word ends: the meter, the first fire, and the words
+/// that had ended when it fired.
 fn meter_after(policy: StalePolicy, text: &str, step: usize) -> (StaleMeter, Option<StaleFire>) {
     let mut meter = StaleMeter::new(policy);
     let mut fire = None;
@@ -39,40 +40,75 @@ fn meter_after(policy: StalePolicy, text: &str, step: usize) -> (StaleMeter, Opt
     (meter, fire)
 }
 
-fn words_of(policy: StalePolicy, text: &str) -> usize {
-    meter_after(policy, text, 1000).0.words()
+fn words_of(text: &str) -> usize {
+    meter_after(StalePolicy::THINKING, text, 1000).0.words()
+}
+
+fn peak_of(policy: StalePolicy, text: &str) -> StalePeak {
+    meter_after(policy, text, 61).0.peak().unwrap_or(StalePeak {
+        run: 0,
+        run_at: 0,
+        tally: 0,
+        tally_at: 0,
+    })
+}
+
+/// The words that had ended when the meter first fired on `text`.
+fn words_at_fire(policy: StalePolicy, text: &str) -> Option<(StaleBar, usize)> {
+    let mut meter = StaleMeter::new(policy);
+    for ch in text.chars().chain([' ']) {
+        if let Some(fire) = meter.feed(ch.encode_utf8(&mut [0; 4])) {
+            return Some((fire.bar, meter.words()));
+        }
+    }
+    None
 }
 
 /// What a word is: a lowercase run of letters and `_`, or a run of digits;
 /// punctuation, markdown and whitespace are dropped.
 #[test]
 fn words_are_runs_of_letters_and_digits() {
-    let thinking = StalePolicy::THINKING;
-    assert_eq!(words_of(thinking, "Hello, WORLD! `foo_bar` -- 42 (x1)"), 6);
-    assert_eq!(words_of(thinking, "--- *** ... \n\n"), 0);
+    assert_eq!(words_of("Hello, WORLD! `foo_bar` -- 42 (x1)"), 6);
+    assert_eq!(words_of("--- *** ... \n\n"), 0);
     // A letter run and a digit run are words of their own.
-    assert_eq!(words_of(thinking, "abc123def"), 3);
+    assert_eq!(words_of("abc123def"), 3);
 }
 
-/// With digits folded a counter is one word whatever the number; kept, a
-/// number is the word it is.
+/// A run of letters or digits with no break in it is a word every sixteen
+/// characters, so the meter holds no more than that of it.
 #[test]
-fn a_run_of_digits_is_one_word_and_may_be_folded() {
-    let text = "pass 1 pass 22 pass 333 pass 4444 pass 5";
-    let folded = |policy| {
-        let mut meter = StaleMeter::new(policy);
-        let _ = meter.feed(&format!("{text} "));
-        meter.known.len()
-    };
-    assert_eq!(folded(StalePolicy::THINKING), 2, "pass and 0");
-    assert_eq!(folded(StalePolicy::REPLY), 6, "pass, 1, 22, 333, 4444, 5");
+fn a_run_with_no_break_is_a_word_every_sixteen_characters() {
+    assert_eq!(words_of(&"a".repeat(16)), 1);
+    assert_eq!(words_of(&"a".repeat(17)), 2);
+    assert_eq!(words_of(&"a".repeat(40)), 3);
+    assert_eq!(words_of(&"7".repeat(33)), 3);
+    assert_eq!(
+        words_of("known_blind_spot_a_thought_whose_copies_count_up"),
+        3
+    );
+    let mut meter = StaleMeter::new(StalePolicy::THINKING);
+    let _ = meter.feed(&"a".repeat(100_000));
+    assert!(meter.word.len() <= MAX_WORD_CHARS);
+}
+
+/// A flood of one unbroken run (a letter, `haha`, `hmm`, zeros, base64 of one
+/// unit) is the same words again and again, and the run reaches its bar
+/// within two kilobytes.
+#[test]
+fn a_flood_with_no_break_in_it_reaches_the_run() {
+    for unit in ["a", "ha", "hmm", "0", "QUJD"] {
+        let flood = unit.repeat(40_960 / unit.len());
+        let (_, fire) = meter_after(StalePolicy::THINKING, &flood, 61);
+        let fire = fire.unwrap_or_else(|| panic!("{unit}: no fire"));
+        assert_eq!(fire.bar, StaleBar::Run, "{unit}");
+        assert!(fire.detected <= 2_048, "{unit}: {fire:?}");
+    }
 }
 
 /// A character of a script written without spaces is a word of its own, and
 /// so is the next, whatever stands between.
 #[test]
 fn each_character_of_a_script_with_no_spaces_is_a_word() {
-    let thinking = StalePolicy::THINKING;
     for text in [
         "我先检查一下",
         "設定ファイル",
@@ -83,17 +119,177 @@ fn each_character_of_a_script_with_no_spaces_is_a_word() {
         "ကျွန်ုပ်စစ်ဆေး",
     ] {
         let letters = text.chars().filter(|ch| ch.is_alphabetic()).count();
-        let words = words_of(thinking, text);
+        let words = words_of(text);
         assert!(
             words >= letters.saturating_sub(letters / 3) && words <= letters,
             "{text}: {words} of {letters}"
         );
     }
-    // A Latin word after a character of one is a word too: "字abc" is two.
-    assert_eq!(words_of(thinking, "字abc"), 2);
-    assert_eq!(words_of(thinking, "abc字"), 2);
-    // Punctuation of the script is dropped.
-    assert_eq!(words_of(thinking, "字，字。字"), 3);
+    assert_eq!(words_of("字abc"), 2);
+    assert_eq!(words_of("abc字"), 2);
+    assert_eq!(words_of("字，字。字"), 3);
+}
+
+/// Such a character counts half a word on both bars: the same sentence
+/// again and again reaches the run at 200 of them where it takes 100 words.
+#[test]
+fn a_character_of_such_a_script_counts_half_a_word() {
+    let english = "the plan is to check the config and then read it ".repeat(60);
+    let chinese = "我先检查一下配置文件的读取方式然后再确认".repeat(60);
+    let (bar, words) = words_at_fire(StalePolicy::THINKING, &english).expect("a fire");
+    assert_eq!((bar, words), (StaleBar::Run, 147));
+    // Twenty characters a copy: said four times at the 84th, and 200 more.
+    let (bar, words) = words_at_fire(StalePolicy::THINKING, &chinese).expect("a fire");
+    assert_eq!((bar, words), (StaleBar::Run, 283));
+    assert_eq!(
+        peak_of(StalePolicy::THINKING, &"我先检查一下配置文件".repeat(12)).run,
+        38,
+        "in words: half of the 77 characters said a fifth time"
+    );
+}
+
+/// The run: a hundred words in a row, each closing a gram said four times
+/// already. One sentence of eleven words said again and again is said four
+/// times after 44 words, its first three words a copy later, and the run is
+/// reached a hundred words on.
+#[test]
+fn the_run_is_a_hundred_words_said_four_times_already() {
+    let sentence = "the plan is to check the config and then read it ";
+    let (meter, fire) = meter_after(StalePolicy::THINKING, &sentence.repeat(60), 7);
+    let fire = fire.expect("a fire");
+    assert_eq!(fire.bar, StaleBar::Run);
+    assert_eq!(fire.words, 100);
+    // The run began with the fourth word of the fifth copy.
+    assert_eq!(fire.from, 4 * sentence.len() + "the plan is ".len());
+    assert!(meter.peak().is_some_and(|peak| peak.run >= 100));
+    // Thirteen copies are 143 words: not yet.
+    assert_eq!(
+        meter_after(StalePolicy::THINKING, &sentence.repeat(13), 7).1,
+        None
+    );
+    // One new word in every copy and the run never is: four grams of each
+    // copy are new.
+    let mut named = String::new();
+    for copy in 0..200 {
+        let _ = write!(named, "{sentence}{} ", spelled(1000 + copy));
+    }
+    assert!(peak_of(StalePolicy::THINKING, &named).run < 20);
+}
+
+/// The tally: a gram said three times already adds a word, any other takes
+/// three away, never under nothing. A loop that names something new in
+/// every copy is cut by it, where the run never is.
+#[test]
+fn the_tally_reads_a_loop_that_says_a_little_new_in_every_copy() {
+    let block = "wait the check says eleven but i counted five plugins in the manifest \
+                 so let me look at the output again and maybe it also counts ";
+    let mut text = fresh_words(0, 200);
+    for copy in 0..80 {
+        let _ = write!(text, "{block}{} ", spelled(5000 + copy));
+    }
+    let (meter, fire) = meter_after(StalePolicy::THINKING, &text, 64);
+    let fire = fire.expect("a fire");
+    assert_eq!(fire.bar, StaleBar::Tally);
+    assert_eq!(fire.words, 300);
+    let peak = meter.peak().expect("a peak");
+    assert!(peak.run < 30 && peak.tally >= 300, "{peak:?}");
+    // Each copy is 25 words: 21 grams said before and 4 that hold the new
+    // word, so a copy adds 21 and takes 12. With six such words in a copy
+    // of thirteen it never rises.
+    let mut list = fresh_words(0, 200);
+    for copy in 0..400 {
+        let _ = write!(
+            list,
+            "maybe the check also counts {} as one of them ",
+            spelled(5000 + copy)
+        );
+    }
+    assert_eq!(meter_after(StalePolicy::THINKING, &list, 64).1, None);
+    assert!(peak_of(StalePolicy::THINKING, &list).tally < 20);
+}
+
+/// The tally's arithmetic, on the smallest policy: grams of one word, stale
+/// at the second saying, three off for a new one, never under nothing.
+#[test]
+fn the_tally_rises_by_one_falls_by_three_and_stops_at_nothing() {
+    let policy = StalePolicy {
+        gram: 1,
+        tally_said: 1,
+        tally_words: 5,
+        run_words: usize::MAX / 4,
+        ..StalePolicy::THINKING
+    };
+    let tally_after = |text: &str| {
+        let (meter, _) = meter_after(policy, text, 1);
+        meter.tally.halves / WORD_HALVES
+    };
+    assert_eq!(tally_after("a"), 0, "the first saying is new");
+    assert_eq!(tally_after("a a a a"), 3);
+    assert_eq!(tally_after("a a a a b"), 0);
+    assert_eq!(tally_after("a a a a a b"), 1);
+    assert_eq!(tally_after("a a a a a b a"), 2);
+    assert_eq!(tally_after("a b c d"), 0, "never under nothing");
+    let (_, fire) = meter_after(policy, "a a a a a a", 1);
+    assert_eq!(
+        fire.map(|fire| (fire.bar, fire.words)),
+        Some((StaleBar::Tally, 5))
+    );
+}
+
+/// A number is the word it is: a trace, a table of cases and a log say
+/// something in every row, and neither bar moves.
+#[test]
+fn rows_of_numbers_say_something_each() {
+    let mut trace = fresh_words(0, 200);
+    let mut total = 0;
+    for i in 1..=60 {
+        total += i * i;
+        let _ = writeln!(trace, "i = {i}: i*i = {}, so sum becomes {total}.", i * i);
+    }
+    let peak = peak_of(StalePolicy::THINKING, &trace);
+    assert!(peak.run <= 4 && peak.tally <= 4, "{peak:?}");
+    let mut table = fresh_words(0, 200);
+    for row in 0..60 {
+        let _ = writeln!(table, "{row} / {} / {} / {}", row * 7, row * 13, row * 31);
+    }
+    let peak = peak_of(StalePolicy::THINKING, &table);
+    assert!(peak.run <= 4 && peak.tally <= 4, "{peak:?}");
+}
+
+/// A number one above one of the last six said is a count, one word whatever
+/// its value, so a loop with a counter in it is the same words; where
+/// numbers are read as written it says something each time.
+#[test]
+fn a_number_that_counts_up_is_one_word_where_counts_are_folded() {
+    let rota: String = (1..=120)
+        .map(|day| format!("On day {day} the team reviews the queue and files the report.\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    let (_, fire) = meter_after(StalePolicy::THINKING, &rota, 61);
+    assert_eq!(fire.map(|fire| fire.bar), Some(StaleBar::Run));
+    let (meter, fire) = meter_after(StalePolicy::REPLY, &rota, 61);
+    assert_eq!(fire, None, "a rota is not a loop to the reply's meter");
+    assert!(meter
+        .peak()
+        .is_some_and(|peak| peak.run <= 8 && peak.tally <= 8));
+    // The counter may stand among other numbers: up to five between two of
+    // its values.
+    let mut text = String::new();
+    for copy in 1..=60 {
+        let _ = writeln!(
+            text,
+            "The check says 11 and I count 5, so 11 is not 5. (pass {copy})"
+        );
+    }
+    let (_, fire) = meter_after(StalePolicy::THINKING, &text, 61);
+    assert_eq!(fire.map(|fire| fire.bar), Some(StaleBar::Run));
+    // Counting and nothing else is a loop.
+    let counting: String = (1..=400)
+        .map(|n| format!("{n}, "))
+        .collect::<Vec<_>>()
+        .concat();
+    let (_, fire) = meter_after(StalePolicy::THINKING, &counting, 61);
+    assert_eq!(fire.map(|fire| fire.bar), Some(StaleBar::Run));
 }
 
 /// Where the meter fires, and from where, does not depend on how the stream
@@ -101,143 +297,80 @@ fn each_character_of_a_script_with_no_spaces_is_a_word() {
 #[test]
 fn the_verdict_is_the_same_in_every_piece_size() {
     let sentence = "the retry budget is read from the session settings when a turn starts ";
-    let mut text = fresh_words(0, 420);
-    text.push_str(&sentence.repeat(30));
-    let whole = meter_after(StalePolicy::THINKING, &text, text.len()).1;
-    assert!(whole.is_some());
-    for step in [1, 3, 7, 64] {
-        let fire = meter_after(StalePolicy::THINKING, &text, step).1;
-        assert_eq!(
-            fire.map(|fire| fire.from),
-            whole.map(|fire| fire.from),
-            "pieces of {step}"
-        );
+    let mut run_text = fresh_words(0, 420);
+    run_text.push_str(&sentence.repeat(30));
+    let mut tally_text = fresh_words(0, 420);
+    for copy in 0..80 {
+        let _ = write!(tally_text, "{sentence}{sentence}{} ", spelled(9000 + copy));
+    }
+    for (text, bar) in [(run_text, StaleBar::Run), (tally_text, StaleBar::Tally)] {
+        let whole = meter_after(StalePolicy::THINKING, &text, text.len()).1;
+        assert_eq!(whole.map(|fire| fire.bar), Some(bar));
+        for step in [1, 3, 7, 64] {
+            assert_eq!(
+                meter_after(StalePolicy::THINKING, &text, step).1,
+                whole,
+                "pieces of {step}"
+            );
+        }
     }
 }
 
-/// The meter reads words, not lines: the same words with the line breaks
-/// moved, a counter changing, or one word swapped, are as stale as the
-/// words are.
+/// The peak is the most each bar counted, whether or not it was reached,
+/// and where: nothing is left out of it.
 #[test]
-fn a_loop_with_nothing_exact_in_it_is_stale() {
-    let mut text = fresh_words(0, 420);
-    for copy in 0..40 {
-        let _ = write!(
-            text,
-            "Attempt {copy}: the plan is to check the config\n\nand then read the {} file again. ",
-            ["first", "second", "third"][copy % 3]
-        );
-    }
-    let (meter, fire) = meter_after(StalePolicy::THINKING, &text, 7);
-    assert!(fire.is_some(), "peak {:?}", meter.peak());
-    assert!(meter.peak().is_some_and(|peak| peak.percent >= 80));
-}
-
-/// A text with a new word in the window is not judged: the window of a list
-/// of distinct names holds a name it never said.
-#[test]
-fn a_window_with_a_word_never_said_before_is_not_judged() {
-    let mut text = fresh_words(0, 420);
-    for name in 0..60 {
-        let _ = write!(
-            text,
-            "check the file at src run {} rs and move on ",
-            spelled(10_000 + name)
-        );
-    }
-    let (meter, fire) = meter_after(StalePolicy::THINKING, &text, 64);
-    assert_eq!(fire, None);
-    assert_eq!(meter.peak(), None, "no window was judged");
-    // Without the condition the same text is a score of its own.
-    let open = StalePolicy {
-        needs_nothing_new: false,
-        ..StalePolicy::THINKING
-    };
-    let (open, _) = meter_after(open, &text, 64);
-    assert!(
-        open.peak().is_some_and(|peak| peak.percent > 50),
-        "{:?}",
-        open.peak()
+fn the_peak_is_what_each_bar_counted_cut_or_not() {
+    assert_eq!(
+        meter_after(StalePolicy::THINKING, &fresh_words(0, 300), 61)
+            .0
+            .peak(),
+        None
     );
-}
-
-/// A run of numbers alone says nothing and is never stale: a table of them
-/// is no loop.
-#[test]
-fn a_table_of_numbers_is_never_stale() {
-    let mut text = fresh_words(0, 420);
-    for row in 0..60 {
-        let _ = writeln!(text, "{row} / {} / {} / {}", row * 7, row * 13, row * 31);
-    }
+    let sentence = "the plan is to check the config and then read it ";
+    let text = format!("{}{}", fresh_words(0, 50), sentence.repeat(8));
     let (meter, fire) = meter_after(StalePolicy::THINKING, &text, 61);
     assert_eq!(fire, None);
-    assert!(
-        meter.peak().is_none_or(|peak| peak.percent < 50),
-        "{:?}",
-        meter.peak()
-    );
+    let peak = meter.peak().expect("a peak");
+    // Said four times from the fourth word of the fifth copy on: 41 words.
+    assert_eq!(peak.run, 41);
+    // Said three times from the fourth word of the fourth copy on: 52.
+    assert_eq!(peak.tally, 52);
+    assert!(peak.run_at > 0 && peak.run_at < text.len());
+    assert_eq!(peak.run_at, peak.tally_at);
 }
 
-/// The meter does not fire before the floor of words, though it measures.
+/// No more counts are kept than the bound: a text of more different grams
+/// than that leaves the meter no larger (the counts start again), and a loop
+/// that begins after it is read all the same.
 #[test]
-fn the_floor_of_words_holds_the_meter_but_not_the_measure() {
-    let text = "the plan is to check the config and then read the file again ".repeat(25);
-    assert!(words_of(StalePolicy::THINKING, &text) < StalePolicy::THINKING.min_words);
-    let (meter, fire) = meter_after(StalePolicy::THINKING, &text, 61);
-    assert_eq!(fire, None);
-    assert!(meter.peak().is_some_and(|peak| peak.percent >= 80));
-    let longer = text.repeat(2);
-    assert!(meter_after(StalePolicy::THINKING, &longer, 61).1.is_some());
-}
-
-/// The reply's policy reads the same text as a share and fires on nothing
-/// that is less than its own line: 90% of 300 runs, digits as they are.
-#[test]
-fn the_reply_policy_keeps_its_numbers_and_its_wider_window() {
-    let rota: String = (1..=120)
-        .map(|day| format!("On day {day} the team reviews the queue and files the report.\n"))
-        .collect::<Vec<_>>()
-        .concat();
-    let (meter, fire) = meter_after(StalePolicy::REPLY, &rota, 61);
-    assert_eq!(fire, None, "a rota is not a loop to the reply's meter");
-    let folded = StalePolicy {
-        fold_digits: true,
-        ..StalePolicy::REPLY
-    };
-    let (meter_folded, _) = meter_after(folded, &rota, 61);
-    assert!(
-        meter_folded.peak().map_or(0, |peak| peak.percent)
-            > meter.peak().map_or(0, |peak| peak.percent),
-        "folded {:?}, kept {:?}",
-        meter_folded.peak(),
-        meter.peak()
-    );
+fn the_counts_are_bounded() {
+    let mut meter = StaleMeter::new(StalePolicy::THINKING);
+    let _ = meter.feed(&fresh_words(0, MAX_GRAMS + 5_000));
+    assert!(meter.said.len() <= MAX_GRAMS, "{}", meter.said.len());
+    assert!(meter.said.len() < 6_000, "the counts started again");
+    let sentence = "the plan is to check the config and then read it ";
+    let fire = meter.feed(&sentence.repeat(40)).expect("a loop this late");
+    assert_eq!(fire.bar, StaleBar::Run);
 }
 
 /// Where the text goes on at a later byte, the bytes between are not read and
-/// a word does not run across them; the peak says where it was.
+/// a word does not run across them; the places are the stream's.
 #[test]
 fn skipping_ahead_ends_the_word_and_keeps_the_places() {
-    let mut meter = StaleMeter::new(StalePolicy {
+    let policy = StalePolicy {
         gram: 1,
-        window: 2,
-        said_before: 1,
-        percent: 100,
-        min_words: 0,
-        fold_digits: false,
-        needs_nothing_new: false,
-    });
+        run_said: 1,
+        run_words: 2,
+        ..StalePolicy::THINKING
+    };
+    let mut meter = StaleMeter::new(policy);
     assert_eq!(meter.feed("same "), None);
     meter.skip_to(100);
-    assert_eq!(
-        meter.feed("same "),
-        None,
-        "the first copy of the run is not stale"
-    );
+    assert_eq!(meter.feed("same "), None, "one word of the run");
     meter.skip_to(200);
-    let fire = meter.feed("same ").expect("the third is");
-    assert_eq!(fire.from, 100);
-    assert_eq!(meter.peak().map(|peak| peak.at), Some(200));
+    let fire = meter.feed("same ").expect("the second is the run");
+    assert_eq!((fire.bar, fire.from, fire.words), (StaleBar::Run, 100, 2));
+    assert_eq!(meter.peak().map(|peak| peak.run_at), Some(200));
     meter.forget_peak();
     assert_eq!(meter.peak(), None);
 }

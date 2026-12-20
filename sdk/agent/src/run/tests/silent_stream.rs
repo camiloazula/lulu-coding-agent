@@ -11,6 +11,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use super::jittery_thought::fresh_prose;
 use super::*;
 
 fn secs(n: u64) -> Duration {
@@ -242,7 +243,7 @@ async fn the_same_wait_on_a_small_prompt_is_cut() {
 #[tokio::test(start_paused = true)]
 async fn reasoning_that_streams_for_longer_than_the_budget_completes() {
     let mut turn: Vec<StreamEvent> = (0..30)
-        .map(|n| StreamEvent::ThinkingDelta(format!("step {n} of the reasoning. ")))
+        .map(|n| StreamEvent::ThinkingDelta(format!("{} ", fresh_prose(n * 5, 5))))
         .collect();
     turn.push(StreamEvent::TextDelta("the answer".into()));
     turn.push(StreamEvent::Done {

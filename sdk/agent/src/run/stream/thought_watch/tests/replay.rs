@@ -56,22 +56,28 @@ fn replayed(text: &str) -> String {
             break;
         }
     }
-    let raw = |policy: StalePolicy| peak_under(policy, text);
-    let open = StalePolicy {
-        needs_nothing_new: false,
-        ..StalePolicy::THINKING
-    };
     let thinking = match cut {
         Some((keep, fed, rule)) => format!("CUT at {fed} ({rule:?}), kept {keep}"),
         None => "not cut".to_string(),
     };
+    let (own, reply) = (
+        peak_under(StalePolicy::THINKING, text),
+        peak_under(StalePolicy::REPLY, text),
+    );
     format!(
-        "{:7} bytes; thinking: {thinking}, judged peak {}%, peak without the second condition {}%; reply: peak {}%{}",
+        "{:7} bytes; thinking: {thinking}, run {} at {}, tally {} at {}; reply: run {} at {}, tally {} at {}{}",
         text.len(),
-        raw(StalePolicy::THINKING),
-        raw(open),
-        raw(StalePolicy::REPLY),
-        if raw(StalePolicy::REPLY) >= StalePolicy::REPLY.percent {
+        own.run,
+        own.run_at,
+        own.tally,
+        own.tally_at,
+        reply.run,
+        reply.run_at,
+        reply.tally,
+        reply.tally_at,
+        if reply.run >= StalePolicy::REPLY.run_words
+            || reply.tally >= StalePolicy::REPLY.tally_words
+        {
             " (would fire)"
         } else {
             ""
@@ -106,12 +112,72 @@ fn a_record_gives_back_its_whole_thoughts() {
 #[test]
 #[ignore = "reads the record named by THOUGHT_WATCH_RECORD; run by hand with `just thought-watch`"]
 fn a_saved_record_run_through_the_thought_watch() {
-    let path = std::env::var(RECORD_VARIABLE)
-        .unwrap_or_else(|_| panic!("set {RECORD_VARIABLE} to the trace record to replay"));
+    let Ok(path) = std::env::var(RECORD_VARIABLE) else {
+        println!("set {RECORD_VARIABLE} to the trace record to replay");
+        return;
+    };
     let record = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
     let thoughts = thoughts_of(&record);
     println!("{path}: {} whole thoughts", thoughts.len());
     for (at, text) in &thoughts {
         println!("{at}: {}", replayed(text));
     }
+}
+
+/// The repository's own markdown and Rust run through the thought watch
+/// (neither is a thought, and a model quotes them): the files it cuts, and
+/// the highest each bar rose over the rest. Run by hand:
+/// `just thought-watch`. (The generated notices files, which hold one licence
+/// text under each crate that carries it, are left out.)
+#[test]
+#[ignore = "reads the whole repository; run by hand with `just thought-watch`"]
+fn the_repositorys_files_run_through_the_thought_watch() {
+    fn walk(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut paths: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
+        paths.sort();
+        for path in paths {
+            if path.is_dir() {
+                if !matches!(
+                    path.file_name().and_then(|name| name.to_str()),
+                    Some("target" | ".git")
+                ) {
+                    walk(&path, found);
+                }
+            } else if path
+                .extension()
+                .is_some_and(|ext| ext == "md" || ext == "rs")
+                && !path
+                    .file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with("THIRD-PARTY-NOTICES"))
+            {
+                found.push(path);
+            }
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = Vec::new();
+    walk(&root, &mut files);
+    let (mut worst_run, mut worst_tally) = ((0, String::new()), (0, String::new()));
+    let mut cut = 0;
+    for path in &files {
+        let text = std::fs::read_to_string(path).unwrap_or_default();
+        let peak = peak_of(&text);
+        if cut_in_pieces(&text, 64).is_some() {
+            cut += 1;
+            println!("CUT {}: {peak:?}", path.display());
+        }
+        if peak.run > worst_run.0 {
+            worst_run = (peak.run, path.display().to_string());
+        }
+        if peak.tally > worst_tally.0 {
+            worst_tally = (peak.tally, path.display().to_string());
+        }
+    }
+    println!(
+        "{} files, {cut} cut; worst run {worst_run:?}, worst tally {worst_tally:?}",
+        files.len()
+    );
 }

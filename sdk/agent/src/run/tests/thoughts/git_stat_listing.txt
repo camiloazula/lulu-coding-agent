@@ -1,0 +1,39 @@
+I have to decide how the repeat watch treats a thought before I change anything in sdk/agent/src/run/stream. The stream reader owns two watches, one for the reply and one for the thinking, and both are fed from the same loop that handles each delta as it arrives from the provider. The reply's watch is conservative because a cut there throws away the rest of the answer. The thinking's watch can be eager, since a thought that is cut is dropped and the request is asked again. What I do not know yet is where the cut position is turned into the stop the run sees. StreamStop::ThinkingRepeated carries two token counts, and recover_thinking in thinking_stop.rs matches on it, so the byte offset must be converted somewhere between repeat_watches.rs and stream.rs.
+
+I also want to confirm that a call the model has begun is dropped with the thought, because the commit message says the calls.is_empty gate was removed. The tests under thought_watch/tests are split by topic: catches, spares, layers, bar, shapes and replay. I will read thought_watch.rs first, then the place in stream.rs where feed is called, and only then the tests, so that I know which behaviour each test pins and which is incidental. After that I can say whether the layers agree on one cut point for every chunk size.
+
+The commit touches:
+ docs/design/engines.md                             | 114 ++++--
+ docs/design/sessions.md                            |   6 +-
+ docs/design/weak-model-guards.md                   |  12 +-
+ docs/glossary.md                                   |   9 +
+ justfile                                           |  10 +
+ sdk/agent/src/lib.rs                               |   4 +-
+ sdk/agent/src/run.rs                               |   4 +-
+ sdk/agent/src/run/stream.rs                        |  31 +-
+ sdk/agent/src/run/stream/repeat_watches.rs         |  39 ++-
+ sdk/agent/src/run/stream/repetition.rs             |  43 ++-
+ .../src/run/stream/repetition/tests/report.rs      |  92 +++++
+ sdk/agent/src/run/stream/stale_meter.rs            | 318 +++++++++++++++++
+ sdk/agent/src/run/stream/stale_meter/tests.rs      | 243 +++++++++++++
+ sdk/agent/src/run/stream/thought_watch.rs          | 170 +++++++++
+ sdk/agent/src/run/stream/thought_watch/tests.rs    |  96 +++++
+ .../src/run/stream/thought_watch/tests/bar.rs      | 215 ++++++++++++
+ .../src/run/stream/thought_watch/tests/catches.rs  | 189 ++++++++++
+ .../src/run/stream/thought_watch/tests/layers.rs   | 111 ++++++
+ .../src/run/stream/thought_watch/tests/replay.rs   | 117 +++++++
+ .../src/run/stream/thought_watch/tests/shapes.rs   | 385 +++++++++++++++++++++
+ .../src/run/stream/thought_watch/tests/spares.rs   | 365 +++++++++++++++++++
+ sdk/agent/src/run/stream/watch_report.rs           |  31 +-
+ sdk/agent/src/run/tests.rs                         |   1 +
+ sdk/agent/src/run/tests/bad_model.rs               |  16 +
+ .../src/run/tests/bad_model/cut_and_repeat.rs      |  10 +-
+ sdk/agent/src/run/tests/bad_model/reasoning.rs     |   6 +-
+ sdk/agent/src/run/tests/jittery_thought.rs         |  64 ++++
+ sdk/agent/src/run/tests/looping_replies/README.md  |  22 +-
+ sdk/agent/src/run/tests/recorded_loop.rs           |  58 +++-
+ sdk/agent/src/run/tests/request_events.rs          | 103 ++++++
+ sdk/agent/src/run/tests/thinking_repeat.rs         |  14 +-
+ sdk/agent/src/run/tests/thinking_repeat/jittery.rs | 121 +++++++
+ sdk/agent/src/turn/tests/saved/thoughts.rs         |  10 +-
+ 33 files changed, 2941 insertions(+), 88 deletions(-)

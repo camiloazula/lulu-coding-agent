@@ -1,0 +1,45 @@
+The person wants the retry budget to be configurable per provider, and I should find out how settings reach a request before proposing where the new key lives. Configuration is described in docs/configuration.md: there is a global document, a project document and environment variables, and a capability owns its own defaults. Providers are declared under a providers table, each with a protocol, a base address and optional headers. The HTTP layer is in sdk/providers, and sdk/keyed-http holds the client that adds the key. Retries today look hard coded: I saw a constant in the transport module when I searched for backoff, and a second one in the streaming path that decides how many times a broken stream is asked again.
+
+Those are two different budgets, one for connection errors and one for streams that end early, and the person may mean either. The safest reading is the first, since the message mentions rate limits. So the plan is to look at how an existing per-provider setting, the request timeout, travels from the config document to the client, and to copy that path. I will check the config crate for the provider struct, then the place where a provider is built from it, then the tests that pin the defaults, and I will write down each file as I go so that the change list is complete.
+
+The plan:
+1. Read sdk/config/src/provider.rs and find the provider struct.
+2. Find where a provider is built from the config.
+3. Follow the request timeout from the struct to the client.
+4. Add a field for the retry budget with a default of three.
+5. Pass it to the transport and replace the constant.
+6. Find the test that pins three attempts.
+7. Add a test with five attempts and four failures.
+8. Add a test with one attempt and no retry.
+9. Treat zero as unset, as the timeout does.
+10. Add a line to docs/configuration.md.
+11. Run the gate.
+12. Write the summary with every file named.
+
+Now, to act on the plan:
+1. Read sdk/config/src/provider.rs and find the provider struct.
+2. Find where a provider is built from the config.
+3. Follow the request timeout from the struct to the client.
+4. Add a field for the retry budget with a default of three.
+5. Pass it to the transport and replace the constant.
+6. Find the test that pins three attempts.
+7. Add a test with five attempts and four failures.
+8. Add a test with one attempt and no retry.
+9. Treat zero as unset, as the timeout does.
+10. Add a line to docs/configuration.md.
+11. Run the gate.
+12. Write the summary with every file named.
+
+Step 1 is done. What is left:
+1. Read sdk/config/src/provider.rs and find the provider struct.
+2. Find where a provider is built from the config.
+3. Follow the request timeout from the struct to the client.
+4. Add a field for the retry budget with a default of three.
+5. Pass it to the transport and replace the constant.
+6. Find the test that pins three attempts.
+7. Add a test with five attempts and four failures.
+8. Add a test with one attempt and no retry.
+9. Treat zero as unset, as the timeout does.
+10. Add a line to docs/configuration.md.
+11. Run the gate.
+12. Write the summary with every file named.

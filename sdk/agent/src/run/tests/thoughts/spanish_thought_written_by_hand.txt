@@ -1,0 +1,9 @@
+Primero tengo que ver dónde se lee la configuración. Según docs/configuration.md hay tres orígenes: el documento global, el documento del proyecto y las variables de entorno, y cada uno pisa al anterior. Los ajustes de cada proveedor están bajo la tabla providers, con su protocolo, su dirección base y sus cabeceras.
+
+Lo que busco es dónde está escrito hoy el número de reintentos. Al buscar backoff salieron dos sitios. Uno es MAX_ATTEMPTS en sdk/providers/src/transport.rs, que vale 3. El otro está en sdk/agent/src/run/stream/stream_break.rs y decide cuántas veces se vuelve a pedir un flujo que se cortó a medias; vale 2. No cuentan lo mismo: el primero cubre los fallos de conexión y respuestas como 429, el segundo los flujos que ya habían empezado y terminaron antes de tiempo.
+
+La persona dijo que quiere que se insista más cuando hay límite de peticiones. Eso es un 429, así que se refiere al primero. Entonces la nueva clave debería ir dentro de cada proveedor, llamarse max_attempts y tener 3 como valor por defecto, igual que ahora.
+
+Falta decidir qué pasa con el cero. Cero intentos no tiene sentido. Parece que request_timeout_secs trata el cero como si no se hubiera puesto nada, así que haré lo mismo y usaré el valor por defecto. Lo anotaré en la documentación con una línea.
+
+El orden será: leer sdk/config/src/provider.rs para ver la estructura, leer en transport.rs los sitios donde se usa MAX_ATTEMPTS y después hacer el cambio. Añadiré dos pruebas, una con cinco intentos y cuatro fallos seguidos, y otra con un solo intento en la que el primer 429 ya es un error.

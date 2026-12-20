@@ -3,16 +3,19 @@
 
 use super::*;
 use crate::run::stream::stale_meter::{StaleMeter, StalePolicy};
+use crate::run::stream::watch_report::StalePeak;
 
 mod bar;
 mod catches;
+mod corpus;
 mod layers;
+mod limits;
 mod replay;
 mod shapes;
 mod spares;
 
 /// The pieces a thought is fed in, in characters, and the whole of it.
-pub(super) const PIECES: [usize; 4] = [1, 3, 7, 64];
+pub(super) const PIECES: [usize; 5] = [1, 3, 7, 61, 64];
 
 /// Where and how the watch cut a thought.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,17 +83,22 @@ pub(super) fn cut_of(text: &str) -> Option<(Cut, usize)> {
     by_char
 }
 
-/// The highest share of stale grams a thought reaches, in percent, read to
-/// its end whatever the watch decides.
-pub(super) fn peak_of(text: &str) -> usize {
+/// What the meter counted on its two bars in a thought, read to its end
+/// whatever the watch decides.
+pub(super) fn peak_of(text: &str) -> StalePeak {
     peak_under(StalePolicy::THINKING, text)
 }
 
-/// The highest share of stale grams `policy` finds in `text`, in percent.
-pub(super) fn peak_under(policy: StalePolicy, text: &str) -> usize {
+/// What `policy`'s meter counted on its two bars in `text`.
+pub(super) fn peak_under(policy: StalePolicy, text: &str) -> StalePeak {
     let mut meter = StaleMeter::new(policy);
     for piece in pieces(text, 61) {
         let _ = meter.feed(piece);
     }
-    meter.peak().map_or(0, |peak| peak.percent)
+    meter.peak().unwrap_or(StalePeak {
+        run: 0,
+        run_at: 0,
+        tally: 0,
+        tally_at: 0,
+    })
 }

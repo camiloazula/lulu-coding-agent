@@ -191,13 +191,14 @@ request-size:
 
 # Run the thought watch over the whole thoughts of a saved trace record, the
 # thinking policy (which cuts a thought) and the reply policy (which only
-# records), and print for each where it would cut and how stale it was: for
-# tuning the thresholds on real data (docs/design/engines.md, "A thought that
-# repeats itself is stopped before its limit"). Manual: set
-# THOUGHT_WATCH_RECORD to a session's `.trace` file
-# (sdk/agent/src/run/stream/thought_watch/tests/replay.rs).
+# records), and print for each where it would cut and what each bar of the
+# stale meter counted: for tuning the thresholds on real data
+# (docs/design/engines.md, "A thought that repeats itself is stopped before its
+# limit"). Manual: set THOUGHT_WATCH_RECORD to a session's `.trace` file. It
+# also runs the repository's own markdown and Rust through the watch and prints
+# the files it cuts (sdk/agent/src/run/stream/thought_watch/tests/replay.rs).
 thought-watch:
-    cargo test -p agent --locked --lib -- --ignored --nocapture a_saved_record_run_through_the_thought_watch
+    cargo test -p agent --locked --lib -- --ignored --nocapture thought_watch::tests::replay
 
 # Regenerate the README visuals (docs/tour.gif, docs/screenshots/*.png) from a
 # scripted headless session — see clients/cli/src/tui/screenshots/mod.rs.

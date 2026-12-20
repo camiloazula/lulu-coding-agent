@@ -479,8 +479,10 @@ fn report_quoting(line: &str, sample: &str, cut: bool) -> crate::WatchReport {
             }),
             blank_run: 3,
             stale: Some(StalePeak {
-                percent: 41,
-                at: 77,
+                run: 41,
+                run_at: 77,
+                tally: 52,
+                tally_at: 90,
             }),
         }),
         text: None,

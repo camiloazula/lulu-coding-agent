@@ -1,39 +1,104 @@
-//! The loops a thought can take: each row of the table of what the exact
-//! rule missed (`docs/design/engines.md`, "A thought that repeats itself is
-//! stopped before its limit"), and the floods that say nothing. Each is a lead
-//! of prose that never repeats (a thought that begins long before it loops)
-//! and then the loop, so a shape says where it began.
+//! The loops a thought can take: each shape the exact rule missed
+//! (`docs/design/engines.md`, "A thought that repeats itself is stopped before
+//! its limit"), and the floods that say nothing. Each is a lead of real prose
+//! (the leads are files of `run/tests/thoughts/leads/`) and then the loop, so
+//! a shape says where it began, and how soon after that it has to be cut.
+//!
+//! Every loop runs to at least 16 KB, and no name in one comes round again:
+//! the meter is held to loops that go on, and not to the ones it could only
+//! read by waiting for a copy it has not been given.
 
 use std::fmt::Write as _;
 
-/// A thought that looped: its text, where the loop began, and where its
-/// third copy began (the first byte that is a word said a third time, where
-/// no meter can have seen it looping before).
+/// The leads: about 225 words each, in the voice of a thought, none of them
+/// a thought that repeats.
+pub(super) const LEAD_GROUNDING: &str =
+    include_str!("../../../tests/thoughts/leads/lead_grounding.txt");
+pub(super) const LEAD_WATCH: &str = include_str!("../../../tests/thoughts/leads/lead_watch.txt");
+pub(super) const LEAD_CONFIG: &str = include_str!("../../../tests/thoughts/leads/lead_config.txt");
+pub(super) const LEAD_ZH: &str = include_str!("../../../tests/thoughts/leads/lead_zh.txt");
+
+/// How far into a loop a loop that the run reads is cut at the latest, in
+/// bytes: a hundred words said four times, and the copies it takes to say
+/// them that many times.
+pub(super) const RUN_ROOM: usize = 2_500;
+
+/// How far into a loop a loop that the tally reads is cut at the latest, in
+/// bytes (it says a little that is new in every copy, and the tally has to
+/// wait for what falls away from it).
+pub(super) const TALLY_ROOM: usize = 8_500;
+
+/// What a flood of nothing takes: the wordless run, and the character that
+/// ends it.
+pub(super) const FLOOD_ROOM: usize = 2048 + 4;
+
+/// How far into its loop a unit of 37 letters is cut at the latest: the run
+/// needs a hundred words of it said four times, and a word is 16 of its
+/// letters.
+const UNIT_ROOM: usize = 4_100;
+
+/// The bytes a loop runs to at the least.
+const LOOP_BYTES: usize = 16_384;
+
+/// A thought that looped: its text, where the loop began, and how far into
+/// it the thought has to be cut.
 pub(super) struct Shape {
     pub(super) name: String,
     pub(super) text: String,
     pub(super) loop_at: usize,
-    pub(super) third_at: usize,
-    /// The bytes one copy takes.
-    pub(super) copy_len: usize,
+    pub(super) room: usize,
 }
 
 impl Shape {
-    /// Where the bar counts from: the start of the loop, or the start of its
-    /// third copy when one copy takes more than [`LONG_COPY`] bytes (the
-    /// second copy is all a meter may wait for, and it cannot wait for less
-    /// than two of them).
-    pub(super) fn counted_from(&self) -> usize {
-        if self.copy_len > LONG_COPY {
-            self.third_at
-        } else {
-            self.loop_at
+    /// A thought that looped from byte `loop_at` of `text`.
+    pub(super) fn at(name: &str, text: String, loop_at: usize, room: usize) -> Self {
+        Self {
+            name: name.to_string(),
+            text,
+            loop_at,
+            room,
+        }
+    }
+
+    /// Whether the tally is the bar that reads this loop (the run reads the
+    /// rest, and the exact rule and the wordless run read some of those).
+    pub(super) fn is_read_by_the_tally(&self) -> bool {
+        self.room > RUN_ROOM.max(UNIT_ROOM)
+    }
+
+    /// `lead`, and then `copies` copies at the least, and as many more as make
+    /// the loop 16 KB.
+    fn looped(
+        name: &str,
+        lead: &str,
+        copies: usize,
+        room: usize,
+        copy: impl FnMut(usize) -> String,
+    ) -> Self {
+        Self::after(name, lead, looped(copies, copy), room)
+    }
+
+    /// `lead` and then `body`, the loop.
+    fn after(name: &str, lead: &str, body: String, room: usize) -> Self {
+        Self {
+            name: name.to_string(),
+            text: format!("{lead}{body}"),
+            loop_at: lead.len(),
+            room,
         }
     }
 }
 
-/// The bytes of a copy above which a loop is counted from its third copy.
-pub(super) const LONG_COPY: usize = 500;
+/// `copies` copies at the least, and as many more as make the loop 16 KB.
+fn looped(copies: usize, mut copy: impl FnMut(usize) -> String) -> String {
+    let mut body = String::new();
+    let mut number = 0;
+    while (number < copies || body.len() < LOOP_BYTES) && number < 4_000 {
+        body.push_str(&copy(number));
+        number += 1;
+    }
+    body
+}
 
 /// A small deterministic source of numbers, so a jittery loop is the same
 /// every run.
@@ -41,7 +106,11 @@ pub(super) struct Jitter(u64);
 
 impl Jitter {
     pub(super) fn new() -> Self {
-        Self(0x9E37_79B9_7F4A_7C15)
+        Self::seeded(0x9E37_79B9_7F4A_7C15)
+    }
+
+    pub(super) fn seeded(seed: u64) -> Self {
+        Self(seed)
     }
 
     pub(super) fn below(&mut self, limit: usize) -> usize {
@@ -56,70 +125,9 @@ impl Jitter {
     }
 }
 
-/// `words` words of prose that never says one run of four twice: made-up
-/// words of three syllables, twelve to a sentence, three sentences to a
-/// paragraph.
-pub(super) fn lead(words: usize) -> String {
-    prose(0, words)
-}
-
-/// [`lead`] of the words from the `from`th on: more such prose that says
-/// nothing the lead said.
-pub(super) fn prose(from: usize, words: usize) -> String {
-    const CONSONANTS: &[u8] = b"bcdfgklmnprstvz";
-    const VOWELS: &[u8] = b"aeiou";
-    let syllable = |n: usize| {
-        let n = n % 75;
-        [char::from(CONSONANTS[n / 5]), char::from(VOWELS[n % 5])]
-    };
-    let mut text = String::new();
-    for word in from..from + words {
-        let n = word * 7919 % (75 * 75 * 75);
-        for part in [n, n / 75, n / 5625] {
-            text.extend(syllable(part));
-        }
-        text.push_str(match word % 12 {
-            11 if word % 36 == 35 => ".\n\n",
-            11 => ". ",
-            _ => " ",
-        });
-    }
-    text
-}
-
-/// A lead and `copies` copies after it, `copy` making each from its number.
-pub(super) fn looped(
-    name: &str,
-    lead: String,
-    copies: usize,
-    mut copy: impl FnMut(usize) -> String,
-) -> Shape {
-    let loop_at = lead.len();
-    let mut text = lead;
-    let mut third_at = loop_at;
-    let mut copy_len = 0;
-    for number in 0..copies {
-        if number == 2 {
-            third_at = text.len();
-        }
-        let before = text.len();
-        text.push_str(&copy(number));
-        if number == 0 {
-            copy_len = text.len() - before;
-        }
-    }
-    Shape {
-        name: name.to_string(),
-        text,
-        loop_at,
-        third_at,
-        copy_len,
-    }
-}
-
-const SHORT_A: &str = "Wait, the check says 11.";
-const SHORT_B: &str = "But I counted 5 plugins.";
-const SHORT_C: &str = "Let me look again.";
+pub(super) const SHORT_A: &str = "Wait, the check says 11.";
+pub(super) const SHORT_B: &str = "But I counted 5 plugins.";
+pub(super) const SHORT_C: &str = "Let me look again.";
 const LONG_A: &str =
     "The grounding check says the search found 11 hits for plugins, which is not what I reported.";
 const LONG_B: &str =
@@ -127,85 +135,129 @@ const LONG_B: &str =
 const LONG_C: &str =
     "Let me look at the grep output again and work out what pattern would give 11 instead of 5.";
 
-/// How many words a lead has before a loop: past the meter's floor.
-pub(super) const LEAD_WORDS: usize = 420;
-
-/// The loop shapes the exact rule missed.
-pub(super) fn missed() -> Vec<Shape> {
-    let mut shapes = jittery();
-    shapes.extend(after_exemptions());
-    shapes.extend(unended_lines());
-    shapes.extend(scripts());
+/// Every loop of the tests but the floods of nothing and the unbroken runs.
+pub(super) fn loops() -> Vec<Shape> {
+    let mut shapes = jittery_loops();
+    shapes.extend(new_name_loops());
+    shapes.extend(script_loops());
     shapes
 }
 
 /// Loops with no exact copy of lines: the blank lines move, a counter rises,
-/// a word changes, the phrasing changes.
-fn jittery() -> Vec<Shape> {
-    let lead = || lead(LEAD_WORDS);
+/// a word changes, the phrasing changes; and what switched the exact rule off
+/// or made it need far more copies.
+fn jittery_loops() -> Vec<Shape> {
+    let lead = LEAD_GROUNDING;
     let mut jitter = Jitter::new();
+    let block = || format!("{SHORT_A}\n{SHORT_B}\n{SHORT_C}\n\n");
     let mut shapes = vec![
-        looped("short lines, one blank line", lead(), 40, |_| {
-            format!("{SHORT_A}\n{SHORT_B}\n{SHORT_C}\n\n")
+        Shape::looped("short lines, one blank line", lead, 60, RUN_ROOM, |_| {
+            block()
         }),
-        looped("short lines, blank lines change", lead(), 40, |_| {
-            let blanks = "\n".repeat(1 + jitter.below(3));
-            format!("{SHORT_A}\n{SHORT_B}\n{SHORT_C}\n{blanks}")
-        }),
-        looped("long lines, blank lines change", lead(), 12, |_| {
+        Shape::looped(
+            "short lines, blank lines change",
+            lead,
+            60,
+            RUN_ROOM,
+            |_| {
+                let blanks = "\n".repeat(1 + jitter.below(3));
+                format!("{SHORT_A}\n{SHORT_B}\n{SHORT_C}\n{blanks}")
+            },
+        ),
+    ];
+    shapes.push(Shape::looped(
+        "long lines, blank lines change",
+        lead,
+        30,
+        RUN_ROOM,
+        |_| {
             let blanks = "\n".repeat(1 + jitter.below(2));
             format!("{LONG_A}\n\n{LONG_B}\n{blanks}{LONG_C}\n\n")
-        }),
-        looped("a counter on the first line", lead(), 40, |number| {
+        },
+    ));
+    shapes.push(Shape::looped(
+        "a counter on the first line",
+        lead,
+        60,
+        RUN_ROOM,
+        |number| {
             format!(
                 "Attempt {}: {SHORT_A}\n{SHORT_B}\n{SHORT_C}\n\n",
                 number + 1
             )
-        }),
-        looped("a counter on the last long line", lead(), 12, |number| {
-            format!("{LONG_A}\n{LONG_B}\n{LONG_C} (pass {})\n\n", number + 1)
-        }),
-        looped("one word changes", lead(), 40, |_| {
+        },
+    ));
+    shapes.push(Shape::looped(
+        "a counter on the last long line",
+        lead,
+        30,
+        RUN_ROOM,
+        |number| format!("{LONG_A}\n{LONG_B}\n{LONG_C} (pass {})\n\n", number + 1),
+    ));
+    shapes.push(Shape::looped(
+        "one word changes",
+        lead,
+        60,
+        RUN_ROOM,
+        |_| {
             let word = jitter.pick(&["again", "once more", "closer", "carefully", "now"]);
             format!("{SHORT_A}\n{SHORT_B}\nLet me look {word}.\n\n")
-        }),
-        looped("a spiral: a line, then one of two", lead(), 24, |number| {
-            let line = [LONG_B, LONG_C][number % 2];
-            format!("{LONG_A}\n{line}\n")
-        }),
-        looped(
-            "a spiral: a line, then something new",
-            lead(),
-            24,
-            |number| {
-                let name = jitter.pick(&["tokio", "serde", "clap", "regex", "anyhow", "tracing"]);
-                let file = 1 + jitter.below(999);
-                format!(
+        },
+    ));
+    shapes.push(Shape::looped(
+        "a spiral: a line, then one of two",
+        lead,
+        40,
+        RUN_ROOM,
+        |number| format!("{LONG_A}\n{}\n", [LONG_B, LONG_C][number % 2]),
+    ));
+    shapes.push(Shape::looped(
+        "a spiral: a line, then something new",
+        lead,
+        40,
+        TALLY_ROOM,
+        |number| {
+            let name = jitter.pick(&["tokio", "serde", "clap", "regex", "anyhow", "tracing"]);
+            let file = 1 + jitter.below(999);
+            format!(
                 "{LONG_A}\nNovel remark number {number} about {name} and file {file}.rs is new here.\n"
             )
-            },
-        ),
-        looped("the three lines in any order", lead(), 12, |_| {
+        },
+    ));
+    shapes.push(Shape::looped(
+        "the three lines in any order",
+        lead,
+        30,
+        TALLY_ROOM,
+        |_| {
             let mut lines = [LONG_A, LONG_B, LONG_C];
-            for at in (1..lines.len()).rev() {
+            for at in [2, 1] {
                 lines.swap(at, jitter.below(at + 1));
             }
             format!("{}\n\n", lines.join("\n"))
-        }),
-        looped("a paraphrase spiral", lead(), 40, |_| {
-            paraphrase(&mut jitter)
-        }),
-    ];
+        },
+    ));
+    shapes.push(Shape::looped(
+        "a paraphrase spiral",
+        lead,
+        120,
+        PARAPHRASE_ROOM,
+        |_| paraphrase(&mut jitter),
+    ));
     // The line breaks move: the same sentences, rewrapped.
     let words = [LONG_A, LONG_B, LONG_C].join(" ");
-    let mut shape = looped("rewrapped", lead(), 12, |copy| {
-        let end = if copy % 5 == 4 { '\n' } else { ' ' };
+    shapes.push(Shape::looped("rewrapped", lead, 30, RUN_ROOM, |number| {
+        let end = if number % 5 == 4 { '\n' } else { ' ' };
         format!("{words}{end}")
-    });
-    shape.third_at = shape.loop_at + 2 * (words.len() + 1);
-    shapes.push(shape);
+    }));
+    shapes.extend(after_exemptions());
+    shapes.extend(unended_lines());
     shapes
 }
+
+/// The paraphrase spiral says something new at most of its seams, and the
+/// tally has to wait for the copies in which it has said each phrasing.
+const PARAPHRASE_ROOM: usize = 9_500;
 
 /// One round of three ideas, each in one of five phrasings.
 fn paraphrase(jitter: &mut Jitter) -> String {
@@ -239,7 +291,8 @@ fn paraphrase(jitter: &mut Jitter) -> String {
 }
 
 /// Loops after what switched the exact rule off or made it need far more
-/// copies, or that its block limits did not read.
+/// copies: a tool call written as text, an unclosed fence, a table row, a
+/// block of more than 24 lines.
 fn after_exemptions() -> Vec<Shape> {
     let copy = |_: usize| format!("{SHORT_A}\n{SHORT_B}\n{SHORT_C}\n\n");
     let mut shapes = Vec::new();
@@ -249,32 +302,49 @@ fn after_exemptions() -> Vec<Shape> {
             "I could write <tool_call> here.\n\n",
         ),
         (
-            "after a function opener",
-            "Maybe <function=write_file> next.\n\n",
-        ),
-        (
             "after an unclosed fence",
             "Here is the file:\n```rust\nfn main() {}\n\n",
         ),
     ] {
-        let lead = format!("{}{opener}", lead(LEAD_WORDS));
-        shapes.push(looped(name, lead, 40, copy));
+        let lead = format!("{LEAD_GROUNDING}{opener}");
+        shapes.push(Shape::looped(name, &lead, 60, RUN_ROOM, copy));
     }
-    // A block with a table row in it, and one of more than 24 lines.
-    shapes.push(looped(
+    shapes.push(Shape::looped(
         "a block with a table row",
-        lead(LEAD_WORDS),
-        40,
+        LEAD_GROUNDING,
+        60,
+        RUN_ROOM,
         |_| format!("| a | b |\n{SHORT_A}\n{SHORT_B}\n{SHORT_C}\n\n"),
     ));
-    shapes.push(looped("a block of 28 lines", lead(LEAD_WORDS), 14, |_| {
-        let mut block = String::new();
-        for line in 0..14 {
-            let word = prose(5000 + line, 1);
-            let _ = write!(block, "Step {} is checked.\n\n", word.trim());
-        }
-        block
-    }));
+    const FILES: [&str; 14] = [
+        "run_request",
+        "runner_builder",
+        "close",
+        "shutdown_boundary",
+        "driver",
+        "iteration",
+        "error",
+        "event",
+        "sink",
+        "finish",
+        "final_report",
+        "guards",
+        "call_guards",
+        "gathering",
+    ];
+    shapes.push(Shape::looped(
+        "a block of 28 lines",
+        LEAD_GROUNDING,
+        14,
+        RUN_ROOM,
+        |_| {
+            let mut block = String::new();
+            for file in FILES {
+                let _ = writeln!(block, "Step {file}.rs is checked.\n");
+            }
+            block
+        },
+    ));
     shapes
 }
 
@@ -285,34 +355,248 @@ fn unended_lines() -> Vec<Shape> {
     let sentence = "The retry budget is read from the session settings when a turn starts, \
         so changing it mid-turn has no effect until the next one. ";
     let mut shapes = Vec::new();
-    for opener in ["`", "[", "{", "~", "|"] {
-        let lead = format!("{}\n{opener} ", lead(LEAD_WORDS));
-        shapes.push(looped(
+    for opener in ["`", "{"] {
+        let lead = format!("{LEAD_GROUNDING}\n{opener} ");
+        shapes.push(Shape::looped(
             &format!("one line opening with {opener}"),
-            lead,
-            12,
+            &lead,
+            30,
+            RUN_ROOM,
             |_| sentence.to_string(),
         ));
     }
-    for (name, unit) in [
-        (
-            "one line with an escaped quote",
-            "He said \\\"the retry budget is read when a turn starts\\\" and moved on. ",
-        ),
-        (
-            "one line with an escaped newline",
-            "The retry budget is read when a turn starts.\\nThe settings are read once. ",
-        ),
-    ] {
-        let lead = format!("{}\n", lead(LEAD_WORDS));
-        shapes.push(looped(name, lead, 14, |_| unit.to_string()));
-    }
-    let big = prose(10_000, 285).replace('\n', " ");
-    shapes.push(looped(
+    let lead = format!("{LEAD_GROUNDING}\n");
+    shapes.push(Shape::looped(
+        "one line with an escaped quote",
+        &lead,
+        30,
+        RUN_ROOM,
+        |_| {
+            "He said \\\"the retry budget is read when a turn starts\\\" and moved on. ".to_string()
+        },
+    ));
+    // A whole paragraph on one line, eight times.
+    let big = LEAD_CONFIG.replace('\n', " ");
+    shapes.push(Shape::looped(
         "one line, a unit over 1.6 KB",
-        format!("{}\n", lead(LEAD_WORDS)),
-        6,
+        &lead,
+        8,
+        TALLY_ROOM,
         |_| big.clone(),
+    ));
+    shapes.push(Shape::looped(
+        "a long passage, 226 words, with a counter",
+        LEAD_GROUNDING,
+        8,
+        TALLY_ROOM,
+        |number| format!("Pass {}.\n{LEAD_CONFIG}", number + 1),
+    ));
+    shapes
+}
+
+/// The names of plugins, none of them said twice: a loop that names one new
+/// thing in each copy never has one come round.
+const PLUGIN_NAMES: &str = "slack jira stripe figma asana trello zendesk hubspot intercom mixpanel \
+    segment datadog grafana pagerduty opsgenie airtable dropbox gitlab bitbucket confluence salesforce \
+    shopify twilio sendgrid mailchimp discord telegram whatsapp zoom calendar gmail outlook drive sheets \
+    docs maps youtube spotify twitter mastodon reddit hackernews wikipedia arxiv pubmed crossref openalex \
+    zotero obsidian logseq roam todoist things omnifocus clickup monday basecamp harvest toggl clockify \
+    stripe2 paypal square plaid quickbooks xero freshbooks wave gusto rippling bamboo workday greenhouse \
+    lever ashby calendly doodle loom miro mural whimsical lucid canva sketch framer webflow netlify vercel \
+    render flyio railway heroku cloudflare fastly akamai route53 namecheap godaddy porkbun letsencrypt \
+    vault consul nomad terraform pulumi ansible chef puppet docker podman kubernetes helm argo flux \
+    jenkins circleci travis buildkite drone teamcity bamboo2 octopus spinnaker launchdarkly split \
+    optimizely amplitude heap posthog plausible fathom matomo sentry2 rollbar bugsnag honeybadger raygun \
+    newrelic dynatrace splunk elastic kibana loki tempo jaeger zipkin honeycomb lightstep prometheus \
+    thanos cortex mimir victoria influx timescale clickhouse snowflake bigquery redshift databricks dbt \
+    airflow dagster prefect fivetran airbyte stitch kafka pulsar rabbitmq nats redis memcached postgres";
+
+/// The names of plugins, none of them said twice.
+pub(super) fn plugin_names() -> Vec<&'static str> {
+    PLUGIN_NAMES.split_whitespace().collect()
+}
+
+/// A loop that names one new thing in each copy, or in every second one, with
+/// the rest of the copy the same, or a counter, a spelled ordinal, or blank
+/// lines that move; and a loop that cycles over five names it has said.
+fn new_name_loops() -> Vec<Shape> {
+    let lead = LEAD_GROUNDING;
+    let names = plugin_names();
+    let mut jitter = Jitter::seeded(21);
+    let block = format!("{SHORT_A}\n{SHORT_B}\n{SHORT_C}\n");
+    let long_block = format!("{LONG_A}\n{LONG_B}\n{LONG_C}\n");
+    let mut shapes = vec![
+        Shape::looped(
+            "3 short lines + a new name each copy",
+            lead,
+            150,
+            TALLY_ROOM,
+            |number| format!("{block}Maybe it counts lulu-{} too.\n\n", names[number]),
+        ),
+        Shape::looped(
+            "3 long lines + a new name each copy",
+            lead,
+            80,
+            TALLY_ROOM,
+            |number| {
+                format!(
+                    "{long_block}Maybe it counts lulu-{} too.\n\n",
+                    names[number]
+                )
+            },
+        ),
+        Shape::looped(
+            "a new name every 2nd copy",
+            lead,
+            150,
+            TALLY_ROOM,
+            |number| {
+                let name = if number % 2 == 1 {
+                    format!("Maybe it counts lulu-{} too.\n", names[number / 2])
+                } else {
+                    String::new()
+                };
+                format!("{block}{name}\n")
+            },
+        ),
+    ];
+    shapes.push(Shape::looped(
+        "counter + new name + blank jitter",
+        lead,
+        150,
+        TALLY_ROOM,
+        |number| {
+            let blanks = "\n".repeat(1 + jitter.below(3));
+            format!(
+                "Attempt {}: {SHORT_A}\n{SHORT_B}\nMaybe lulu-{} is one of them.\n{SHORT_C}\n{blanks}",
+                number + 1,
+                names[number]
+            )
+        },
+    ));
+    shapes.push(Shape::looped(
+        "incident-like spiral, lockfile name",
+        lead,
+        100,
+        TALLY_ROOM,
+        |number| {
+            format!(
+                "{SHORT_A}\n{SHORT_B}\nMaybe the grep also matched lulu-{} in the lockfile.\n{SHORT_C}\n\n",
+                names[number]
+            )
+        },
+    ));
+    shapes.push(Shape::looped(
+        "a spelled ordinal per copy",
+        lead,
+        60,
+        TALLY_ROOM,
+        |number| {
+            format!(
+                "This is my {} look at it.\n{SHORT_A}\n{SHORT_B}\n{SHORT_C}\n\n",
+                ordinal(number + 1)
+            )
+        },
+    ));
+    let known = [
+        "lulu-brave",
+        "lulu-github",
+        "lulu-linear",
+        "lulu-sentry",
+        "lulu-notion",
+    ];
+    shapes.push(Shape::looped(
+        "cycling over the 5 known names",
+        lead,
+        100,
+        RUN_ROOM,
+        |number| {
+            let name = known[number % 5];
+            format!("Maybe the 11 includes {name}. No, {name} is one of the 5.\n{SHORT_C}\n\n")
+        },
+    ));
+    shapes
+}
+
+/// `number` as a spelled ordinal: 23 is "twenty-third".
+fn ordinal(number: usize) -> String {
+    const UNITS: [&str; 20] = [
+        "",
+        "first",
+        "second",
+        "third",
+        "fourth",
+        "fifth",
+        "sixth",
+        "seventh",
+        "eighth",
+        "ninth",
+        "tenth",
+        "eleventh",
+        "twelfth",
+        "thirteenth",
+        "fourteenth",
+        "fifteenth",
+        "sixteenth",
+        "seventeenth",
+        "eighteenth",
+        "nineteenth",
+    ];
+    const TENS: [&str; 10] = [
+        "", "", "twent", "thirt", "fort", "fift", "sixt", "sevent", "eight", "ninet",
+    ];
+    let (hundreds, rest) = (number / 100, number % 100);
+    let head = ["", "one hundred and ", "two hundred and "][hundreds];
+    match rest {
+        0 => head.replace(" and ", "th").trim().to_string(),
+        1..=19 => format!("{head}{}", UNITS[rest]),
+        _ if rest % 10 == 0 => format!("{head}{}ieth", TENS[rest / 10]),
+        _ => format!("{head}{}y-{}", TENS[rest / 10], UNITS[rest % 10]),
+    }
+}
+
+/// One unbroken run of letters, digits or one short unit said again and
+/// again, the words that say the same thing with nothing between them, and
+/// numbers that count up.
+pub(super) fn unbroken_runs() -> Vec<Shape> {
+    let lead = LEAD_GROUNDING;
+    let mut shapes = Vec::new();
+    for (name, unit) in [
+        ("aaaa", "a"),
+        ("hahaha", "ha"),
+        ("hmmhmm", "hmm"),
+        ("0000", "0"),
+        ("base64 QUJD", "QUJD"),
+        ("a 37-letter unit", "abcdefghijklmnopqrstuvwxyzabcdefghijk"),
+    ] {
+        // (A unit of 37 letters is 16 characters of a word at a time, and
+        // takes more of them to say again.)
+        let room = if unit.len() > 16 { UNIT_ROOM } else { RUN_ROOM };
+        shapes.push(Shape::after(
+            &format!("unbroken {name}"),
+            lead,
+            unit.repeat(40_960 / unit.len()),
+            room,
+        ));
+    }
+    shapes.push(Shape::after(
+        "hmm hmm hmm",
+        lead,
+        "hmm ".repeat(4_000),
+        RUN_ROOM,
+    ));
+    shapes.push(Shape::after(
+        "Wait. on every line",
+        lead,
+        "Wait.\n".repeat(4_000),
+        RUN_ROOM,
+    ));
+    let counting: Vec<String> = (1..6_000).map(|number| number.to_string()).collect();
+    shapes.push(Shape::after(
+        "counting up: 1, 2, 3 ...",
+        lead,
+        counting.join(", "),
+        RUN_ROOM,
     ));
     shapes
 }
@@ -320,24 +604,70 @@ fn unended_lines() -> Vec<Shape> {
 /// `count` characters of a script, none repeating a run of four.
 fn script_lead(from: u32, span: usize, count: usize) -> String {
     let mut jitter = Jitter::new();
-    (0..count)
+    let lead: String = (0..count)
         .map(|_| {
             let offset = u32::try_from(jitter.below(span)).expect("small");
             char::from_u32(from + offset).expect("a character")
         })
-        .collect()
+        .collect();
+    format!("{lead}\n")
 }
 
-/// Text in scripts with no spaces, a loop with a counter.
-fn scripts() -> Vec<Shape> {
-    let mut shapes = Vec::new();
-    for (name, from, span, unit) in [
-        (
-            "Chinese",
-            0x4E00,
-            3000,
-            "我先检查一下配置文件的读取方式，然后再确认重试次数是否正确。",
+/// Text in scripts with no spaces: a loop with a counter, exact lines with
+/// blank lines that change, and a paraphrase spiral.
+fn script_loops() -> Vec<Shape> {
+    let unit = "我先检查一下配置文件的读取方式，然后再确认重试次数是否正确。";
+    let mut shapes = vec![
+        Shape::looped("Chinese, a counter", LEAD_ZH, 60, RUN_ROOM, |number| {
+            format!("（{}）{unit}\n", number + 1)
+        }),
+        Shape::looped(
+            "Chinese, exact lines with blank jitter",
+            LEAD_ZH,
+            60,
+            RUN_ROOM,
+            |number| {
+                format!(
+                    "检查说找到了 11 处。\n可是我数出来是 5 个插件。\n让我再看一遍。\n{}",
+                    "\n".repeat(1 + number % 3)
+                )
+            },
         ),
+    ];
+    let mut jitter = Jitter::seeded(31);
+    let first = [
+        "检查说找到了 11 处。",
+        "可是检查坚持说有 11 处。",
+        "检查还是报告 11 处。",
+        "嗯，检查给出的是 11。",
+    ];
+    let second = [
+        "但我数出来是 5 个插件。",
+        "清单里我只看到 5 个插件。",
+        "我的计数是 5。",
+        "再数一遍还是 5 个。",
+    ];
+    let third = [
+        "让我重新想想是什么模式得到 11。",
+        "也许这个模式匹配的行比我想的多。",
+        "让我再看一遍 grep 的模式。",
+        "什么模式会得到 11 个匹配？",
+    ];
+    shapes.push(Shape::looped(
+        "Chinese paraphrase spiral",
+        LEAD_ZH,
+        150,
+        TALLY_ROOM,
+        |_| {
+            let (one, two, three) = (
+                jitter.pick(&first),
+                jitter.pick(&second),
+                jitter.pick(&third),
+            );
+            format!("{one}{two}{three}\n\n")
+        },
+    ));
+    for (name, from, span, text) in [
         (
             "Japanese",
             0x3041,
@@ -357,15 +687,19 @@ fn scripts() -> Vec<Shape> {
             "설정 파일은 시작할 때 한 번만 읽히므로 변경하려면 다시 시작해야 합니다.",
         ),
     ] {
-        let lead = format!("{}\n", script_lead(from, span, LEAD_WORDS));
-        shapes.push(looped(&format!("{name}, a counter"), lead, 40, |number| {
-            format!("({}) {unit}\n", number + 1)
-        }));
+        let lead = script_lead(from, span, 420);
+        shapes.push(Shape::looped(
+            &format!("{name}, a counter"),
+            &lead,
+            60,
+            RUN_ROOM,
+            |number| format!("({}) {text}\n", number + 1),
+        ));
     }
     shapes
 }
 
-/// Floods of nothing: 40 KB of one thing.
+/// Floods of nothing: 40 KB of one thing, after a lead.
 pub(super) fn floods() -> Vec<Shape> {
     let mut shapes = Vec::new();
     for (name, unit) in [
@@ -379,7 +713,7 @@ pub(super) fn floods() -> Vec<Shape> {
         ("a rule", "-"),
     ] {
         let flood = unit.repeat(40_960 / unit.len());
-        shapes.push(looped(name, lead(LEAD_WORDS), 1, |_| flood.clone()));
+        shapes.push(Shape::after(name, LEAD_GROUNDING, flood, FLOOD_ROOM));
     }
     shapes
 }

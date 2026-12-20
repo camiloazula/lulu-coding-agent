@@ -168,9 +168,17 @@ fn bash_args(command: &str) -> String {
 const SEEN: &str = "seen.md";
 
 /// `count` numbered lines, each starting with `prefix`.
+fn numbered_lines(prefix: &str, count: usize) -> String {
+    let mut out = String::new();
+    for n in 1..=count {
+        let _ = writeln!(out, "{prefix}line-{n}");
+    }
+    out
+}
+
 /// A word for `number`, in letters, so that a thought made of them says
-/// something new each time (digits would count as one word to the thought
-/// watch).
+/// something new at every word (numbers that count up would fold to one word
+/// for the thought watch, and `hmm hmm` is a loop).
 fn letters(mut number: usize) -> String {
     let mut word = String::new();
     loop {
@@ -182,14 +190,6 @@ fn letters(mut number: usize) -> String {
             return word;
         }
     }
-}
-
-fn numbered_lines(prefix: &str, count: usize) -> String {
-    let mut out = String::new();
-    for n in 1..=count {
-        let _ = writeln!(out, "{prefix}line-{n}");
-    }
-    out
 }
 
 fn seen_body() -> String {

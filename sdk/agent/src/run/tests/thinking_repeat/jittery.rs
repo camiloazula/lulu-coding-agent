@@ -5,9 +5,10 @@
 use super::super::jittery_thought::{flooding_thought, jittery_thought};
 use super::*;
 
-/// A window whose thinking allowance is far past what the meter reads
-/// (400 words are about 3 KB; the allowance of this window is several times
-/// that), so that it is the meter that stops the thought and not the limit.
+/// A window whose thinking allowance is far past what the meter reads (the
+/// loop is cut about 4 KB into its copies; the allowance of this window is
+/// several times that), so that it is the meter that stops the thought and
+/// not the limit.
 const WIDE_WINDOW: usize = 32_768;
 
 /// The deltas of a thought, then a reply that is never read.
@@ -118,4 +119,48 @@ async fn a_flood_of_dots_in_a_thought_is_stopped_and_asked_again_with_reasoning_
     // 2 KB of dots is 16 deltas of 128 (the lead's last newline is one of the 2,048),
     // after the lead's four.
     assert_eq!(streamed_thinking(&run), 4 + 16);
+}
+
+/// A thought that goes on looping once the model has begun a native call is
+/// stopped all the same, and the half-reply is dropped whole: the call it had
+/// begun is not run, and is not in what the model is asked again with.
+#[tokio::test]
+async fn a_jittery_loop_after_a_call_began_is_stopped_and_the_call_is_not_run() {
+    let mut deltas = jittery_thought();
+    let looping = deltas.split_off(4);
+    let mut turn: Vec<StreamEvent> = deltas.into_iter().map(StreamEvent::ThinkingDelta).collect();
+    turn.push(StreamEvent::ToolCallStart {
+        id: "r1".into(),
+        name: "read_big".into(),
+    });
+    turn.push(StreamEvent::ToolCallArgsDelta {
+        id: "r1".into(),
+        fragment: r#"{"path": "notes.md"}"#.into(),
+    });
+    turn.extend(looping.into_iter().map(StreamEvent::ThinkingDelta));
+    turn.push(StreamEvent::ToolCallEnd { id: "r1".into() });
+    turn.push(StreamEvent::Done {
+        usage: Usage::default(),
+        stop: Some(StopReason::ToolUse),
+    });
+    let run = run_in_window(
+        off_switch_profile(),
+        vec![turn, text_turn("alpha-marker")],
+        None,
+        WIDE_WINDOW,
+    )
+    .await;
+    assert_eq!(run.result.end, RunEnd::Output("alpha-marker".into()));
+    assert_eq!(run.requests.len(), 2, "the call was not run");
+    assert_eq!(run.requests[1].reasoning, Some(Reasoning::Off));
+    assert_eq!(recoveries(&run), [ThinkingRecovery::ReasoningOff]);
+    assert_eq!(repeats(&run).len(), 1);
+    assert!(
+        run.requests[1]
+            .messages
+            .iter()
+            .flat_map(|message| &message.parts)
+            .all(|part| !matches!(part, Part::ToolCall { .. } | Part::ToolResult { .. })),
+        "nothing of the call is kept"
+    );
 }

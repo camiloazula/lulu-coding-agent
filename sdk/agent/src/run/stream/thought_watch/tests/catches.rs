@@ -1,10 +1,9 @@
-//! Thoughts that loop, and the watch cuts: each in pieces of 1, 3, 7 and 64
-//! characters and whole, with the same cut, the same rule and the byte the
+//! Thoughts that loop, and the watch cuts: each in pieces of 1, 3, 7, 61 and
+//! 64 characters and whole, with the same cut, the same rule and the byte the
 //! thought is kept up to.
 
-use super::shapes::{floods, missed};
-use std::fmt::Write as _;
-
+use super::bar::counting_incident;
+use super::shapes::{floods, loops, unbroken_runs, LEAD_GROUNDING};
 use super::*;
 
 /// The lead of a thought that begins to loop, and the fixtures of
@@ -22,11 +21,11 @@ const BLOCK_2026_11_06: &str = "Actually, the context tells me a lot. Let me loo
     Let me be honest about what I did. I didn't actually run searches, I used `web_fetch` to fetch specific URLs.\n";
 
 /// Every shape the exact rule missed is a loop to the watch, whatever the
-/// size of the pieces, and what is kept is a place inside the loop's first
-/// copies, never in what stood before it.
+/// size of the pieces, and what is kept is a place inside the loop, never in
+/// what stood before it.
 #[test]
 fn every_shape_the_exact_rule_missed_is_cut() {
-    for shape in missed() {
+    for shape in loops() {
         let (cut, fed) = cut_of(&shape.text).unwrap_or_else(|| panic!("{}: no cut", shape.name));
         assert!(
             cut.keep >= shape.loop_at && cut.keep < fed,
@@ -36,6 +35,53 @@ fn every_shape_the_exact_rule_missed_is_cut() {
             shape.loop_at
         );
     }
+}
+
+/// Each bar names itself: the loops that name a new thing in each copy, or
+/// whose phrasing takes turns, are the tally's; the ones that say a block
+/// again, with a counter, a line break or a word that moves, are the run's.
+#[test]
+fn a_cut_names_the_bar_that_reached_it() {
+    let rule_of = |name: &str| {
+        let shape = loops()
+            .into_iter()
+            .chain(unbroken_runs())
+            .find(|shape| shape.name == name)
+            .unwrap_or_else(|| panic!("{name}: no such loop"));
+        cut_of(&shape.text).expect("a cut").0.rule
+    };
+    for name in [
+        "3 short lines + a new name each copy",
+        "3 long lines + a new name each copy",
+        "a new name every 2nd copy",
+        "counter + new name + blank jitter",
+        "incident-like spiral, lockfile name",
+        "a spelled ordinal per copy",
+        "a paraphrase spiral",
+        "Chinese paraphrase spiral",
+    ] {
+        assert_eq!(rule_of(name), RepeatRule::StaleTally, "{name}");
+    }
+    for name in [
+        "a counter on the first line",
+        "one word changes",
+        "rewrapped",
+        "after a tool call opener",
+        "Chinese, a counter",
+        "Thai, a counter",
+        "unbroken aaaa",
+        "unbroken base64 QUJD",
+        "hmm hmm hmm",
+        "counting up: 1, 2, 3 ...",
+    ] {
+        assert_eq!(rule_of(name), RepeatRule::StaleRun, "{name}");
+    }
+    // Cycling over five names it has said is the exact rule's block, not a
+    // loop that names a new thing.
+    assert_eq!(
+        rule_of("cycling over the 5 known names"),
+        RepeatRule::ShortBlock
+    );
 }
 
 /// A flood of one thing with no letter or digit in it is cut at two
@@ -81,23 +127,19 @@ fn the_incident_paragraph_is_cut_at_its_third_copy_by_the_exact_rule() {
 }
 
 /// The same thought with a counter in front of each copy has no copy the
-/// exact rule can count: the stale meter cuts it, once the thought has
-/// said four hundred words.
+/// exact rule can count: the run cuts it, a hundred words said four times
+/// after the lead, about 1,200 bytes into the loop.
 #[test]
-fn the_incident_paragraph_with_a_counter_is_cut_by_the_meter() {
-    let lead_end = THINKING_LOOP.find("Let me look").expect("the loop starts");
-    let (lead, looped) = THINKING_LOOP.split_at(lead_end);
-    let paragraph = &looped[..looped.len() / 8];
-    let mut text = lead.to_string();
-    for copy in 1..=40 {
-        let _ = write!(text, "({copy}) {paragraph}");
-    }
+fn the_incident_paragraph_with_a_counter_is_cut_by_the_run() {
+    let (text, lead_end) = counting_incident();
     let (cut, fed) = cut_of(&text).expect("a cut");
-    assert_eq!(cut.rule, RepeatRule::Stale);
-    assert!(cut.keep >= lead.len() && cut.keep < fed);
-    // The loop begins at once, so it is the floor that is waited for: the
-    // four hundredth word comes about two kilobytes in.
-    assert!((1_800..2_200).contains(&fed), "cut after {fed}");
+    assert_eq!(cut.rule, RepeatRule::StaleRun);
+    assert!(cut.keep >= lead_end && cut.keep < fed);
+    assert!(
+        (1_000..1_500).contains(&(fed - lead_end)),
+        "cut {} bytes into the loop",
+        fed - lead_end
+    );
 }
 
 /// The 2026-11-06 block, and the one-word loop of session 1ead766d, are the
@@ -122,15 +164,15 @@ fn the_recorded_sessions_loops_are_cut_by_the_exact_rule() {
 }
 
 /// The recording of Nemotron's looping reply, fed as a thought, is cut: the
-/// restarted list by the meter in the third pass of it (no reply rule reads
-/// it), and the two lines taking turns under a rising number by the meter
-/// once the thought has said four hundred words.
+/// restarted list by the tally in the third pass of it (no reply rule reads
+/// it), and the two lines counting up under a rising number by the run, about
+/// 900 bytes in.
 #[test]
 fn the_recorded_nemotron_loops_are_cut_when_they_are_thoughts() {
     let (cut, fed) = cut_of(REQ1).expect("a cut");
-    assert_eq!(cut.rule, RepeatRule::Stale);
-    // The list starts again from "1. quiz" at these bytes; the meter waits
-    // for the third pass.
+    assert_eq!(cut.rule, RepeatRule::StaleTally);
+    // The list starts again from "1. quiz" at these bytes; the tally waits
+    // for the third pass and for what is new in the list to fall away.
     let third_pass = REQ1
         .match_indices("1. quiz")
         .nth(2)
@@ -138,13 +180,13 @@ fn the_recorded_nemotron_loops_are_cut_when_they_are_thoughts() {
         .0;
     assert!(cut.keep >= third_pass - 600, "kept {}", cut.keep);
     assert!(
-        fed - third_pass < 1500,
+        fed - third_pass < 11_500,
         "cut after {fed}, third pass at {third_pass}"
     );
 
     let (cut, fed) = cut_of(REQ5).expect("a cut");
-    assert_eq!(cut.rule, RepeatRule::Stale);
-    assert!(fed < 3_200, "cut after {fed}");
+    assert_eq!(cut.rule, RepeatRule::StaleRun);
+    assert!((700..1_200).contains(&fed), "cut after {fed}");
     assert!(cut.keep < fed);
 }
 
@@ -152,16 +194,16 @@ fn the_recorded_nemotron_loops_are_cut_when_they_are_thoughts() {
 /// stale stretch, not where the meter noticed.
 #[test]
 fn the_kept_part_ends_where_the_stale_stretch_began() {
-    let shape = missed().into_iter().next().expect("a shape");
+    let shape = loops().into_iter().next().expect("a shape");
     let (cut, fed) = cut_of(&shape.text).expect("a cut");
-    assert!(cut.keep >= shape.third_at - 80, "kept {}", cut.keep);
+    assert!(cut.keep >= shape.loop_at, "kept {}", cut.keep);
     assert!(cut.keep < fed - 200, "kept {}, cut at {fed}", cut.keep);
 }
 
 /// What does not decide by words does not wait for them: a flood of nothing
 /// is cut at two kilobytes, even when it follows a lead no longer than a line.
 #[test]
-fn a_flood_after_a_short_lead_is_cut_without_the_word_floor() {
+fn a_flood_after_a_short_lead_is_cut_by_the_wordless_run() {
     let (cut, fed) = cut_of(&format!("Okay.\n{}", "*".repeat(5000))).expect("a cut");
     assert_eq!(cut.rule, RepeatRule::Wordless);
     // (The run takes in the full stop before it.)
@@ -169,21 +211,20 @@ fn a_flood_after_a_short_lead_is_cut_without_the_word_floor() {
     assert_eq!(fed, 4 + 2048);
 }
 
-/// The meter keeps its floor: a loop in a thought that has not said four
-/// hundred words is not cut by it, however stale the words are.
+/// The meter has no floor of words to wait for: a short thought that says
+/// one counted line over and over is a loop at once, a hundred words said
+/// four times in.
 #[test]
-fn a_short_thought_is_not_cut_by_the_meter_whatever_it_says() {
+fn a_short_thought_that_loops_is_cut_by_the_run_at_once() {
     let text: String = (1..=25)
         .map(|copy| format!("({copy}) Let me check the file once more and then the next one.\n\n"))
         .collect::<Vec<String>>()
         .concat();
     assert!(text.split_whitespace().count() < 400);
-    for step in [1, 7, text.len()] {
-        assert_eq!(cut_in_pieces(&text, step), None, "pieces of {step}");
-    }
-    assert!(
-        peak_of(&text) >= 80,
-        "it is as stale as a loop: {}",
-        peak_of(&text)
-    );
+    let (cut, fed) = cut_of(&text).expect("a cut");
+    assert_eq!(cut.rule, RepeatRule::StaleRun);
+    assert!(fed < text.len(), "cut after {fed} of {}", text.len());
+    assert!(peak_of(&text).run >= 100, "{:?}", peak_of(&text));
+    // And the lead on its own, with nothing said twice, is never cut.
+    assert!(cut_of(LEAD_GROUNDING).is_none());
 }
