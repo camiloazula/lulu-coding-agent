@@ -1207,7 +1207,11 @@ opening `<function=…>` or `<tool_call>`, outside inline code, where it is a me
 fenced block stands that block down): the call is the point of that reply, and its arguments
 (a file's lines) may repeat. A call opened after a loop in the same reply does
 not undo the cut of that loop. What the cut stream spent is counted as for the
-thinking cut-off, text and thinking together.
+thinking cut-off, text and thinking together. What the two watches saw of each
+request (whether one went off and where, the line said most, the rule that cut
+a loop and its first 200 characters) is sent with the request's end and kept
+in the trace record, beside the whole thought of a request that ended badly
+([sessions](sessions.md#what-a-turn-did-is-kept-beside-the-transcript)).
 
 ### The silent-stream watchdog
 

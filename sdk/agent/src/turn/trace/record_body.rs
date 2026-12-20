@@ -17,6 +17,10 @@ use crate::conversation::sent::Version;
 use crate::turn::{Block, Failure, Progress, ToolStatus, Transcript};
 use crate::{present, TurnIncomplete};
 
+mod thought;
+pub(super) use thought::keep_thought;
+pub(in crate::turn) use thought::WHOLE_THOUGHT_BYTES;
+
 /// The version of a turn's body this build writes and reads: a body of
 /// another is a turn with no record.
 pub const RECORD_SCHEMA: u32 = 1;
@@ -138,6 +142,10 @@ pub(super) enum BlockRec {
         cut: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tail: Option<BodyTail>,
+        /// The version line that holds the thought whole, when the record
+        /// keeps it so ([`thought`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        whole: Option<String>,
         elapsed_ms: Option<u64>,
     },
     Draft {
@@ -392,21 +400,22 @@ fn last_lines(text: &str) -> &str {
 /// and, where `with_tail` and it was, its last lines (redacted before the
 /// cut, as [`head`] is). A text the two ends cover whole is kept whole.
 pub(super) fn ends(text: &str, with_tail: bool) -> (String, bool, Option<BodyTail>) {
-    if !with_tail {
-        let (first, cut) = head(text);
-        return (first, cut, None);
-    }
     let mut whole = text.to_string();
     redaction::scrub_text(&mut whole);
-    let (first, cut) = first_lines(&whole);
-    if !cut {
-        return (first, false, None);
+    ends_scrubbed(&whole, with_tail)
+}
+
+/// [`ends`] of a text already redacted.
+fn ends_scrubbed(whole: &str, with_tail: bool) -> (String, bool, Option<BodyTail>) {
+    let (first, cut) = first_lines(whole);
+    if !with_tail || !cut {
+        return (first, cut, None);
     }
     let rest = &whole[first.len()..];
     let last = last_lines(rest);
     let skipped = rest.len() - last.len();
     if skipped == 0 {
-        return (whole, false, None);
+        return (whole.to_string(), false, None);
     }
     (
         first,
@@ -705,6 +714,19 @@ impl TurnBody {
                 }
             }
         }
+    }
+
+    /// The version lines that hold the turn's thoughts whole, once each.
+    pub(super) fn thought_keys(&self) -> Vec<String> {
+        let mut seen = HashSet::new();
+        self.blocks
+            .iter()
+            .filter_map(|block| match block {
+                BlockRec::Thinking { whole, .. } => whole.clone(),
+                _ => None,
+            })
+            .filter(|key| seen.insert(key.clone()))
+            .collect()
     }
 
     /// Every version the turn's requests and Prompt nodes refer to, once.

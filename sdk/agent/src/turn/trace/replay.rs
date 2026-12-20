@@ -362,6 +362,7 @@ fn blocks_of(
                 text: block_text,
                 cut: block_cut,
                 tail,
+                whole: _,
                 elapsed_ms,
             } => Block::Thinking {
                 text: text(block_text, tail, block_cut, at, &mut cut),

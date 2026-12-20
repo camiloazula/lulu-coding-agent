@@ -304,6 +304,7 @@ async fn account_reply<D: Deps>(
                 .map(|took| u64::try_from(took.as_millis()).unwrap_or(u64::MAX)),
             stop: stream.last_stop.clone(),
             broke,
+            watch: stream.watch.clone(),
         })
         .await;
 }

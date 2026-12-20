@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::changes::{Change, ContextAside, NudgeFacts, RewrittenCall};
 use super::sent_ledger::SentRefs;
 use super::{NodeId, NodeStatus, PromptFacts};
-use crate::{RequestEnding, StreamBreak};
+use crate::{RequestEnding, StreamBreak, WatchReport};
 
 /// When something the trace draws beside the chain happened, against its
 /// turn.
@@ -51,6 +51,9 @@ pub(super) struct RequestLog<T = Instant> {
     /// What its stream held when it broke during a tool call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) broke: Option<StreamBreak>,
+    /// What the repeat watches saw of its stream.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) watch: Option<Box<WatchReport>>,
     /// The start of the text it streamed.
     pub(super) head: String,
     /// When a capability or the run last sent its text back.
@@ -88,6 +91,7 @@ impl<T: Copy> RequestLog<T> {
             first_token_ms: self.first_token_ms,
             stop: self.stop.clone(),
             broke: self.broke.clone(),
+            watch: self.watch.clone(),
             head: self.head.clone(),
             drafted: map_time(at, self.drafted),
             sent: self.sent.clone(),

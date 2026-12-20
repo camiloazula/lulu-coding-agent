@@ -508,8 +508,8 @@ it took, whether it opened with your message, the turns it refers to, its
 blocks (bounded) and the trace's log, with times in milliseconds from the
 turn's start, and the lines each edit added and removed. The log holds the
 requests (usage and whether the server reported it, ending, stop reason,
-first token, what a stream that broke during a call held, the versions each was
-sent), the calls (labels, statuses, sizes, rewrites), the waits on you and the
+first token, what a stream that broke during a call held, what the repeat
+watches saw of its stream, the versions each was sent), the calls (labels, statuses, sizes, rewrites), the waits on you and the
 answers, the first lines and times of thoughts and drafts, hooks, context
 asides, nudges with their text, changes to the settings, and what could not
 be placed.
@@ -518,12 +518,32 @@ be placed.
 
 - Your message and the answer of a turn that answered are the transcript's,
   not written again.
-- A text, a thought and a rejected draft keep their first lines (20 lines,
-  2 KB). Those a request whose stream broke during a call wrote keep their
-  last lines too (the same bounds), with the bytes between them: a page of a
-  turn read back shows the two ends with a line saying what lies between,
-  since the end of what a broken stream wrote is what says whether it was
-  whole.
+- A text and a rejected draft keep their first lines (20 lines, 2 KB). Those
+  a request whose stream broke during a call wrote keep their last lines too
+  (the same bounds), with the bytes between them: a page of a turn read back
+  shows the two ends with a line saying what lies between, since the end of
+  what a broken stream wrote is what says whether it was whole.
+- A thought keeps both ends always, and the thought itself when it matters:
+  one a request wrote that the run stopped (a thinking cut or a repeat), that
+  ended at the length limit (`MaxTokens`) or whose stream broke, and any of
+  8 KB or more (`WHOLE_THOUGHT_BYTES`). It is kept as a version line of its
+  own, the thought redacted whole and cut to its first 64 KB
+  (`PIECE_BYTES`), which the turn's line refers to by key
+  (`BlockRec::Thinking.whole`, additive: no schema bump). It stays out of the
+  turn's line, so a turn past `TURN_MAX_BYTES` keeps it, and a trim of the
+  record drops it with its turn. A thought the two ends cover whole has no
+  version line. This is where a thought that looped, or ran to the engine's
+  limit, can be read afterwards.
+- A request keeps what the repeat watches saw of its stream (`WatchReport`, in
+  its log entry's `watch`, sent with the end of the request and ignored by
+  frontends): the version of the rules (`REPEAT_RULES`), the thinking
+  allowance and `max_tokens`, how many bytes of thought and of text arrived,
+  and for each of the two streams whether its watch went off and where (a
+  tool call written as text, in a fence or not, or a call the model began),
+  whether it ended inside an open fence, the line said most often and the
+  longest run of whitespace; and, when a watch cut a loop, the rule that found
+  it, where it began, its period and copies, and its first 200 characters.
+  It describes only: it changes nothing a watch does.
 - A request whose stream broke during a tool call keeps what it held: the
   server's own error (its code, `invalid_tool_call` for oMLX, and its message)
   and each call the server delivered first, by name and the first 2 KB of its

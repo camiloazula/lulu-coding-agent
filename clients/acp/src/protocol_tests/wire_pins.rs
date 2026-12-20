@@ -124,6 +124,7 @@ fn every_turn_event() -> Turn {
             first_token_ms: Some(5),
             stop: None,
             broke: None,
+            watch: None,
         }))
         .then(Turn::says("I will finish it next."))
         .then(Turn::incomplete(agent::TurnIncomplete {

@@ -51,6 +51,7 @@ fn outcome(text: &str, calls: &[(usize, &str, &str)]) -> StreamOutcome {
         usage_delta: model::Usage::default(),
         stop: None,
         first_token: None,
+        watch: None,
     };
     for (n, (at, name, args)) in calls.iter().enumerate() {
         stream.calls.push(StreamedCall {

@@ -313,6 +313,7 @@ fn a_gauge_keeps_the_line_quiet_and_the_next_event_ends_it() {
         first_token_ms: None,
         stop: None,
         broke: None,
+        watch: None,
     };
     assert_eq!(
         Phase::Working

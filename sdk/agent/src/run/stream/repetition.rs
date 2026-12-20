@@ -90,6 +90,10 @@ use repeat_lines::{
     fence_mark, is_substantial, opens_call, size_of, solid_chars, without_containers,
 };
 
+use super::watch_report::{
+    RepeatRule, RuleHit, TopLine, WatchOff, WatchOffWhy, WatchView, TOP_LINE_CHARS,
+};
+
 /// A line with fewer non-space characters than this may repeat freely: a
 /// heading, a bullet, a table cell, a `}`. A block of short lines must say at
 /// least this much together to be read as a loop.
@@ -232,6 +236,18 @@ pub(in crate::run) struct RepeatWatch {
     /// For each line of prose long enough to count, where it has been said
     /// (indices into `lines`).
     said: HashMap<String, Vec<usize>>,
+    /// What only the request's report reads.
+    notes: ReportNotes,
+}
+
+/// What a watch notes for the request's report and no rule reads: the longest
+/// run of whitespace seen, where the line that opened the latest tool call
+/// written as text began, and the rule that found a loop.
+#[derive(Default)]
+struct ReportNotes {
+    longest_blank: usize,
+    call_at: usize,
+    fired: Option<RuleHit>,
 }
 
 impl RepeatWatch {
@@ -243,6 +259,8 @@ impl RepeatWatch {
         watch.take(prior, false);
         watch.reopens = watch.fence.is_some();
         watch.completes = !watch.line.trim().is_empty();
+        // A loop in the carried text was cut by the stream that wrote it.
+        watch.notes.fired = None;
         watch
     }
 
@@ -293,8 +311,59 @@ impl RepeatWatch {
             return None;
         }
         let from = *self.blank_from.get_or_insert(at);
+        let run = self.seen_bytes - from;
+        self.notes.longest_blank = self.notes.longest_blank.max(run);
         let in_call = self.in_call || self.fenced_call || self.line_opens_call;
-        (!in_call && self.seen_bytes - from >= MAX_BLANK_RUN).then_some(from)
+        if in_call || run < MAX_BLANK_RUN {
+            return None;
+        }
+        self.note(RuleHit {
+            rule: RepeatRule::BlankRun,
+            period: run,
+            copies: 1,
+        });
+        Some(from)
+    }
+
+    /// Remember the rule that found the first loop.
+    fn note(&mut self, hit: RuleHit) {
+        self.notes.fired.get_or_insert(hit);
+    }
+
+    /// The rule that found the loop `feed` returned, and what it saw of it;
+    /// `None` while the reply is not one.
+    pub(in crate::run) fn fired(&self) -> Option<RuleHit> {
+        self.notes.fired
+    }
+
+    /// What the watch has seen, for the request's report: read only.
+    pub(in crate::run) fn view(&self) -> WatchView {
+        let call = |why: WatchOffWhy, at: usize| Some(WatchOff { why, at });
+        let off = if self.in_call {
+            call(WatchOffWhy::ToolCallText, self.notes.call_at)
+        } else if self.fenced_call {
+            call(WatchOffWhy::FencedCallText, self.notes.call_at)
+        } else if self.line_opens_call {
+            call(WatchOffWhy::ToolCallText, self.line_at)
+        } else {
+            None
+        };
+        // The most said, the earliest said first when two tie.
+        let top_line = self
+            .said
+            .iter()
+            .filter(|(_, places)| places.len() >= 2)
+            .max_by_key(|(_, places)| (places.len(), std::cmp::Reverse(places[0])))
+            .map(|(words, places)| TopLine {
+                copies: places.len(),
+                text: words.chars().take(TOP_LINE_CHARS).collect(),
+            });
+        WatchView {
+            off,
+            in_fence: self.fence.is_some() || self.unsure,
+            top_line,
+            blank_run: self.notes.longest_blank,
+        }
     }
 
     /// Add `ch` to the line being streamed and note what it holds.
@@ -344,6 +413,9 @@ impl RepeatWatch {
         let was_in_fence = self.fence.is_some();
         if !self.in_call && !was_in_fence {
             self.in_call = opens_call(line);
+            if self.in_call {
+                self.notes.call_at = at;
+            }
         }
         // A fence is opened on a list item or quote, but a content line of an
         // open fence is not read as one (`- ```` in markdown shown in a fence
@@ -366,6 +438,7 @@ impl RepeatWatch {
         if was_in_fence && !at_fence && !self.fenced_call && opens_call(line) {
             self.fenced_call = true;
             self.call_closed = false;
+            self.notes.call_at = at;
         }
         if self.fenced_call {
             let lower = line.to_ascii_lowercase();
@@ -409,11 +482,18 @@ impl RepeatWatch {
             if let [.., first, second, third] = places.as_slice() {
                 let (first, second, third) = (*first, *second, *third);
                 if let Some(keep) = self.loop_start(first, second, third) {
+                    self.note(RuleHit {
+                        rule: RepeatRule::Paragraph,
+                        period: self.lines[second].at - self.lines[first].at,
+                        copies: COPIES,
+                    });
                     return Some(keep);
                 }
             }
         }
-        self.short_block_loop()
+        let (keep, hit) = self.short_block_loop()?;
+        self.note(hit);
+        Some(keep)
     }
 
     /// Whether the marker line `line` closes the open fence: it is bare, of
@@ -503,7 +583,7 @@ impl RepeatWatch {
     /// needs [`LIGHT_COPIES`]. (A paragraph that has a line of its own to
     /// count is found before this by its third copy; a run of blank lines is
     /// the blank-run shape.) The cut is at the block's second copy.
-    fn short_block_loop(&self) -> Option<usize> {
+    fn short_block_loop(&self) -> Option<(usize, RuleHit)> {
         let end = self.lines.len();
         let same = |from: usize, period: usize| {
             (from..end - period).all(|at| self.lines[at].words == self.lines[at + period].words)
@@ -538,7 +618,13 @@ impl RepeatWatch {
             if !same(first, block) {
                 return None;
             }
-            self.loop_start(first, first + block, first + 2 * block)
+            let keep = self.loop_start(first, first + block, first + 2 * block)?;
+            let hit = RuleHit {
+                rule: RepeatRule::ShortBlock,
+                period: self.lines[first + block].at - self.lines[first].at,
+                copies: needed,
+            };
+            Some((keep, hit))
         })
     }
 
@@ -576,7 +662,7 @@ impl RepeatWatch {
         let end = bytes.len();
         // The last MIN_LINE_CHARS bytes, where they last appeared before.
         let needle = window.ceil_char_boundary(end - MIN_LINE_CHARS);
-        window[..needle]
+        let found = window[..needle]
             .rmatch_indices(&window[needle..])
             .take(MAX_CANDIDATES)
             .find_map(|(earlier, _)| {
@@ -616,8 +702,16 @@ impl RepeatWatch {
                 {
                     cut += 1;
                 }
-                Some(self.line_at + from + cut)
-            })
+                let hit = RuleHit {
+                    rule: RepeatRule::UnendedLine,
+                    period: unit,
+                    copies: (end - start) / unit,
+                };
+                Some((self.line_at + from + cut, hit))
+            });
+        let (keep, hit) = found?;
+        self.note(hit);
+        Some(keep)
     }
 }
 

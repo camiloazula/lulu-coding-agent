@@ -108,6 +108,8 @@ pub use sent_ledger::{PromptFacts, SentOrigin};
 pub use sent_page::{DiffSection, PageRead, PageTab, RowFold, RowGroup, SentPiece, SentWith};
 pub use sent_store::KEPT_BYTES;
 
+#[cfg(test)]
+pub(in crate::turn) use record_body::WHOLE_THOUGHT_BYTES;
 pub use record_body::{NotKept, Recorded, ARGS_BYTES, PIECE_BYTES, RECORD_SCHEMA, TURN_MAX_BYTES};
 pub(in crate::turn) use replay::ReplayedTurns;
 pub use saved::RecordWriter;
