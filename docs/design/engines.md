@@ -1011,31 +1011,46 @@ character of the raw thought:
    `Attempt 6`, the lines of a list numbered 1 to 60, the rows of a loop with a
    counter in it). Each four words in a row, a gram, is hashed and counted (no
    more than 65,536 different grams are kept, and past that the counts start
-   again). Two bars read the counts, and either cuts:
-   - **the run**: 100 words in a row, each closing a gram the thought had said
+   again). Three bars read the text, and any of them cuts:
+   - **the streak**: 100 words in a row, each closing a gram the thought had said
      four times already. Nothing new may stand in it, so it is the same lines
      again, whatever the line breaks, the blank lines and a counter do. A walk
      over files with a sentence for each never makes it: the name in each row is
      a gram not said before.
    - **the tally**: a word whose gram was said three times already adds one, any
-     other takes three away, never under nothing, and at 300 it cuts. It reads
-     the loops that say a little that is new in each copy (a name, a phrasing
-     taking turns), and needs them to go on: a walk, a table or a quote ends
-     before the bar, and where more than one gram in four is new it does not
-     rise at all.
+     other (a gram said once or twice too) takes three away, never under
+     nothing, and at 300 it cuts. It reads the loops that say a little that is
+     new in each copy (a name, a phrasing taking turns), and needs them to go
+     on: a walk, a table or a quote ends before the bar, and where one gram in
+     four or more is not yet said three times it does not rise at all.
+   - **the chorus**: the same, a line at a time. A complete line of three words
+     or more (its words as above, numbers as written) is hashed and counted. A
+     line the thought had said three times already adds one to the score, a line
+     never said before takes one off, a line said once or twice leaves it as it
+     is, never under nothing, and at 35 it cuts. It reads what the other two
+     cannot: a short block of fixed lines that comes round with a thing or two
+     that is new in each copy (a name, a path, a counter by two, a hash, a
+     guessed number), where the new words are too few for the tally and the
+     fixed lines never stand together for the streak. It needs the fixed lines to
+     outnumber the new ones: three fixed lines and one new add two a copy, two and
+     one add one, and one fixed line and one new take each other off, so that is
+     not read (below).
 
-   A word is judged when the character that ends it arrives, so the verdict and
-   where it cuts do not depend on how the stream is cut into pieces. The meter
+   A word is judged when the character that ends it arrives, and a line when its
+   newline does, so the verdict and where it cuts do not depend on how the stream
+   is cut into pieces. A letter, a digit of any script (`１`, `①`, `²`, `٣`) and
+   a numeral are in a word, and a word is at most 16 characters or 32 bytes, so a
+   flood of `Ⅻ` or `🅰` is words as a flood of `a` is. The meter
    reads what the exact rule cannot: a counter in each copy, blank lines that
    change in number, one word swapped per copy, three lines in any order, a
    spiral of fixed lines with changing lines between them, a few phrasings
    taking turns, a name or a spelled number that is new in each copy, a loop
    after an unclosed fence or a mention of `<tool_call>`, a block with a table
    row in it or of more than 24 lines, one unended line of any opening or with
-   an escape in it, one run of letters with no break, and text in a script with
-   no spaces. It has no floor of words to wait for and no condition on new
-   words: a short thought that loops is cut as soon as a hundred of its words
-   are the same ones said four times.
+   an escape in it, one run of letters or digits with no break, and text in a
+   script with no spaces. It has no floor of words to wait for and no condition
+   on new words: a short thought that loops is cut as soon as a hundred of its
+   words are the same ones said four times.
 3. **The wordless run** is 2 KB in a row with no letter or digit: whitespace,
    and the floods the meter has no word in (`....`, `***`, `✅✅`, `- - -`).
 
@@ -1047,38 +1062,57 @@ after a tool call has begun; a thought that loops there is as costly, and the
 stop drops the half-reply as the limit's does. The bar the thresholds are held to is in
 `run/stream/thought_watch/tests/` (`bar.rs`, `spares.rs`, `limits.rs`), over a
 corpus kept in files (`run/tests/thoughts/`, its README, and `expected.tsv`
-with what each file does). Of its 73 files, 65 are thoughts that are not loops
+with what each file does). Of its 84 files, 68 are thoughts that are not loops
 (a trace, a log,
 a diff and a table of cases, deep paths, numbered files, grep output, a walk
 with a template or the same verdict, `cargo test` output, server-sent events, a
 quoted result, draft, plan, block of code or glossary said again with a remark
 between, text in Chinese, Japanese and Korean, and thoughts written by hand),
-and none is cut: the run stays at 60 words of its 100 and the tally at 150 of its
-300; the 58 real thoughts of the engine fixtures are not cut either, the worst
-at 6 on the run and 8 on the tally. Every one
-of 57 loops is cut, in any size of piece: within 2.5 KB of its start where the
-run reads it, within 8.5 KB where the tally does (a paraphrase spiral, which
-picks one of five phrasings of each of three ideas, within 9.5 KB), a flood of
-nothing at its 2 KB and one unit of 37 letters at 4.1 KB. Loops that add
-something to each copy are the slow ones: from 3 to 9 KB, and the restarted list
-of the Nemotron recording 11 KB after its third pass. The repository's own
-markdown and Rust, run through the watch by hand (`just thought-watch`), is not
-cut: at the last run the worst file was at 47 words of the run and 122 of the
-tally. The limits are these.
+and none is cut: the streak stays at 60 words of its 100, the tally at 150 of its
+300 and the chorus at 20 lines of its 35 (three rows come inside the line and
+are only held to not being cut); the 58 real thoughts of the engine fixtures are
+not cut either, the worst at 6 on the streak and 8 on the tally. Every one of 74
+loops is cut, in any size of piece: within 2.5 KB of its start where the streak
+reads it, within 3.2 KB where the chorus or the tally reads a short block that
+says a thing or two that is new in each copy, within 8.5 KB where the tally reads
+one that says more (a paraphrase spiral, which picks one of five phrasings of
+each of three ideas, within 9.5 KB), a flood of nothing at its 2 KB, one of
+letters or digits of three or four bytes at 3.6 KB and one unit of 37 letters at
+4.1 KB. Loops that add something to each copy are the slow ones, from 2 to 9 KB,
+and the restarted list of the Nemotron recording 11 KB after its third pass. The
+repository's own markdown and Rust, run through the watch by hand
+(`just thought-watch`), is not cut: at the last run the worst file was at 47
+words of the streak, 122 of the tally and 20 lines of the chorus.
+The limits are these.
 
 - A thought is cut, not being a loop: the same 300 words or more said a fourth
-  time, or 100 words or more said a fifth, with a remark between (up to three
-  sayings are never cut, however long the passage); a walk that says the same
-  22 words about each of 30 files, or 30 words about each of 20 (a remark of 10
-  words or fewer is never cut, up to 100 rows); rows that differ only by a
-  counter or a clock, from about a hundred words after the fourth row; pure
-  counting past about a hundred numbers; a licence text under each of five
-  crates. A thought quoting one of these whole costs one retry.
+  time, or 100 words or more said a fifth (a 130-word plan restated five
+  times), with a remark between (up to three sayings are never cut, however
+  long the passage; and fewer words when the passage repeats itself, as grep
+  output or a log does: a real grep of 25 lines, about 220 words, is cut at its
+  fourth quoting); a walk that says the same remark about each of many files,
+  and the more of each row the path repeats (the crate's directory is said again
+  on every row of real paths) the fewer words and rows it takes, as a band of
+  words a row by rows: 22 words about 35 rows, 16 words about 85, 13 words
+  about 190, and a remark of 10 words or fewer never, up to 300 rows (three
+  remarks of 12 words in turn: 100 rows are not cut and 200 are); a checklist
+  with two fixed lines under each heading, after about 37 headings, or with
+  three, after about 20; rows that differ only by a counter or a clock
+  (`10.0.0.N up` fifty times, a nightly log of 31 days of which only the date
+  changes), from about a hundred words after the fourth row; pure counting past
+  about a hundred numbers; a licence text under each of five crates. A thought
+  quoting one of these whole costs one retry. A list of tags that count up
+  (`v1.N.0`) is inside the line at thirty (98 of the streak's 100 words) and cut
+  at forty.
 - A loop is not read: an endless list in which every short line names a new
   thing, and any text of which more than one gram in four is new at every copy
-  (a free paraphrase), because nothing in it is said again; random digits, in
-  groups or with no space never, and one at a time with a space only past 60 KB.
-  Those are stopped by the length limit.
+  (a free paraphrase), because nothing in it is said again; a copy of one fixed
+  line and one line that is new each time (`The check says 11 but I see 5.`,
+  then `Maybe lulu-X is the sixth one.` with a new X), which the chorus adds one
+  to and takes one from and reads only once a name comes round (after 174 names,
+  35 copies later: 14 KB); random digits, in groups or with no space never, and
+  one at a time with a space only past 60 KB. Those are stopped by the length
+  limit.
 
 The
 recovery is the thinking cut-off's: the half-reply is thrown away, the next
@@ -1097,10 +1131,10 @@ tool files I haven't seen...", separated by blank lines) and nothing would end
 it were the watch armed only where a limit is. The report of the request
 ([sessions](sessions.md#what-a-turn-did-is-kept-beside-the-transcript)) names
 the layer that cut (`paragraph`, `short_block`, `unended_line`, `blank_run`,
-`stale_run`, `stale_tally`, `wordless`) and the most each bar of the meter
-counted, in words, and where (`StalePeak`: the run and the tally, whether or
-not one was reached, so a report of a thought that was not cut says how near it
-came). `just thought-watch`, with `THOUGHT_WATCH_RECORD` naming a session's
+`stale_streak`, `stale_tally`, `stale_chorus`, `wordless`) and the most each
+bar of the meter counted, and where (`StalePeak`: the streak and the tally in
+words, the chorus in lines, whether or not one was reached, so a report of a
+thought that was not cut says how near it came). `just thought-watch`, with `THOUGHT_WATCH_RECORD` naming a session's
 trace record, replays both meter policies over the whole thoughts it holds, and
 over the repository's own markdown and Rust
 (`run/stream/thought_watch/tests/replay.rs`), to tune the thresholds on real
@@ -1146,7 +1180,7 @@ ignores it is stopped at the allowance (asked again with `Off`, for the rest of
 the turn), stopped again at the backstop (told), and a third time ends the turn:
 three requests, never more. A thought that
 counts up through each copy (a rising number in every line) is not a block
-coming round to the exact rule, and the stale meter's run cuts it, a count being
+coming round to the exact rule, and the stale meter's streak cuts it, a count being
 one word (`run/tests/recorded_loop.rs` pins both).
 
 The cut stream never reaches its `Done`. Its thinking and any text streamed
@@ -1256,10 +1290,11 @@ worse than a blind one, so each
 shape has a test that its look-alike is left alone.
 
 The reply has a second reader that never cuts. The stale meter of a thought
-(above), with the reply's policy (the same two bars, numbers kept as they are,
-no count folded: a rota of 120 days peaks at 8 on both), reads the words of the
-finished prose lines: not those in a fence, in a tool call written as text or
-in a table row. What its two bars counted at most, and where, is in the
+(above), with the reply's policy (the same three bars, numbers kept as they are,
+no count folded: a rota of 120 days peaks at 8 on both), reads the words and
+the lines of the finished prose lines: not those in a fence, in a tool call
+written as text or in a table row. What its three bars counted at most, and
+where, is in the
 request's report (`WatchView.stale`), so that a loop of the kind no rule above
 reads can be seen in the record, and the cost of one that would have been cut
 can be read before it is. A reply cut has no retry, so the meter cuts only if
@@ -1323,7 +1358,7 @@ fenced block stands that block down): the call is the point of that reply, and i
 not undo the cut of that loop. What the cut stream spent is counted as for the
 thinking cut-off, text and thinking together. What the two watches saw of each
 request (whether one went off and where, the line said most, what the stale meter's
-two bars counted at most and where, the rule that cut a loop and its first 200 characters) is sent with the request's end and kept
+three bars counted at most and where, the rule that cut a loop and its first 200 characters) is sent with the request's end and kept
 in the trace record, beside the whole thought of a request that ended badly
 ([sessions](sessions.md#what-a-turn-did-is-kept-beside-the-transcript)).
 

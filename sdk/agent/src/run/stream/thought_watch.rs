@@ -12,12 +12,16 @@
 //!    reply's would (a tool call written as text), and is not fed once the
 //!    model has begun a call.
 //! 2. **The stale meter** ([`StaleMeter`], [`StalePolicy::THINKING`]): the
-//!    thought has stopped saying anything new. Its run is a hundred words in
-//!    a row, each closing a gram of four said four times already: the same
-//!    lines again, whatever the line breaks, the blank lines and a counter
-//!    do. Its tally reads the loops that say a little that is new each time
-//!    (a name in each copy, a few phrasings taking turns), and needs them to
-//!    go on for three hundred words more than they say new.
+//!    thought has stopped saying anything new, on three bars. Its streak is a
+//!    hundred words in a row, each closing a gram of four said four times
+//!    already: the same lines again, whatever the line breaks, the blank lines
+//!    and a counter do. Its tally reads the loops that say a little that is new
+//!    each time (a name in each copy, a few phrasings taking turns): it is the
+//!    words of the grams said three times already, less three for every other
+//!    gram, those said once or twice included, and it cuts at three hundred.
+//!    Its chorus reads the same by the line: a short block of fixed lines with
+//!    a line or two that is new in each copy, where the new words are too few
+//!    for the tally and the fixed lines never stand together for the streak.
 //! 3. **The wordless run**: [`MAX_WORDLESS_RUN`] bytes in a row with no letter
 //!    or digit. It includes whitespace, and reads what the meter cannot,
 //!    having no words: `....`, `***`, `✅✅`, `- - -`.
@@ -109,8 +113,9 @@ impl ThoughtWatch {
                     read: stale_read,
                     hit: Some(RuleHit {
                         rule: match fire.bar {
-                            StaleBar::Run => RepeatRule::StaleRun,
+                            StaleBar::Streak => RepeatRule::StaleStreak,
                             StaleBar::Tally => RepeatRule::StaleTally,
+                            StaleBar::Chorus => RepeatRule::StaleChorus,
                         },
                         period: fire.detected - fire.from,
                         copies: fire.words,

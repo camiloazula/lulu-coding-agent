@@ -192,7 +192,7 @@ request-size:
 # Run the thought watch over the whole thoughts of a saved trace record, the
 # thinking policy (which cuts a thought) and the reply policy (which only
 # records), and print for each where it would cut and what each bar of the
-# stale meter counted: for tuning the thresholds on real data
+# stale meter counted (streak, tally and chorus): for tuning the thresholds on real data
 # (docs/design/engines.md, "A thought that repeats itself is stopped before its
 # limit"). Manual: set THOUGHT_WATCH_RECORD to a session's `.trace` file. It
 # also runs the repository's own markdown and Rust through the watch and prints

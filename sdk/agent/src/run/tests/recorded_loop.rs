@@ -181,7 +181,7 @@ fn known_blind_spot_the_exact_rule_does_not_cut_copies_that_count_up() {
 }
 
 /// A thought whose copies count up is cut by the thought watch's stale
-/// meter (its run: a hundred words said four times already), in any pieces
+/// meter (its streak: a hundred words said four times already), in any pieces
 /// and at the same place: the words are the same, whatever the number.
 #[test]
 fn a_thought_whose_copies_count_up_is_cut_by_the_stale_meter() {
@@ -199,9 +199,9 @@ fn a_thought_whose_copies_count_up_is_cut_by_the_stale_meter() {
         None
     };
     let (keep, fed, rule) = cut_at(1).expect("a cut");
-    assert_eq!(rule, Some(RepeatRule::StaleRun));
+    assert_eq!(rule, Some(RepeatRule::StaleStreak));
     assert!(keep >= lead && keep < fed, "kept {keep} of {fed}");
-    // (The loop began at once, and it takes the run's hundred words, said
+    // (The loop began at once, and it takes the streak's hundred words, said
     // four times already, to know it.)
     assert!(fed < text.len() / 2, "cut after {fed} of {}", text.len());
     for step in [text.len(), 64, 7] {

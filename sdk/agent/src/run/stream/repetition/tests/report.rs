@@ -203,6 +203,9 @@ fn the_reply_meter_reads_prose_lines_and_not_fences_calls_or_tables() {
     let body = going_round(60);
     let prose = peak_of(&format!("{lead}{body}")).expect("a full window was read");
     assert!(prose.tally >= 300, "{prose:?}");
+    // The three lines are said again, and the round that counts up is a new
+    // line each time: the chorus is read as for a thought, never cut.
+    assert!(prose.chorus >= 35, "{prose:?}");
     assert_eq!(
         peak_of(&format!("{lead}```\n{body}```\n")),
         None,
@@ -265,7 +268,7 @@ fn the_reply_meter_peak_is_at_a_word_of_an_indented_line() {
     let mut watch = RepeatWatch::after("");
     assert_eq!(watch.feed(&reply), None, "no loop for the exact rule");
     let peak = watch.view().stale.expect("the meter read its lines");
-    for at in [peak.run_at, peak.tally_at] {
+    for at in [peak.streak_at, peak.tally_at, peak.chorus_at] {
         assert!(
             reply[at..].starts_with(|ch: char| ch.is_alphabetic()),
             "{at}: {:?}",

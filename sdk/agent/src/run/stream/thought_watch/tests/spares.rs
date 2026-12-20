@@ -8,15 +8,22 @@ use std::collections::BTreeSet;
 use super::corpus::{rows, Kind, FILES};
 use super::*;
 
-/// What a thought that is not a loop never reaches, on the run (the bar is
-/// 100) and on the tally (the bar is 300): a margin of two fifths on the one,
-/// a half on the other.
-pub(super) const WORST_RUN: usize = 60;
+/// What a thought that is not a loop never reaches, on the streak (the bar is
+/// 100 words), on the tally (the bar is 300 words) and on the chorus (the bar
+/// is 35 lines): a margin of two fifths on the first, a half on the second,
+/// two fifths on the third.
+pub(super) const WORST_STREAK: usize = 60;
 pub(super) const WORST_TALLY: usize = 150;
+pub(super) const WORST_CHORUS: usize = 20;
 
-/// The row whose tally is inside the line and is held only to not being cut:
-/// the same 24-word verdict about 20 files.
-const NEAR_THE_LINE: &str = "walk_x20_the_same_24_word_verdict.txt";
+/// The rows that are not loops and come inside the line, held only to not
+/// being cut: the same 24-word verdict about 20 files, and the tags of a
+/// repository (a count is one word, and a list of tags is a count with
+/// something after it).
+const NEAR_THE_LINE: [&str; 2] = [
+    "walk_x20_the_same_24_word_verdict.txt",
+    "git_tags_v1_n_0_x30.txt",
+];
 
 /// Every thought the engine fixtures hold (`sdk/providers/tests/fixtures/engines`):
 /// text under a `reasoning_content`, `thinking` or `reasoning` key, over 200
@@ -102,7 +109,7 @@ fn the_folder_the_table_and_the_rows_hold_the_same_files() {
 }
 
 /// A thought that is not a loop is never cut, in any size of piece, and
-/// stays far under both bars: a trace, a log, a diff, a table, a list, a
+/// stays far under all three bars: a trace, a log, a diff, a table, a list, a
 /// quote, a walk, a draft said again, text in other scripts.
 #[test]
 fn a_thought_that_is_not_a_loop_is_never_cut_and_stays_far_from_both_bars() {
@@ -110,17 +117,17 @@ fn a_thought_that_is_not_a_loop_is_never_cut_and_stays_far_from_both_bars() {
     for row in rows().into_iter().filter(|row| row.kind == Kind::NotALoop) {
         count += 1;
         assert!(!is_cut(row.text), "{}", row.file);
-        if row.file == NEAR_THE_LINE {
+        if NEAR_THE_LINE.contains(&row.file.as_str()) {
             continue;
         }
         let peak = peak_of(row.text);
         assert!(
-            peak.run <= WORST_RUN && peak.tally <= WORST_TALLY,
-            "{}: {peak:?}, the lines are {WORST_RUN} and {WORST_TALLY}",
+            peak.streak <= WORST_STREAK && peak.tally <= WORST_TALLY && peak.chorus <= WORST_CHORUS,
+            "{}: {peak:?}, the lines are {WORST_STREAK}, {WORST_TALLY} and {WORST_CHORUS}",
             row.file
         );
     }
-    assert_eq!(count, 65);
+    assert_eq!(count, 68);
 }
 
 /// What says a new thing at every line is not read: a loop that is a list of
@@ -130,7 +137,11 @@ fn an_endless_list_of_new_things_is_not_read_and_not_cut() {
     for row in rows().into_iter().filter(|row| row.kind == Kind::NotRead) {
         assert!(!is_cut(row.text), "{}", row.file);
         let peak = peak_of(row.text);
-        assert!(peak.run < 20 && peak.tally < 20, "{}: {peak:?}", row.file);
+        assert!(
+            peak.streak < 20 && peak.tally < 20 && peak.chorus < 20,
+            "{}: {peak:?}",
+            row.file
+        );
     }
 }
 
@@ -148,20 +159,21 @@ fn a_thought_over_the_line_is_cut_by_its_bar_where_the_row_says() {
         let (cut, fed) = cut_of(row.text).unwrap_or_else(|| panic!("{}: no cut", row.file));
         assert_eq!(Some(cut.rule), row.cut_by, "{}", row.file);
         assert_eq!(Some(fed), row.cut_at, "{}", row.file);
+        assert!(fed <= row.bytes, "{}: cut inside the file", row.file);
     }
-    assert_eq!(count, 6);
+    assert_eq!(count, 14);
 }
 
-/// `expected.tsv` is true: the peaks of both bars in every row are what the
-/// meter counts in its file.
+/// `expected.tsv` is true: the peaks of the three bars in every row are what
+/// the meter counts in its file.
 #[test]
 fn what_expected_tsv_says_the_meter_counts_is_what_it_counts() {
     for row in rows() {
         let peak = peak_of(row.text);
         assert_eq!(
-            (peak.run, peak.tally),
-            (row.peak_run, row.peak_tally),
-            "{}: the run and the tally",
+            (peak.streak, peak.tally, peak.chorus),
+            (row.peak_streak, row.peak_tally, row.peak_chorus),
+            "{}: the streak, the tally and the chorus",
             row.file
         );
     }
@@ -180,6 +192,29 @@ fn the_engine_fixtures_thoughts_are_never_cut() {
     for (name, text) in thoughts {
         assert!(!is_cut(&text), "{name}");
         let peak = peak_of(&text);
-        assert!(peak.run <= 20 && peak.tally <= 20, "{name}: {peak:?}");
+        assert!(
+            peak.streak <= 20 && peak.tally <= 20 && peak.chorus <= 20,
+            "{name}: {peak:?}"
+        );
+    }
+}
+
+/// The four leads (about 225 words of prose each, the beginning of every loop
+/// of the tests) are thoughts, and are never cut.
+#[test]
+fn the_leads_are_never_cut() {
+    use super::shapes::{LEAD_CONFIG, LEAD_GROUNDING, LEAD_WATCH, LEAD_ZH};
+    for (name, lead) in [
+        ("lead_grounding", LEAD_GROUNDING),
+        ("lead_watch", LEAD_WATCH),
+        ("lead_config", LEAD_CONFIG),
+        ("lead_zh", LEAD_ZH),
+    ] {
+        assert!(!is_cut(lead), "{name}");
+        let peak = peak_of(lead);
+        assert!(
+            peak.streak <= 4 && peak.tally <= 4 && peak.chorus <= 4,
+            "{name}: {peak:?}"
+        );
     }
 }

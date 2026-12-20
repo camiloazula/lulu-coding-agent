@@ -1,6 +1,6 @@
 //! The committed corpus of thoughts (`run/tests/thoughts/`, its README says
 //! what each is) and what `expected.tsv` says of each: its kind, what the
-//! watch does with it, where, and what the meter's bars counted.
+//! watch does with it, where, and what the meter's three bars counted.
 
 use super::*;
 
@@ -27,6 +27,7 @@ pub(super) const FILES: &[(&str, &str)] = files![
     "95_word_output_quoted_3_times.txt",
     "95_word_output_quoted_4_times.txt",
     "95_word_output_quoted_6_times.txt",
+    "a_130_word_plan_restated_5_times.txt",
     "a_436_word_passage_said_3_times.txt",
     "a_436_word_passage_said_4_times.txt",
     "a_draft_said_again_then_a_final_copy.txt",
@@ -46,6 +47,9 @@ pub(super) const FILES: &[(&str, &str)] = files![
     "cargo_test_output_x60.txt",
     "case_table_60_rows.txt",
     "checklist_of_20_files.txt",
+    "checklist_walk_1_fixed_line_x120.txt",
+    "checklist_walk_2_fixed_lines_x60.txt",
+    "checklist_walk_3_fixed_lines_x40.txt",
     "chinese_10_crate_same_remark_walk.txt",
     "chinese_20_crate_same_remark_walk.txt",
     "chinese_paragraph_re_read_3_times.txt",
@@ -59,16 +63,23 @@ pub(super) const FILES: &[(&str, &str)] = files![
     "diff_lines_40_asserts_argument_counts_up.txt",
     "full_path_walk_x40_verdict_varies.txt",
     "git_stat_listing.txt",
+    "git_tags_v1_n_0_x30.txt",
     "grep_output_real_39_lines.txt",
     "grep_output_real_60_lines.txt",
     "hex_dump_40_rows.txt",
+    "hosts_10_0_0_n_up_x50.txt",
     "japanese_thought_written_by_hand.txt",
     "korean_thought_written_by_hand.txt",
     "log_summary_33_requests.txt",
     "long_fenced_code_quote.txt",
     "markdown_table_40_rows.txt",
     "matrix_of_digits_30x12.txt",
+    "nightly_log_31_days_only_the_date_changes.txt",
     "numbered_files_x40.txt",
+    "real_grep_25_lines_quoted_4_times.txt",
+    "real_path_walk_x100_3_rotating_12_word_remarks.txt",
+    "real_path_walk_x100_the_same_16_word_remark.txt",
+    "real_path_walk_x200_3_rotating_12_word_remarks.txt",
     "same_verdict_walk_x150.txt",
     "same_verdict_walk_x30.txt",
     "same_verdict_walk_x30_files_listed_first.txt",
@@ -109,12 +120,15 @@ pub(super) struct Row {
     pub(super) file: String,
     pub(super) text: &'static str,
     pub(super) kind: Kind,
+    /// The size of the file, which the row states and the file is.
+    pub(super) bytes: usize,
     /// The rule that cuts it, when one does.
     pub(super) cut_by: Option<RepeatRule>,
     /// The bytes fed when it is cut, when it is.
     pub(super) cut_at: Option<usize>,
-    pub(super) peak_run: usize,
+    pub(super) peak_streak: usize,
     pub(super) peak_tally: usize,
+    pub(super) peak_chorus: usize,
 }
 
 /// Every row of `expected.tsv`, in its order.
@@ -136,23 +150,43 @@ pub(super) fn rows() -> Vec<Row> {
                 other => panic!("{}: a kind of {other}", field[0]),
             };
             let cut_by = [
-                ("stale run", RepeatRule::StaleRun),
+                ("stale streak", RepeatRule::StaleStreak),
                 ("stale tally", RepeatRule::StaleTally),
+                ("stale chorus", RepeatRule::StaleChorus),
             ]
             .into_iter()
             .find(|(words, _)| field[3].contains(words))
             .map(|(_, rule)| rule);
+            let cut_at = field[4]
+                .strip_prefix("at ")
+                .and_then(|bytes| bytes.strip_suffix(" B"))
+                .map(|bytes| bytes.parse().expect("bytes"));
+            let bytes: usize = field[2].parse().expect("a size");
+            assert_eq!(text.len(), bytes, "{}: the size the row states", field[0]);
+            // A row says it is cut with a rule and a place, or says neither.
+            assert_eq!(
+                field[3].starts_with("not cut"),
+                cut_by.is_none() && cut_at.is_none(),
+                "{}: the verdict, {:?}",
+                field[0],
+                field[3]
+            );
+            assert_eq!(
+                kind == Kind::OverTheLine,
+                cut_by.is_some(),
+                "{}: only a row over the line is cut",
+                field[0]
+            );
             Row {
                 file: field[0].to_string(),
                 text,
                 kind,
+                bytes,
                 cut_by,
-                cut_at: field[4]
-                    .strip_prefix("at ")
-                    .and_then(|bytes| bytes.strip_suffix(" B"))
-                    .map(|bytes| bytes.parse().expect("bytes")),
-                peak_run: field[5].parse().expect("a peak"),
+                cut_at,
+                peak_streak: field[5].parse().expect("a peak"),
                 peak_tally: field[6].parse().expect("a peak"),
+                peak_chorus: field[7].parse().expect("a peak"),
             }
         })
         .collect()

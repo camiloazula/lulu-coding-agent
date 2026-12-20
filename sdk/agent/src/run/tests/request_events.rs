@@ -309,7 +309,7 @@ async fn the_report_names_the_stale_meter_when_it_cuts_a_thought() {
     let found = report.fired.expect("the loop was cut");
     assert_eq!(found.stream, WatchedStream::Thinking);
     // (Its copies each say a counter and a few words of its own order, so the
-    // tally reaches its bar in the 20th copy of 40, before the run does.)
+    // tally reaches its bar in the 20th copy of 40, before the streak does.)
     assert_eq!(found.rule, RepeatRule::StaleTally);
     assert_eq!(found.copies, 300, "{found:?}: the tally's bar, in words");
     assert!(found.at > 0 && found.period > 0, "{found:?}");

@@ -25,7 +25,7 @@ fn the_layer_that_decides_first_decides() {
     let counting = counting_loop(40);
     let flood = "*".repeat(5000);
     let (cut, _) = cut_of(&format!("{counting}{flood}")).expect("a cut");
-    assert_eq!(cut.rule, RepeatRule::StaleRun);
+    assert_eq!(cut.rule, RepeatRule::StaleStreak);
     let (cut, _) = cut_of(&format!("{LEAD_GROUNDING}{flood}{}", counting_loop(40))).expect("a cut");
     assert_eq!(cut.rule, RepeatRule::Wordless);
 }
@@ -58,7 +58,7 @@ fn after_a_call_began_the_meter_and_the_wordless_run_read_on() {
     assert!(cut.is_some());
     assert_eq!(
         watch.fired().map(|hit| hit.rule),
-        Some(RepeatRule::StaleRun)
+        Some(RepeatRule::StaleStreak)
     );
 
     let mut watch = ThoughtWatch::new();
@@ -71,7 +71,7 @@ fn after_a_call_began_the_meter_and_the_wordless_run_read_on() {
 }
 
 /// What a cut says of itself: the rule, how many bytes the stale stretch
-/// spans, how many words the bar counted (a hundred, the run's bar); the
+/// spans, how many words the bar counted (a hundred, the streak's bar); the
 /// wordless run's length.
 #[test]
 fn a_cut_names_its_rule_and_what_it_saw() {
@@ -81,7 +81,7 @@ fn a_cut_names_its_rule_and_what_it_saw() {
         .into_iter()
         .find_map(|piece| watch.feed(piece));
     let hit = watch.fired().expect("a layer decided");
-    assert_eq!(hit.rule, RepeatRule::StaleRun);
+    assert_eq!(hit.rule, RepeatRule::StaleStreak);
     assert_eq!(hit.copies, 100, "{hit:?}");
     assert!(hit.period > 0 && keep.is_some_and(|keep| keep + hit.period <= counting.len()));
 
@@ -112,5 +112,32 @@ fn the_view_holds_the_exact_watchs_and_the_meters_peak() {
     let _ = pieces(&counting, 61)
         .into_iter()
         .find_map(|piece| watch.feed(piece));
-    assert!(watch.view().stale.is_some_and(|peak| peak.run >= 100));
+    assert!(watch.view().stale.is_some_and(|peak| peak.streak >= 100));
+}
+
+/// A cut of the chorus says how many lines the score had (the bar, 35) and
+/// the bytes since the score last rose from nothing, and the view holds the
+/// chorus's peak with the others'.
+#[test]
+fn a_cut_by_the_chorus_names_its_lines_and_the_view_holds_its_peak() {
+    let mut text = LEAD_GROUNDING.to_string();
+    for number in 0..200 {
+        let name = char::from(b'a' + u8::try_from(number % 26).expect("a letter"));
+        let _ = write!(
+            text,
+            "{SHORT}Maybe it is lulu{name}{} too.\n\n",
+            number / 26
+        );
+    }
+    let mut watch = ThoughtWatch::new();
+    let keep = pieces(&text, 61)
+        .into_iter()
+        .find_map(|piece| watch.feed(piece))
+        .expect("a cut");
+    let hit = watch.fired().expect("a layer decided");
+    assert_eq!(hit.rule, RepeatRule::StaleChorus);
+    assert_eq!(hit.copies, 35, "{hit:?}");
+    assert!(keep >= LEAD_GROUNDING.len() && hit.period > 0, "{hit:?}");
+    let peak = watch.view().stale.expect("a peak");
+    assert!(peak.chorus >= 35 && peak.chorus_at >= keep, "{peak:?}");
 }

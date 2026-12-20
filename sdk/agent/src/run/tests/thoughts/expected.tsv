@@ -1,74 +1,85 @@
-file	kind	bytes	verdict	cut_at	peak_run	peak_tally	name	note
-trace_i_i_i_sum_x40.txt	not_a_loop	2899	not cut	-	1	1	trace: i, i*i, sum x40	review H1
-trace_with_5_connectives_x40.txt	not_a_loop	2899	not cut	-	1	1	trace with 5 connectives x40	review H1
-log_summary_33_requests.txt	not_a_loop	3269	not cut	-	0	0	log summary: 33 requests	review H1
-diff_lines_40_asserts.txt	not_a_loop	3125	not cut	-	3	5	diff lines: 40 asserts	review H1
-diff_lines_40_asserts_argument_counts_up.txt	not_a_loop	3122	not cut	-	17	17	diff lines: 40 asserts, argument counts up	worst case of H1: only counters and a slow result change
-case_table_60_rows.txt	not_a_loop	4772	not cut	-	1	1	case table: 60 rows	review H1
-bad_model_reasoning_step_weighs_case_x400.txt	not_a_loop	13063	not cut	-	5	5	bad-model reasoning: step weighs case x400	reasoning.rs before 08d00765
-hex_dump_40_rows.txt	not_a_loop	3640	not cut	-	0	1	hex dump: 40 rows	
-matrix_of_digits_30x12.txt	not_a_loop	2024	not cut	-	3	3	matrix of digits 30x12	
-arithmetic_rows_8_windows.txt	not_a_loop	2392	not cut	-	3	3	arithmetic rows: 8 windows	
-deep_paths_x40.txt	not_a_loop	3827	not cut	-	8	8	deep paths x40	review H3
-deep_paths_x40_names_listed_first.txt	not_a_loop	4380	not cut	-	8	8	deep paths x40, names listed first	review H3: 68% plain
-numbered_files_x40.txt	not_a_loop	2818	not cut	-	4	4	numbered files x40	
-checklist_of_20_files.txt	not_a_loop	2241	not cut	-	4	4	checklist of 20 files	
-template_walk_x40_it_has_y.txt	not_a_loop	3112	not cut	-	6	6	template walk x40: it has Y	review H3
-template_walk_x40_it_has_y_names_first.txt	not_a_loop	3665	not cut	-	6	6	template walk x40: it has Y, names first	review H3: 56% plain
-capabilities_walk_x30_5_remarks.txt	not_a_loop	3612	not cut	-	8	8	capabilities walk x30, 5 remarks	review H3: 84%, cut
-same_verdict_walk_x30.txt	not_a_loop	3841	not cut	-	12	12	same-verdict walk x30	review H3: 90%, cut
-same_verdict_walk_x30_files_listed_first.txt	not_a_loop	4279	not cut	-	12	12	same-verdict walk x30, files listed first	review H3: cut at 3,111
-same_verdict_walk_x150.txt	not_a_loop	14014	not cut	-	12	12	same-verdict walk x150	stress: five times the review's walk
-same_verdict_walk_x60.txt	not_a_loop	6407	not cut	-	12	12	same-verdict walk x60	stress: twice the review's walk
-full_path_walk_x40_verdict_varies.txt	not_a_loop	4628	not cut	-	12	12	full-path walk x40, verdict varies	
-cargo_test_output_x60.txt	not_a_loop	7357	not cut	-	3	4	cargo test output x60	
-cargo_test_output_x200.txt	not_a_loop	11016	not cut	-	1	1	cargo test output x200	stress
-14_compile_errors_of_one_kind.txt	not_a_loop	2983	not cut	-	13	13	14 compile errors of one kind	
-58_fixtures_listed_with_sizes.txt	not_a_loop	5643	not cut	-	3	3	58 fixtures listed with sizes	
-git_stat_listing.txt	not_a_loop	3496	not cut	-	2	2	git stat listing	
-grep_output_real_39_lines.txt	not_a_loop	5197	not cut	-	5	5	grep output, real, 39 lines	
-grep_output_real_60_lines.txt	not_a_loop	7779	not cut	-	3	4	grep output, real, 60 lines	
-95_word_output_quoted_2_times.txt	not_a_loop	3354	not cut	-	4	6	95-word output quoted 2 times	review H3
-95_word_output_quoted_3_times.txt	not_a_loop	4373	not cut	-	6	6	95-word output quoted 3 times	review H3
-95_word_output_quoted_4_times.txt	not_a_loop	5408	not cut	-	6	137	95-word output quoted 4 times	review H3
-25_glossary_lines_quoted_3_times.txt	not_a_loop	5026	not cut	-	3	3	25 glossary lines quoted 3 times	review H3: 100%, cut at 4,575
-25_glossary_lines_quoted_2_times.txt	not_a_loop	3759	not cut	-	2	3	25 glossary lines quoted 2 times	
-long_fenced_code_quote.txt	not_a_loop	3584	not cut	-	0	0	long fenced code quote	
-code_quoted_twice.txt	not_a_loop	5891	not cut	-	0	3	code quoted twice	
-code_quoted_3_times.txt	not_a_loop	8236	not cut	-	3	3	code quoted 3 times	stress: a 50-line function three times
-40_sse_events_openai_shape.txt	not_a_loop	10156	not cut	-	27	36	40 SSE events, openai shape	review H3: 100%, cut
-40_sse_events_anthropic_shape.txt	not_a_loop	5591	not cut	-	10	10	40 SSE events, anthropic shape	review H3
-80_sse_events_openai_shape.txt	not_a_loop	19068	not cut	-	29	46	80 SSE events, openai shape	stress
-140_sse_events_openai_shape.txt	not_a_loop	32482	not cut	-	34	67	140 SSE events, openai shape	stress: 15 KB of events
-12_sse_events_quoted_3_times.txt	not_a_loop	9249	not cut	-	28	69	12 SSE events quoted 3 times	
-markdown_table_40_rows.txt	not_a_loop	8673	not cut	-	2	3	markdown table, 40 rows	
-a_draft_then_its_revision.txt	not_a_loop	3882	not cut	-	0	0	a draft then its revision	
-a_draft_said_twice.txt	not_a_loop	3898	not cut	-	0	0	a draft said twice	
-a_draft_said_again_then_a_final_copy.txt	not_a_loop	5335	not cut	-	0	0	a draft, said again, then a final copy	about 225 words, three times, a remark between
-a_plan_restated_once.txt	not_a_loop	2501	not cut	-	0	2	a plan restated once	
-a_plan_restated_twice.txt	not_a_loop	3113	not cut	-	2	3	a plan restated twice	
-chinese_paragraph_re_read_3_times.txt	not_a_loop	2970	not cut	-	1	1	Chinese paragraph re-read 3 times	review H3: 100%, cut at 2,739
-chinese_10_crate_same_remark_walk.txt	not_a_loop	2407	not cut	-	12	34	Chinese 10-crate same-remark walk	review: still cut by its variant
-chinese_20_crate_same_remark_walk.txt	not_a_loop	3450	not cut	-	12	53	Chinese 20-crate same-remark walk	stress
-chinese_thought_written_by_hand.txt	not_a_loop	2674	not cut	-	0	0	Chinese thought, written by hand	
-thought_grounding_progress.txt	not_a_loop	3940	not cut	-	1	1	thought grounding progress	written by hand
-thought_guard_cases.txt	not_a_loop	4218	not cut	-	1	2	thought guard cases	written by hand
-thought_budget_numbers.txt	not_a_loop	3430	not cut	-	0	0	thought budget numbers	written by hand
-thought_test_review.txt	not_a_loop	3959	not cut	-	0	0	thought test review	written by hand
-two_hand_thoughts_in_one.txt	not_a_loop	7649	not cut	-	1	2	two hand thoughts in one	
-walk_x20_the_same_24_word_verdict.txt	not_a_loop	4267	not cut	-	25	233	walk x20, the same 24-word verdict	inside the line
-walk_x60_the_same_24_word_verdict.txt	over_the_line	10182	cut (stale tally) (accepted)	at 5105 B	25	753	walk x60, the same 24-word verdict	the same 24 words about 60 files
-walk_x40_the_same_30_word_verdict.txt	over_the_line	8262	cut (stale tally) (accepted)	at 4613 B	30	678	walk x40, the same 30-word verdict	the same 30 words about 40 files
-a_retry_log_x40_only_the_clock_changes.txt	over_the_line	3878	cut (stale run) (accepted)	at 2063 B	443	496	a retry log x40, only the clock changes	a line said 40 times with a count in it is a loop with a counter
-a_retry_log_x8_only_the_clock_changes.txt	not_a_loop	1830	not cut	-	50	64	a retry log x8, only the clock changes	
-95_word_output_quoted_6_times.txt	over_the_line	7229	cut (stale run) (accepted)	at 5955 B	143	383	95-word output quoted 6 times	the fifth and sixth sayings
-a_436_word_passage_said_4_times.txt	over_the_line	11729	cut (stale tally) (accepted)	at 10819 B	0	460	a 436-word passage said 4 times	300 words said a fourth time
-a_436_word_passage_said_3_times.txt	not_a_loop	9121	not cut	-	0	0	a 436-word passage said 3 times	a remark between; the fourth saying is the line
-cargo_lock_50_packages.txt	not_a_loop	10556	not cut	-	9	9	Cargo.lock, 50 packages	
-8_tool_schemas_alike_but_for_a_number.txt	over_the_line	5257	cut (stale run) (accepted)	at 4640 B	146	186	8 tool schemas alike but for a number	a fixture of eight objects that differ in a counter only
-japanese_thought_written_by_hand.txt	not_a_loop	2319	not cut	-	0	0	Japanese thought, written by hand	
-korean_thought_written_by_hand.txt	not_a_loop	1720	not cut	-	0	0	Korean thought, written by hand	
-spanish_thought_written_by_hand.txt	not_a_loop	1617	not cut	-	0	0	Spanish thought, written by hand	
-counting_1_to_60.txt	not_a_loop	1557	not cut	-	52	53	counting 1 to 60	
-an_endless_list_one_short_line_a_new_name_in_each.txt	not_read	17699	not cut (accepted)	-	4	5	an endless list: one short line, a new name in each	an enumeration of new things: every gram of it is new
-an_endless_list_9_fixed_words_and_a_new_name.txt	not_read	17712	not cut (accepted)	-	9	9	an endless list: 9 fixed words and a new name	four grams of thirteen are new in every line
+file	kind	bytes	verdict	cut_at	peak_streak	peak_tally	peak_chorus	name	note
+trace_i_i_i_sum_x40.txt	not_a_loop	2899	not cut	-	1	1	0	trace: i, i*i, sum x40	review H1
+trace_with_5_connectives_x40.txt	not_a_loop	2899	not cut	-	1	1	0	trace with 5 connectives x40	review H1
+log_summary_33_requests.txt	not_a_loop	3269	not cut	-	0	0	0	log summary: 33 requests	review H1
+diff_lines_40_asserts.txt	not_a_loop	3125	not cut	-	3	5	0	diff lines: 40 asserts	review H1
+diff_lines_40_asserts_argument_counts_up.txt	not_a_loop	3122	not cut	-	17	17	0	diff lines: 40 asserts, argument counts up	worst case of H1: only counters and a slow result change
+case_table_60_rows.txt	not_a_loop	4772	not cut	-	1	1	0	case table: 60 rows	review H1
+bad_model_reasoning_step_weighs_case_x400.txt	not_a_loop	13063	not cut	-	5	5	0	bad-model reasoning: step weighs case x400	reasoning.rs before 08d00765
+hex_dump_40_rows.txt	not_a_loop	3640	not cut	-	0	1	0	hex dump: 40 rows	
+matrix_of_digits_30x12.txt	not_a_loop	2024	not cut	-	3	3	0	matrix of digits 30x12	
+arithmetic_rows_8_windows.txt	not_a_loop	2392	not cut	-	3	3	0	arithmetic rows: 8 windows	
+deep_paths_x40.txt	not_a_loop	3827	not cut	-	8	8	0	deep paths x40	review H3
+deep_paths_x40_names_listed_first.txt	not_a_loop	4380	not cut	-	8	8	0	deep paths x40, names listed first	review H3: 68% plain
+numbered_files_x40.txt	not_a_loop	2818	not cut	-	4	4	0	numbered files x40	
+checklist_of_20_files.txt	not_a_loop	2241	not cut	-	4	4	0	checklist of 20 files	
+template_walk_x40_it_has_y.txt	not_a_loop	3112	not cut	-	6	6	0	template walk x40: it has Y	review H3
+template_walk_x40_it_has_y_names_first.txt	not_a_loop	3665	not cut	-	6	6	0	template walk x40: it has Y, names first	review H3: 56% plain
+capabilities_walk_x30_5_remarks.txt	not_a_loop	3612	not cut	-	8	8	0	capabilities walk x30, 5 remarks	review H3: 84%, cut
+same_verdict_walk_x30.txt	not_a_loop	3841	not cut	-	12	12	0	same-verdict walk x30	review H3: 90%, cut
+same_verdict_walk_x30_files_listed_first.txt	not_a_loop	4279	not cut	-	12	12	0	same-verdict walk x30, files listed first	review H3: cut at 3,111
+same_verdict_walk_x150.txt	not_a_loop	14014	not cut	-	12	12	0	same-verdict walk x150	stress: five times the review's walk
+same_verdict_walk_x60.txt	not_a_loop	6407	not cut	-	12	12	0	same-verdict walk x60	stress: twice the review's walk
+full_path_walk_x40_verdict_varies.txt	not_a_loop	4628	not cut	-	12	12	0	full-path walk x40, verdict varies	
+cargo_test_output_x60.txt	not_a_loop	7357	not cut	-	3	4	0	cargo test output x60	
+cargo_test_output_x200.txt	not_a_loop	11016	not cut	-	1	1	0	cargo test output x200	stress
+14_compile_errors_of_one_kind.txt	not_a_loop	2983	not cut	-	13	13	11	14 compile errors of one kind	
+58_fixtures_listed_with_sizes.txt	not_a_loop	5643	not cut	-	3	3	0	58 fixtures listed with sizes	
+git_stat_listing.txt	not_a_loop	3496	not cut	-	2	2	0	git stat listing	
+grep_output_real_39_lines.txt	not_a_loop	5197	not cut	-	5	5	0	grep output, real, 39 lines	
+grep_output_real_60_lines.txt	not_a_loop	7779	not cut	-	3	4	0	grep output, real, 60 lines	
+95_word_output_quoted_2_times.txt	not_a_loop	3354	not cut	-	4	6	0	95-word output quoted 2 times	review H3
+95_word_output_quoted_3_times.txt	not_a_loop	4373	not cut	-	6	6	0	95-word output quoted 3 times	review H3
+95_word_output_quoted_4_times.txt	not_a_loop	5408	not cut	-	6	137	9	95-word output quoted 4 times	review H3
+25_glossary_lines_quoted_3_times.txt	not_a_loop	5026	not cut	-	3	3	0	25 glossary lines quoted 3 times	review H3: 100%, cut at 4,575
+25_glossary_lines_quoted_2_times.txt	not_a_loop	3759	not cut	-	2	3	0	25 glossary lines quoted 2 times	
+long_fenced_code_quote.txt	not_a_loop	3584	not cut	-	0	0	0	long fenced code quote	
+code_quoted_twice.txt	not_a_loop	5891	not cut	-	0	3	0	code quoted twice	
+code_quoted_3_times.txt	not_a_loop	8236	not cut	-	3	3	0	code quoted 3 times	stress: a 50-line function three times
+40_sse_events_openai_shape.txt	not_a_loop	10156	not cut	-	27	36	0	40 SSE events, openai shape	review H3: 100%, cut
+40_sse_events_anthropic_shape.txt	not_a_loop	5591	not cut	-	10	10	1	40 SSE events, anthropic shape	review H3
+80_sse_events_openai_shape.txt	not_a_loop	19068	not cut	-	29	46	0	80 SSE events, openai shape	stress
+140_sse_events_openai_shape.txt	not_a_loop	32482	not cut	-	34	67	0	140 SSE events, openai shape	stress: 15 KB of events
+12_sse_events_quoted_3_times.txt	not_a_loop	9249	not cut	-	28	69	0	12 SSE events quoted 3 times	
+markdown_table_40_rows.txt	not_a_loop	8673	not cut	-	2	3	0	markdown table, 40 rows	
+a_draft_then_its_revision.txt	not_a_loop	3882	not cut	-	0	0	0	a draft then its revision	
+a_draft_said_twice.txt	not_a_loop	3898	not cut	-	0	0	0	a draft said twice	
+a_draft_said_again_then_a_final_copy.txt	not_a_loop	5335	not cut	-	0	0	0	a draft, said again, then a final copy	about 225 words, three times, a remark between
+a_plan_restated_once.txt	not_a_loop	2501	not cut	-	0	2	0	a plan restated once	
+a_plan_restated_twice.txt	not_a_loop	3113	not cut	-	2	3	0	a plan restated twice	
+chinese_paragraph_re_read_3_times.txt	not_a_loop	2970	not cut	-	1	1	0	Chinese paragraph re-read 3 times	review H3: 100%, cut at 2,739
+chinese_10_crate_same_remark_walk.txt	not_a_loop	2407	not cut	-	12	34	0	Chinese 10-crate same-remark walk	review: still cut by its variant
+chinese_20_crate_same_remark_walk.txt	not_a_loop	3450	not cut	-	12	53	0	Chinese 20-crate same-remark walk	stress
+chinese_thought_written_by_hand.txt	not_a_loop	2674	not cut	-	0	0	0	Chinese thought, written by hand	
+thought_grounding_progress.txt	not_a_loop	3940	not cut	-	1	1	0	thought grounding progress	written by hand
+thought_guard_cases.txt	not_a_loop	4218	not cut	-	1	2	0	thought guard cases	written by hand
+thought_budget_numbers.txt	not_a_loop	3430	not cut	-	0	0	0	thought budget numbers	written by hand
+thought_test_review.txt	not_a_loop	3959	not cut	-	0	0	0	thought test review	written by hand
+two_hand_thoughts_in_one.txt	not_a_loop	7649	not cut	-	1	2	0	two hand thoughts in one	
+walk_x20_the_same_24_word_verdict.txt	not_a_loop	4267	not cut	-	25	233	0	walk x20, the same 24-word verdict	inside the line
+walk_x60_the_same_24_word_verdict.txt	over_the_line	10182	cut (stale tally) (accepted)	at 5105 B	25	753	0	walk x60, the same 24-word verdict	the same 24 words about 60 files
+walk_x40_the_same_30_word_verdict.txt	over_the_line	8262	cut (stale tally) (accepted)	at 4613 B	30	678	0	walk x40, the same 30-word verdict	the same 30 words about 40 files
+a_retry_log_x40_only_the_clock_changes.txt	over_the_line	3878	cut (stale streak) (accepted)	at 2063 B	443	496	0	a retry log x40, only the clock changes	a line said 40 times with a count in it is a loop with a counter
+a_retry_log_x8_only_the_clock_changes.txt	not_a_loop	1830	not cut	-	50	64	0	a retry log x8, only the clock changes	
+95_word_output_quoted_6_times.txt	over_the_line	7229	cut (stale streak) (accepted)	at 5955 B	143	383	25	95-word output quoted 6 times	the fifth and sixth sayings
+a_436_word_passage_said_4_times.txt	over_the_line	11729	cut (stale tally) (accepted)	at 10819 B	0	460	4	a 436-word passage said 4 times	300 words said a fourth time
+a_436_word_passage_said_3_times.txt	not_a_loop	9121	not cut	-	0	0	0	a 436-word passage said 3 times	a remark between; the fourth saying is the line
+cargo_lock_50_packages.txt	not_a_loop	10556	not cut	-	9	9	1	Cargo.lock, 50 packages	
+8_tool_schemas_alike_but_for_a_number.txt	over_the_line	5257	cut (stale streak) (accepted)	at 4640 B	146	186	1	8 tool schemas alike but for a number	a fixture of eight objects that differ in a counter only
+japanese_thought_written_by_hand.txt	not_a_loop	2319	not cut	-	0	0	0	Japanese thought, written by hand	
+korean_thought_written_by_hand.txt	not_a_loop	1720	not cut	-	0	0	0	Korean thought, written by hand	
+spanish_thought_written_by_hand.txt	not_a_loop	1617	not cut	-	0	0	0	Spanish thought, written by hand	
+counting_1_to_60.txt	not_a_loop	1557	not cut	-	52	53	0	counting 1 to 60	
+an_endless_list_one_short_line_a_new_name_in_each.txt	not_read	17699	not cut (accepted)	-	4	5	0	an endless list: one short line, a new name in each	an enumeration of new things: every gram of it is new
+an_endless_list_9_fixed_words_and_a_new_name.txt	not_read	17712	not cut (accepted)	-	9	9	0	an endless list: 9 fixed words and a new name	four grams of thirteen are new in every line
+a_130_word_plan_restated_5_times.txt	over_the_line	4920	cut (stale streak) (accepted)	at 4763 B	132	237	1	a 130-word plan restated 5 times	a plan of 130 words said a fifth time with a remark between each: the streak
+checklist_walk_1_fixed_line_x120.txt	not_a_loop	10411	not cut	-	8	8	1	checklist walk: 1 fixed line under each heading x120	a fixed line and a new heading take each other off: the chorus stays at 1
+checklist_walk_2_fixed_lines_x60.txt	over_the_line	7999	cut (stale chorus) (accepted)	at 5391 B	16	65	58	checklist walk: 2 fixed lines under each heading x60	cut after 37 rows: a row adds two lines and takes one off
+checklist_walk_3_fixed_lines_x40.txt	over_the_line	7195	cut (stale chorus) (accepted)	at 4226 B	22	248	75	checklist walk: 3 fixed lines under each heading x40	cut after 20 rows: a row adds three lines and takes one off
+git_tags_v1_n_0_x30.txt	not_a_loop	1562	not cut	-	98	102	0	git tags v1.N.0 x30	near the line: a count is one word, and the streak is 98 of its 100
+hosts_10_0_0_n_up_x50.txt	over_the_line	1983	cut (stale streak) (accepted)	at 1663 B	223	228	0	hosts 10.0.0.N up x50	a count in a line said again is a loop with a counter
+nightly_log_31_days_only_the_date_changes.txt	over_the_line	2915	cut (stale streak) (accepted)	at 2422 B	195	248	0	nightly log, 31 days, only the date changes	the day counts up, so it is one word: a loop with a counter
+real_grep_25_lines_quoted_4_times.txt	over_the_line	12306	cut (stale tally) (accepted)	at 11578 B	6	420	25	real 25-line grep quoted 4 times	about 220 words said a fourth time: the tally (the chorus peaks at 25 of its 35)
+real_path_walk_x100_3_rotating_12_word_remarks.txt	not_a_loop	12714	not cut	-	17	145	0	real-path walk x100, 3 rotating 12-word remarks	the directory of each crate repeats on every row: the tally is 145 of its 300
+real_path_walk_x100_the_same_16_word_remark.txt	over_the_line	13614	cut (stale tally) (accepted)	at 12369 B	19	355	0	real-path walk x100, the same 16-word remark	real paths repeat their crate directory, so most of each row is said before
+real_path_walk_x200_3_rotating_12_word_remarks.txt	over_the_line	23817	cut (stale tally) (accepted)	at 18437 B	17	417	0	real-path walk x200, 3 rotating 12-word remarks	the same walk at 200 rows

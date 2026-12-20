@@ -20,26 +20,38 @@
 //! - each **gram**, [`StalePolicy::gram`] words in a row, is hashed and
 //!   counted.
 //!
-//! Two bars read the grams, and either stops a thought:
+//! Three bars read the text, and any of them stops a thought:
 //!
-//! - **the run**: [`StalePolicy::run_words`] words in a row, each closing a
-//!   gram the text had said [`StalePolicy::run_said`] times already. Nothing
-//!   new may stand in it, so it is the same lines again, whatever the line
-//!   breaks, the blank lines and the counter do. A walk over files with one
-//!   sentence for each never makes it: the name in each row is a gram not
+//! - **the streak**: [`StalePolicy::streak_words`] words in a row, each closing
+//!   a gram the text had said [`StalePolicy::streak_said`] times already.
+//!   Nothing new may stand in it, so it is the same lines again, whatever the
+//!   line breaks, the blank lines and the counter do. A walk over files with
+//!   one sentence for each never makes it: the name in each row is a gram not
 //!   said before;
 //! - **the tally**: a gram said [`StalePolicy::tally_said`] times already adds
 //!   a word, any other takes [`StalePolicy::tally_cost`] away, never under
 //!   nothing, and the bar is [`StalePolicy::tally_words`]. It reads the loops
 //!   that keep saying a little that is new (a name in each copy, phrasings
 //!   taking turns), and needs them to go on: a walk, a table or a quote ends
-//!   before the bar, and where more than one gram in four is new the tally
-//!   does not rise at all.
+//!   before the bar, and where one gram in four or more is not yet said three
+//!   times the tally does not rise at all;
+//! - **the chorus**: the same, a line at a time. A complete line of
+//!   [`StalePolicy::chorus_words`] words or more (its words as the grams read
+//!   them, numbers as written) is hashed and counted. A line the text had
+//!   said [`StalePolicy::chorus_said`] times already adds one to the score, a
+//!   line never said before takes one off, a line said once or twice leaves it
+//!   as it is, and the bar is [`StalePolicy::chorus_bar`]. It reads what the
+//!   grams cannot: a short fixed block with a thing or two that is new in
+//!   each copy (a name, a path, a counter by two, a hash), where the new
+//!   words are too few for the tally and the lines never stand together
+//!   for the streak. A walk with a fixed line or two under each heading is cut
+//!   all the same, after a few dozen rows.
 //!
-//! A word is judged when the character that ends it arrives, so the verdict
-//! (where it fires, from where the loop is) is the same whatever size the
-//! pieces of the stream are. The cost is two hashes and one count per word,
-//! and no more than [`MAX_GRAMS`] counts are kept at once.
+//! A word is judged when the character that ends it arrives, and a line when
+//! its newline does, so the verdict (where it fires, from where the loop is)
+//! is the same whatever size the pieces of the stream are. The cost is two
+//! hashes and one count per word, one count per line, and no more than
+//! [`MAX_GRAMS`] gram counts and [`MAX_LINES`] line counts are kept at once.
 //!
 //! [`StalePolicy::THINKING`] cuts a thought. [`StalePolicy::REPLY`] is read
 //! for the trace only and never cuts, as the reply's cost of a false cut is
@@ -56,6 +68,12 @@ use super::watch_report::StalePeak;
 /// the same words again and again.
 pub(in crate::run) const MAX_WORD_CHARS: usize = 16;
 
+/// The bytes a word holds at most, whichever of this and [`MAX_WORD_CHARS`]
+/// comes first. A flood of a letter that takes three or four bytes (`Ⅻ`, `🅰`)
+/// is a word every ten or eight characters, as the same flood of `a` is a word
+/// every sixteen, and costs about the same few kilobytes.
+pub(in crate::run) const MAX_WORD_BYTES: usize = 32;
+
 /// The numbers a count is looked for in: the latest ones said. A copy of a
 /// loop with a counter in it seldom holds more numbers than this between two
 /// values of the counter.
@@ -67,10 +85,17 @@ pub(in crate::run) const COUNT_MEMORY: usize = 6;
 /// begins later is counted from its own start.
 pub(in crate::run) const MAX_GRAMS: usize = 1 << 16;
 
+/// The different lines whose counts are kept at once; at this many the counts
+/// start again, as the grams' do.
+pub(in crate::run) const MAX_LINES: usize = 1 << 14;
+
 /// What a word counts for where words are counted, in halves of a word; a
 /// character of a script written without spaces counts [`WIDE_HALVES`].
 const WORD_HALVES: usize = 2;
 const WIDE_HALVES: usize = 1;
+
+/// The score at which a thought's chorus fires, in lines.
+const CHORUS_BAR: usize = 35;
 
 /// How a run of digits is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,10 +114,10 @@ pub(in crate::run) struct StalePolicy {
     pub(in crate::run) gram: usize,
     /// How a number is read.
     pub(in crate::run) numbers: Numbers,
-    /// The run is of grams the text had said at least this many times.
-    pub(in crate::run) run_said: u8,
-    /// The words in a row that make the run.
-    pub(in crate::run) run_words: usize,
+    /// The streak is of grams the text had said at least this many times.
+    pub(in crate::run) streak_said: u8,
+    /// The words in a row that make the streak.
+    pub(in crate::run) streak_words: usize,
     /// The tally rises with a gram the text had said at least this many
     /// times.
     pub(in crate::run) tally_said: u8,
@@ -100,6 +125,13 @@ pub(in crate::run) struct StalePolicy {
     pub(in crate::run) tally_cost: usize,
     /// The words at which the tally fires.
     pub(in crate::run) tally_words: usize,
+    /// The words a line holds at least to be counted by the chorus.
+    pub(in crate::run) chorus_words: usize,
+    /// The chorus rises with a line the text had said at least this many
+    /// times.
+    pub(in crate::run) chorus_said: u8,
+    /// The score at which the chorus fires, in lines.
+    pub(in crate::run) chorus_bar: usize,
 }
 
 impl StalePolicy {
@@ -108,11 +140,14 @@ impl StalePolicy {
     pub(in crate::run) const THINKING: Self = Self {
         gram: 4,
         numbers: Numbers::CountsFolded,
-        run_said: 4,
-        run_words: 100,
+        streak_said: 4,
+        streak_words: 100,
         tally_said: 3,
         tally_cost: 3,
         tally_words: 300,
+        chorus_words: 3,
+        chorus_said: 3,
+        chorus_bar: CHORUS_BAR,
     };
 
     /// A reply, which is only recorded, against the same bars: numbers count
@@ -127,8 +162,9 @@ impl StalePolicy {
 /// The bar of the meter that was reached.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::run) enum StaleBar {
-    Run,
+    Streak,
     Tally,
+    Chorus,
 }
 
 /// The meter fired: the text is going round.
@@ -137,12 +173,12 @@ pub(in crate::run) struct StaleFire {
     /// The bar that was reached.
     pub(in crate::run) bar: StaleBar,
     /// Where the stale stretch began: the byte at which the first word of
-    /// the run began, or the word with which the tally last rose from
-    /// nothing.
+    /// the streak began, or the word or line with which the tally or the
+    /// chorus last rose from nothing.
     pub(in crate::run) from: usize,
     /// The byte after the character that made the verdict.
     pub(in crate::run) detected: usize,
-    /// The words the bar counted.
+    /// What the bar counted: words, or for the chorus lines.
     pub(in crate::run) words: usize,
 }
 
@@ -162,7 +198,7 @@ impl Class {
             Self::Wide
         } else if ch.is_alphabetic() || ch == '_' {
             Self::Letter
-        } else if ch.is_ascii_digit() {
+        } else if ch.is_numeric() {
             Self::Digit
         } else {
             Self::Other
@@ -198,32 +234,68 @@ fn hash_of<T: Hash + ?Sized>(value: &T) -> u64 {
     hasher.finish()
 }
 
-/// A bar's score, in halves of a word, where the stretch it counts began,
-/// and the highest it has been.
+/// A bar's score, where the stretch it counts began, and the highest it has
+/// been. The streak and the tally count in halves of a word, the chorus in
+/// lines.
 #[derive(Debug, Clone, Copy, Default)]
 struct Score {
-    halves: usize,
+    amount: usize,
     from: usize,
     peak: usize,
     peak_at: usize,
 }
 
 impl Score {
-    /// A gram that counts for the bar, its last word begun at `at`.
-    fn rise(&mut self, halves: usize, at: usize) {
-        if self.halves == 0 {
+    /// A gram or a line that counts for the bar, begun at `at`.
+    fn rise(&mut self, amount: usize, at: usize) {
+        if self.amount == 0 {
             self.from = at;
         }
-        self.halves += halves;
-        if self.halves > self.peak {
-            self.peak = self.halves;
+        self.amount += amount;
+        if self.amount > self.peak {
+            self.peak = self.amount;
             self.peak_at = at;
         }
     }
 
-    /// A gram that counts against it.
-    fn fall(&mut self, halves: usize) {
-        self.halves = self.halves.saturating_sub(halves);
+    /// A gram or a line that counts against it.
+    fn fall(&mut self, amount: usize) {
+        self.amount = self.amount.saturating_sub(amount);
+    }
+
+    /// The fire of `bar`, when the score is at `bar_amount` or more, `detected`
+    /// bytes in; the fire reports the score in words, so `unit` is how many of
+    /// the score's units make one (2 halves a word, 1 for the chorus's lines).
+    fn fires(
+        &self,
+        bar: StaleBar,
+        bar_amount: usize,
+        detected: usize,
+        unit: usize,
+    ) -> Option<StaleFire> {
+        (self.amount >= bar_amount).then_some(StaleFire {
+            bar,
+            from: self.from,
+            detected,
+            words: self.amount / unit,
+        })
+    }
+}
+
+/// The line being read: its words, hashed together as written, and where it
+/// began.
+#[derive(Debug, Clone, Copy, Default)]
+struct Line {
+    hash: u64,
+    halves: usize,
+    at: usize,
+}
+
+impl Line {
+    /// The line goes on with a word (its text hashed as written).
+    fn push(&mut self, word: u64, halves: usize) {
+        self.hash = (self.hash.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
+        self.halves += halves;
     }
 }
 
@@ -231,7 +303,7 @@ impl Score {
 /// ([module](self)).
 pub(in crate::run) struct StaleMeter {
     policy: StalePolicy,
-    /// The word being read, its class and where it began.
+    /// The word being read, its class, its bytes and where it began.
     word: String,
     word_chars: usize,
     class: Class,
@@ -246,8 +318,12 @@ pub(in crate::run) struct StaleMeter {
     numbers: VecDeque<u64>,
     /// How many times each gram has been said.
     said: HashMap<u64, u8>,
-    run: Score,
+    /// How many times each line has been said.
+    said_lines: HashMap<u64, u8>,
+    line: Line,
+    streak: Score,
     tally: Score,
+    chorus: Score,
 }
 
 impl StaleMeter {
@@ -263,8 +339,11 @@ impl StaleMeter {
             recent: VecDeque::new(),
             numbers: VecDeque::new(),
             said: HashMap::new(),
-            run: Score::default(),
+            said_lines: HashMap::new(),
+            line: Line::default(),
+            streak: Score::default(),
             tally: Score::default(),
+            chorus: Score::default(),
         }
     }
 
@@ -276,7 +355,9 @@ impl StaleMeter {
             let at = self.seen_bytes;
             self.seen_bytes += ch.len_utf8();
             let class = Class::of(ch);
-            if class != self.class || class == Class::Wide || self.word_chars >= MAX_WORD_CHARS {
+            let full = self.word_chars >= MAX_WORD_CHARS
+                || self.word.len() + ch.len_utf8() > MAX_WORD_BYTES;
+            if class != self.class || class == Class::Wide || full {
                 if let Some(found) = self.end_word(self.seen_bytes) {
                     fire = fire.or(Some(found));
                 }
@@ -286,7 +367,14 @@ impl StaleMeter {
             match class {
                 Class::Letter => self.word.extend(ch.to_lowercase()),
                 Class::Digit | Class::Wide => self.word.push(ch),
-                Class::Other => continue,
+                Class::Other => {
+                    if ch == '\n' {
+                        if let Some(found) = self.end_line(self.seen_bytes) {
+                            fire = fire.or(Some(found));
+                        }
+                    }
+                    continue;
+                }
             }
             self.word_chars += 1;
         }
@@ -294,11 +382,16 @@ impl StaleMeter {
     }
 
     /// The text goes on at byte `at` of the stream, the bytes between not
-    /// read (a reply's lines that are not prose). The word being read ends.
+    /// read (a reply's lines that are not prose). The word being read ends,
+    /// and the line begins again.
     pub(in crate::run) fn skip_to(&mut self, at: usize) {
         self.end_word(self.seen_bytes);
         self.class = Class::Other;
         self.seen_bytes = at;
+        self.line = Line {
+            at,
+            ..Line::default()
+        };
     }
 
     /// Words ended so far.
@@ -307,21 +400,25 @@ impl StaleMeter {
         self.words
     }
 
-    /// The longest run and the highest tally seen, in words, and where;
-    /// `None` while neither bar has counted a word.
+    /// The longest streak, the highest tally and the highest chorus seen, in
+    /// words (the chorus in lines), and where; `None` while no bar has
+    /// counted anything.
     pub(in crate::run) fn peak(&self) -> Option<StalePeak> {
-        (self.run.peak > 0 || self.tally.peak > 0).then_some(StalePeak {
-            run: self.run.peak / WORD_HALVES,
-            run_at: self.run.peak_at,
+        (self.streak.peak > 0 || self.tally.peak > 0 || self.chorus.peak > 0).then_some(StalePeak {
+            streak: self.streak.peak / WORD_HALVES,
+            streak_at: self.streak.peak_at,
             tally: self.tally.peak / WORD_HALVES,
             tally_at: self.tally.peak_at,
+            chorus: self.chorus.peak,
+            chorus_at: self.chorus.peak_at,
         })
     }
 
     /// Forget the peaks (the text read so far is not the stream's own).
     pub(in crate::run) fn forget_peak(&mut self) {
-        self.run.peak = 0;
+        self.streak.peak = 0;
         self.tally.peak = 0;
+        self.chorus.peak = 0;
     }
 
     /// The word being read ended, and `detected` bytes of the text were read
@@ -330,10 +427,17 @@ impl StaleMeter {
         if self.word.is_empty() {
             return None;
         }
-        let word = self.word_hash();
+        let written = hash_of(self.word.as_str());
+        let word = self.gram_word(written);
         self.word.clear();
         self.word_chars = 0;
         self.words += 1;
+        let halves = if self.class == Class::Wide {
+            WIDE_HALVES
+        } else {
+            WORD_HALVES
+        };
+        self.line.push(written, halves);
         self.recent.push_back(word);
         if self.recent.len() > self.policy.gram {
             self.recent.pop_front();
@@ -342,46 +446,65 @@ impl StaleMeter {
             return None;
         }
         let said = self.count_gram(hash_of(&self.recent));
-        let halves = if self.class == Class::Wide {
-            WIDE_HALVES
+        if said >= self.policy.streak_said {
+            self.streak.rise(halves, self.word_at);
         } else {
-            WORD_HALVES
-        };
-        if said >= self.policy.run_said {
-            self.run.rise(halves, self.word_at);
-        } else {
-            self.run.halves = 0;
+            self.streak.amount = 0;
         }
         if said >= self.policy.tally_said {
             self.tally.rise(halves, self.word_at);
         } else {
             self.tally.fall(halves * self.policy.tally_cost);
         }
-        let reached = |score: &Score, words: usize| score.halves >= words * WORD_HALVES;
-        let (bar, score) = if reached(&self.run, self.policy.run_words) {
-            (StaleBar::Run, self.run)
-        } else if reached(&self.tally, self.policy.tally_words) {
-            (StaleBar::Tally, self.tally)
-        } else {
-            return None;
-        };
-        Some(StaleFire {
-            bar,
-            from: score.from,
-            detected,
-            words: score.halves / WORD_HALVES,
-        })
+        self.streak
+            .fires(
+                StaleBar::Streak,
+                self.policy.streak_words * WORD_HALVES,
+                detected,
+                WORD_HALVES,
+            )
+            .or_else(|| {
+                self.tally.fires(
+                    StaleBar::Tally,
+                    self.policy.tally_words * WORD_HALVES,
+                    detected,
+                    WORD_HALVES,
+                )
+            })
     }
 
-    /// The hash of the word being read: its letters, or for a number that
-    /// counts up where counts are folded, one hash whatever the number.
-    fn word_hash(&mut self) -> u64 {
-        if self.class != Class::Digit || self.policy.numbers == Numbers::AsWritten {
-            return hash_of(self.word.as_str());
+    /// A newline arrived, `detected` bytes in: judge the line it ends.
+    fn end_line(&mut self, detected: usize) -> Option<StaleFire> {
+        let line = std::mem::replace(
+            &mut self.line,
+            Line {
+                at: detected,
+                ..Line::default()
+            },
+        );
+        if line.halves < self.policy.chorus_words * WORD_HALVES {
+            return None;
         }
-        // (A word is at most sixteen digits, so it is a `u64`.)
+        let said = Self::count(&mut self.said_lines, MAX_LINES, line.hash);
+        if said >= self.policy.chorus_said {
+            self.chorus.rise(1, line.at);
+        } else if said == 0 {
+            self.chorus.fall(1);
+        }
+        self.chorus
+            .fires(StaleBar::Chorus, self.policy.chorus_bar, detected, 1)
+    }
+
+    /// The hash of the word being read as the grams take it, `written` being
+    /// the hash of its text: for a number that counts up where counts are
+    /// folded, one hash whatever the number.
+    fn gram_word(&mut self, written: u64) -> u64 {
+        if self.class != Class::Digit || self.policy.numbers == Numbers::AsWritten {
+            return written;
+        }
+        // (A number with a digit that is not ASCII is not one that counts.)
         let Ok(value) = self.word.parse::<u64>() else {
-            return hash_of(self.word.as_str());
+            return written;
         };
         let counts = value
             .checked_sub(1)
@@ -394,23 +517,29 @@ impl StaleMeter {
             // No word is punctuation, so no word hashes as this does.
             hash_of("#")
         } else {
-            hash_of(self.word.as_str())
+            written
         }
     }
 
     /// Count `gram` as said once more: how many times it had been said.
     fn count_gram(&mut self, gram: u64) -> u8 {
-        if let Some(count) = self.said.get_mut(&gram) {
+        Self::count(&mut self.said, MAX_GRAMS, gram)
+    }
+
+    /// Count `key` as said once more in `counts`: how many times it had been
+    /// said. At `capacity` different keys the counts start again, so the
+    /// meter's memory is bounded and a loop that begins this late is still
+    /// counted, from its own start.
+    fn count(counts: &mut HashMap<u64, u8>, capacity: usize, key: u64) -> u8 {
+        if let Some(count) = counts.get_mut(&key) {
             let before = *count;
             *count = count.saturating_add(1);
             return before;
         }
-        // Full: the counts start again, so the meter's memory is bounded and
-        // a loop that begins this late is still counted, from its own start.
-        if self.said.len() >= MAX_GRAMS {
-            self.said.clear();
+        if counts.len() >= capacity {
+            counts.clear();
         }
-        self.said.insert(gram, 1);
+        counts.insert(key, 1);
         0
     }
 }

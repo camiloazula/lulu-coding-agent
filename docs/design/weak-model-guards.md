@@ -56,7 +56,8 @@ Two stops are not retries of an unfinished reply:
 
 - A thought past its limit, or one that loops (a block of lines said a third
   time back to back, a hundred words in a row it has already said four times,
-  a tally of what it keeps saying that reaches 300 words, or 2 KB with no
+  a tally of what it keeps saying that reaches 300 words, a chorus of fixed
+  lines coming round with something new in each copy that reaches 35 lines, or 2 KB with no
   letter or digit: `ThoughtWatch`, [engines.md](engines.md), "A thought
   that repeats itself is stopped before its limit"), on any engine (the watch is
   armed whether or not a limit is). Where

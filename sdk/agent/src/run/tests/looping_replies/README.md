@@ -40,9 +40,9 @@ prose each time the watch cuts), so no block of lines comes round three times, a
 carry a rising number, so no line is said twice. No rule of the reply's reads them: one
 that did made false cuts. (The reply's stale meter, which only records, sees them.)
 Fed as thoughts, where a false cut costs a retry and not the rest of an answer, the
-thought watch's stale meter cuts both: the restarted list by its tally, 11 KB after the
-third pass of it began (each pass says a little that is new, and the tally waits for what
-falls away from it), and the two lines counting up by its run, about 900 bytes in
+thought watch's stale meter cuts both: the restarted list by its chorus, 11 KB after the
+third pass of it began (each pass says a little that is new, and the score waits for what
+falls away from it), and the two lines counting up by its streak, about 900 bytes in
 (`run/stream/thought_watch/tests/catches.rs`). The words and definitions are the only content (nothing to
 redact); the files are as received, with no trailing newline.
 

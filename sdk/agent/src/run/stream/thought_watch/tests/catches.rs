@@ -3,6 +3,7 @@
 //! thought is kept up to.
 
 use super::bar::counting_incident;
+use super::chorus::chorus_loops;
 use super::shapes::{floods, loops, unbroken_runs, LEAD_GROUNDING};
 use super::*;
 
@@ -37,9 +38,11 @@ fn every_shape_the_exact_rule_missed_is_cut() {
     }
 }
 
-/// Each bar names itself: the loops that name a new thing in each copy, or
-/// whose phrasing takes turns, are the tally's; the ones that say a block
-/// again, with a counter, a line break or a word that moves, are the run's.
+/// Each bar names itself: the loops of long lines that name a new thing in
+/// each copy, or whose phrasing takes turns, are the tally's; the short block
+/// with a thing or two that is new in each copy is the chorus's; the ones that
+/// say a block again, with a counter, a line break or a word that moves, are
+/// the streak's.
 #[test]
 fn a_cut_names_the_bar_that_reached_it() {
     let rule_of = |name: &str| {
@@ -51,20 +54,29 @@ fn a_cut_names_the_bar_that_reached_it() {
         cut_of(&shape.text).expect("a cut").0.rule
     };
     for name in [
-        "3 short lines + a new name each copy",
         "3 long lines + a new name each copy",
-        "a new name every 2nd copy",
         "counter + new name + blank jitter",
-        "incident-like spiral, lockfile name",
-        "a spelled ordinal per copy",
         "a paraphrase spiral",
         "Chinese paraphrase spiral",
     ] {
         assert_eq!(rule_of(name), RepeatRule::StaleTally, "{name}");
     }
+    let chorus = chorus_loops();
+    assert_eq!(chorus.len(), 11);
+    for name in [
+        "3 short lines + a new name each copy",
+        "a new name every 2nd copy",
+        "incident-like spiral, lockfile name",
+        "a spelled ordinal per copy",
+        "one word changes",
+    ]
+    .into_iter()
+    .chain(chorus.iter().map(|shape| shape.name.as_str()))
+    {
+        assert_eq!(rule_of(name), RepeatRule::StaleChorus, "{name}");
+    }
     for name in [
         "a counter on the first line",
-        "one word changes",
         "rewrapped",
         "after a tool call opener",
         "Chinese, a counter",
@@ -74,7 +86,7 @@ fn a_cut_names_the_bar_that_reached_it() {
         "hmm hmm hmm",
         "counting up: 1, 2, 3 ...",
     ] {
-        assert_eq!(rule_of(name), RepeatRule::StaleRun, "{name}");
+        assert_eq!(rule_of(name), RepeatRule::StaleStreak, "{name}");
     }
     // Cycling over five names it has said is the exact rule's block, not a
     // loop that names a new thing.
@@ -127,13 +139,13 @@ fn the_incident_paragraph_is_cut_at_its_third_copy_by_the_exact_rule() {
 }
 
 /// The same thought with a counter in front of each copy has no copy the
-/// exact rule can count: the run cuts it, a hundred words said four times
+/// exact rule can count: the streak cuts it, a hundred words said four times
 /// after the lead, about 1,200 bytes into the loop.
 #[test]
-fn the_incident_paragraph_with_a_counter_is_cut_by_the_run() {
+fn the_incident_paragraph_with_a_counter_is_cut_by_the_streak() {
     let (text, lead_end) = counting_incident();
     let (cut, fed) = cut_of(&text).expect("a cut");
-    assert_eq!(cut.rule, RepeatRule::StaleRun);
+    assert_eq!(cut.rule, RepeatRule::StaleStreak);
     assert!(cut.keep >= lead_end && cut.keep < fed);
     assert!(
         (1_000..1_500).contains(&(fed - lead_end)),
@@ -164,14 +176,14 @@ fn the_recorded_sessions_loops_are_cut_by_the_exact_rule() {
 }
 
 /// The recording of Nemotron's looping reply, fed as a thought, is cut: the
-/// restarted list by the tally in the third pass of it (no reply rule reads
-/// it), and the two lines counting up under a rising number by the run, about
-/// 900 bytes in.
+/// restarted list by the chorus in the third pass of it (no reply rule reads
+/// it), and the two lines counting up under a rising number by the streak,
+/// about 900 bytes in.
 #[test]
 fn the_recorded_nemotron_loops_are_cut_when_they_are_thoughts() {
     let (cut, fed) = cut_of(REQ1).expect("a cut");
-    assert_eq!(cut.rule, RepeatRule::StaleTally);
-    // The list starts again from "1. quiz" at these bytes; the tally waits
+    assert_eq!(cut.rule, RepeatRule::StaleChorus);
+    // The list starts again from "1. quiz" at these bytes; the chorus waits
     // for the third pass and for what is new in the list to fall away.
     let third_pass = REQ1
         .match_indices("1. quiz")
@@ -185,7 +197,7 @@ fn the_recorded_nemotron_loops_are_cut_when_they_are_thoughts() {
     );
 
     let (cut, fed) = cut_of(REQ5).expect("a cut");
-    assert_eq!(cut.rule, RepeatRule::StaleRun);
+    assert_eq!(cut.rule, RepeatRule::StaleStreak);
     assert!((700..1_200).contains(&fed), "cut after {fed}");
     assert!(cut.keep < fed);
 }
@@ -215,16 +227,16 @@ fn a_flood_after_a_short_lead_is_cut_by_the_wordless_run() {
 /// one counted line over and over is a loop at once, a hundred words said
 /// four times in.
 #[test]
-fn a_short_thought_that_loops_is_cut_by_the_run_at_once() {
+fn a_short_thought_that_loops_is_cut_by_the_streak_at_once() {
     let text: String = (1..=25)
         .map(|copy| format!("({copy}) Let me check the file once more and then the next one.\n\n"))
         .collect::<Vec<String>>()
         .concat();
     assert!(text.split_whitespace().count() < 400);
     let (cut, fed) = cut_of(&text).expect("a cut");
-    assert_eq!(cut.rule, RepeatRule::StaleRun);
+    assert_eq!(cut.rule, RepeatRule::StaleStreak);
     assert!(fed < text.len(), "cut after {fed} of {}", text.len());
-    assert!(peak_of(&text).run >= 100, "{:?}", peak_of(&text));
+    assert!(peak_of(&text).streak >= 100, "{:?}", peak_of(&text));
     // And the lead on its own, with nothing said twice, is never cut.
     assert!(cut_of(LEAD_GROUNDING).is_none());
 }

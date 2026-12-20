@@ -7,6 +7,7 @@ use crate::run::stream::watch_report::StalePeak;
 
 mod bar;
 mod catches;
+mod chorus;
 mod corpus;
 mod layers;
 mod limits;
@@ -95,10 +96,5 @@ pub(super) fn peak_under(policy: StalePolicy, text: &str) -> StalePeak {
     for piece in pieces(text, 61) {
         let _ = meter.feed(piece);
     }
-    meter.peak().unwrap_or(StalePeak {
-        run: 0,
-        run_at: 0,
-        tally: 0,
-        tally_at: 0,
-    })
+    meter.peak().unwrap_or_default()
 }

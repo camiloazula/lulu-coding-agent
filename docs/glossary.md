@@ -234,11 +234,12 @@ page, `ShownSheet` (`clients/app/src/views/shell/sheet.rs`).
 `CapabilityKind::Slot` (`sdk/capabilities-core/src/capability.rs`).
 
 **stale meter**: the reader of a stream's words that says when it has
-stopped saying anything new, on two bars over the grams of four words it has
-said before (a hundred in a row said four times already, and a tally that a
-gram said three times raises and any other lowers): `StaleMeter`
-(`sdk/agent/src/run/stream/stale_meter.rs`). A thought's cuts at either bar; a
-reply's only records.
+stopped saying anything new, on three bars: a streak (a hundred words in a row
+that close a gram of four words said four times already), a tally (a gram said
+three times raises it and any other lowers it) and a chorus (a line of three
+words or more said three times raises it and a line never said lowers it):
+`StaleMeter` (`sdk/agent/src/run/stream/stale_meter.rs`). A thought's cuts at
+any bar; a reply's only records.
 
 **step**: one tool call as a turn shows it, `Block::ToolCall`, or several
 folded, `Block::Steps` (`sdk/agent/src/turn/block.rs`).

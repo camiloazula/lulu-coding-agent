@@ -65,18 +65,23 @@ fn replayed(text: &str) -> String {
         peak_under(StalePolicy::REPLY, text),
     );
     format!(
-        "{:7} bytes; thinking: {thinking}, run {} at {}, tally {} at {}; reply: run {} at {}, tally {} at {}{}",
+        "{:7} bytes; thinking: {thinking}, streak {} at {}, tally {} at {}, chorus {} at {}; reply: streak {} at {}, tally {} at {}, chorus {} at {}{}",
         text.len(),
-        own.run,
-        own.run_at,
+        own.streak,
+        own.streak_at,
         own.tally,
         own.tally_at,
-        reply.run,
-        reply.run_at,
+        own.chorus,
+        own.chorus_at,
+        reply.streak,
+        reply.streak_at,
         reply.tally,
         reply.tally_at,
-        if reply.run >= StalePolicy::REPLY.run_words
+        reply.chorus,
+        reply.chorus_at,
+        if reply.streak >= StalePolicy::REPLY.streak_words
             || reply.tally >= StalePolicy::REPLY.tally_words
+            || reply.chorus >= StalePolicy::REPLY.chorus_bar
         {
             " (would fire)"
         } else {
@@ -126,7 +131,7 @@ fn a_saved_record_run_through_the_thought_watch() {
 
 /// The repository's own markdown and Rust run through the thought watch
 /// (neither is a thought, and a model quotes them): the files it cuts, and
-/// the highest each bar rose over the rest. Run by hand:
+/// the highest each of the three bars rose over the rest. Run by hand:
 /// `just thought-watch`. (The generated notices files, which hold one licence
 /// text under each crate that carries it, are left out.)
 #[test]
@@ -160,7 +165,9 @@ fn the_repositorys_files_run_through_the_thought_watch() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
     walk(&root, &mut files);
-    let (mut worst_run, mut worst_tally) = ((0, String::new()), (0, String::new()));
+    let mut worst_streak = (0, String::new());
+    let mut worst_tally = (0, String::new());
+    let mut worst_chorus = (0, String::new());
     let mut cut = 0;
     for path in &files {
         let text = std::fs::read_to_string(path).unwrap_or_default();
@@ -169,15 +176,18 @@ fn the_repositorys_files_run_through_the_thought_watch() {
             cut += 1;
             println!("CUT {}: {peak:?}", path.display());
         }
-        if peak.run > worst_run.0 {
-            worst_run = (peak.run, path.display().to_string());
+        if peak.streak > worst_streak.0 {
+            worst_streak = (peak.streak, path.display().to_string());
+        }
+        if peak.chorus > worst_chorus.0 {
+            worst_chorus = (peak.chorus, path.display().to_string());
         }
         if peak.tally > worst_tally.0 {
             worst_tally = (peak.tally, path.display().to_string());
         }
     }
     println!(
-        "{} files, {cut} cut; worst run {worst_run:?}, worst tally {worst_tally:?}",
+        "{} files, {cut} cut; worst streak {worst_streak:?}, worst tally {worst_tally:?}, worst chorus {worst_chorus:?}",
         files.len()
     );
 }
