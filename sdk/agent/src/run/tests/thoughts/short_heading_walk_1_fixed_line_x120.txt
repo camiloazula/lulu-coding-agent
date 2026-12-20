@@ -1,0 +1,246 @@
+The person wants the retry budget to be configurable per provider, and I should find out how settings reach a request before proposing where the new key lives. Configuration is described in docs/configuration.md: there is a global document, a project document and environment variables, and a capability owns its own defaults. Providers are declared under a providers table, each with a protocol, a base address and optional headers. The HTTP layer is in sdk/providers, and sdk/keyed-http holds the client that adds the key. Retries today look hard coded: I saw a constant in the transport module when I searched for backoff, and a second one in the streaming path that decides how many times a broken stream is asked again.
+
+Those are two different budgets, one for connection errors and one for streams that end early, and the person may mean either. The safest reading is the first, since the message mentions rate limits. So the plan is to look at how an existing per-provider setting, the request timeout, travels from the config document to the client, and to copy that path. I will check the config crate for the provider struct, then the place where a provider is built from it, then the tests that pin the defaults, and I will write down each file as I go so that the change list is complete.
+
+
+### code
+- Reads the retry budget: no
+### compaction
+- Reads the retry budget: no
+### grounding
+- Reads the retry budget: no
+### io
+- Reads the retry budget: no
+### mcp
+- Reads the retry budget: no
+### memory
+- Reads the retry budget: no
+### permission
+- Reads the retry budget: no
+### plugins
+- Reads the retry budget: no
+### redaction
+- Reads the retry budget: no
+### sanitizer
+- Reads the retry budget: no
+### skills
+- Reads the retry budget: no
+### tool-search
+- Reads the retry budget: no
+### vision
+- Reads the retry budget: no
+### web-fetch
+- Reads the retry budget: no
+### workspace-context
+- Reads the retry budget: no
+### agent
+- Reads the retry budget: no
+### capabilities-core
+- Reads the retry budget: no
+### config
+- Reads the retry budget: no
+### context-store
+- Reads the retry budget: no
+### credential-store
+- Reads the retry budget: no
+### integrations
+- Reads the retry budget: no
+### keyed-http
+- Reads the retry budget: no
+### lulu-sdk
+- Reads the retry budget: no
+### model
+- Reads the retry budget: no
+### poisoned-lock
+- Reads the retry budget: no
+### providers
+- Reads the retry budget: no
+### sdk-redaction
+- Reads the retry budget: no
+### secure-storage
+- Reads the retry budget: no
+### session-state
+- Reads the retry budget: no
+### sessions
+- Reads the retry budget: no
+### shell-jobs
+- Reads the retry budget: no
+### shell-syntax
+- Reads the retry budget: no
+### telemetry
+- Reads the retry budget: no
+### tool-macro
+- Reads the retry budget: no
+### tool-types
+- Reads the retry budget: no
+### workspace-files
+- Reads the retry budget: no
+### cli
+- Reads the retry budget: no
+### compact.rs
+- Reads the retry budget: no
+### compactor.rs
+- Reads the retry budget: no
+### maintainer.rs
+- Reads the retry budget: no
+### citations.rs
+- Reads the retry budget: no
+### claims.rs
+- Reads the retry budget: no
+### cut_claims.rs
+- Reads the retry budget: no
+### feedback.rs
+- Reads the retry budget: no
+### claimed.rs
+- Reads the retry budget: no
+### reads.rs
+- Reads the retry budget: no
+### runs.rs
+- Reads the retry budget: no
+### writes.rs
+- Reads the retry budget: no
+### limits.rs
+- Reads the retry budget: no
+### private_registry.rs
+- Reads the retry budget: no
+### prose.rs
+- Reads the retry budget: no
+### read_claims.rs
+- Reads the retry budget: no
+### result_parse.rs
+- Reads the retry budget: no
+### rules.rs
+- Reads the retry budget: no
+### partial_read.rs
+- Reads the retry budget: no
+### shell_line.rs
+- Reads the retry budget: no
+### shell_looked.rs
+- Reads the retry budget: no
+### shell_search.rs
+- Reads the retry budget: no
+### spill_evidence.rs
+- Reads the retry budget: no
+### count_claims.rs
+- Reads the retry budget: no
+### edits_and_install.rs
+- Reads the retry budget: no
+### edits.rs
+- Reads the retry budget: no
+### finish_gates.rs
+- Reads the retry budget: no
+### counts.rs
+- Reads the retry budget: no
+### failures.rs
+- Reads the retry budget: no
+### order.rs
+- Reads the retry budget: no
+### partial_reads.rs
+- Reads the retry budget: no
+### shell_counts.rs
+- Reads the retry budget: no
+### later_calls.rs
+- Reads the retry budget: no
+### private_registries.rs
+- Reads the retry budget: no
+### resume.rs
+- Reads the retry budget: no
+### unit.rs
+- Reads the retry budget: no
+### metadata.rs
+- Reads the retry budget: no
+### two_folders.rs
+- Reads the retry budget: no
+### content.rs
+- Reads the retry budget: no
+### store.rs
+- Reads the retry budget: no
+### format.rs
+- Reads the retry budget: no
+### response.rs
+- Reads the retry budget: no
+### granted_paths.rs
+- Reads the retry budget: no
+### launch.rs
+- Reads the retry budget: no
+### launch_error.rs
+- Reads the retry budget: no
+### plan.rs
+- Reads the retry budget: no
+### platform.rs
+- Reads the retry budget: no
+### read_rules.rs
+- Reads the retry budget: no
+### refusal.rs
+- Reads the retry budget: no
+### credentials.rs
+- Reads the retry budget: no
+### grants.rs
+- Reads the retry budget: no
+### plans.rs
+- Reads the retry budget: no
+### plugin_programs.rs
+- Reads the retry budget: no
+### settings.rs
+- Reads the retry budget: no
+### language.rs
+- Reads the retry budget: no
+### query.rs
+- Reads the retry budget: no
+### searcher.rs
+- Reads the retry budget: no
+### text_matches.rs
+- Reads the retry budget: no
+### shell.rs
+- Reads the retry budget: no
+### bash_run.rs
+- Reads the retry budget: no
+### edit_plan.rs
+- Reads the retry budget: no
+### progress.rs
+- Reads the retry budget: no
+### test_output.rs
+- Reads the retry budget: no
+### bash.rs
+- Reads the retry budget: no
+### failed_searches.rs
+- Reads the retry budget: no
+### bash_guard.rs
+- Reads the retry budget: no
+### bash_notes.rs
+- Reads the retry budget: no
+### edit.rs
+- Reads the retry budget: no
+### jobs.rs
+- Reads the retry budget: no
+### carrying_on.rs
+- Reads the retry budget: no
+### left_behind.rs
+- Reads the retry budget: no
+### near_file.rs
+- Reads the retry budget: no
+### read.rs
+- Reads the retry budget: no
+### answers.rs
+- Reads the retry budget: no
+### missing.rs
+- Reads the retry budget: no
+### result_paths.rs
+- Reads the retry budget: no
+### round_trip.rs
+- Reads the retry budget: no
+### search_failure.rs
+- Reads the retry budget: no
+### shell_hint.rs
+- Reads the retry budget: no
+### text_search.rs
+- Reads the retry budget: no
+### project.rs
+- Reads the retry budget: no
+### tool_errors.rs
+- Reads the retry budget: no
+### worktrees.rs
+- Reads the retry budget: no
+### braces.rs
+- Reads the retry budget: no
+That is every crate on the list, and none of them reads the retry budget.

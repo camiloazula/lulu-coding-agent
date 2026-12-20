@@ -69,7 +69,7 @@ pub struct WatchView {
 
 /// The most a stream's stale meter counted on each of its bars
 /// (`stale_meter.rs`), whether or not a bar was reached: a thought is cut at
-/// 100 on the streak, 300 on the tally or 30 on the chorus, a reply never.
+/// 100 on the streak, 300 on the tally or 35 on the chorus, a reply never.
 /// The streak and the tally count words (a character of a script written
 /// without spaces is half a word), the chorus lines.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -95,6 +95,13 @@ fn a_run_with_no_break_is_a_word_every_sixteen_characters() {
     let mut meter = StaleMeter::new(StalePolicy::THINKING);
     let _ = meter.feed(&"🅰".repeat(100_000));
     assert!(meter.word.len() <= MAX_WORD_BYTES);
+    // A capital that lowercases to more bytes than it has (`İ` of two bytes
+    // is `i̇` of three) is counted as the word holds it.
+    assert_eq!(words_of(&"İ".repeat(10)), 1);
+    assert_eq!(words_of(&"İ".repeat(11)), 2);
+    let mut meter = StaleMeter::new(StalePolicy::THINKING);
+    let _ = meter.feed(&"İ".repeat(100_000));
+    assert!(meter.word.len() <= MAX_WORD_BYTES);
 }
 
 /// Every digit of every script is a digit: a flood of full-width, circled,
@@ -162,7 +169,7 @@ fn each_character_of_a_script_with_no_spaces_is_a_word() {
     assert_eq!(words_of("字，字。字"), 3);
 }
 
-/// Such a character counts half a word on both bars: the same sentence
+/// Such a character counts half a word on all three bars: the same sentence
 /// again and again reaches the streak at 200 of them where it takes 100 words.
 #[test]
 fn a_character_of_such_a_script_counts_half_a_word() {
@@ -269,7 +276,7 @@ fn the_tally_rises_by_one_falls_by_three_and_stops_at_nothing() {
 }
 
 /// A number is the word it is: a trace, a table of cases and a log say
-/// something in every row, and neither bar moves.
+/// something in every row, and no bar moves.
 #[test]
 fn rows_of_numbers_say_something_each() {
     let mut trace = fresh_words(0, 200);

@@ -1,0 +1,117 @@
+The person wants the retry budget to be configurable per provider, and I should find out how settings reach a request before proposing where the new key lives. Configuration is described in docs/configuration.md: there is a global document, a project document and environment variables, and a capability owns its own defaults. Providers are declared under a providers table, each with a protocol, a base address and optional headers. The HTTP layer is in sdk/providers, and sdk/keyed-http holds the client that adds the key. Retries today look hard coded: I saw a constant in the transport module when I searched for backoff, and a second one in the streaming path that decides how many times a broken stream is asked again.
+
+Those are two different budgets, one for connection errors and one for streams that end early, and the person may mean either. The safest reading is the first, since the message mentions rate limits. So the plan is to look at how an existing per-provider setting, the request timeout, travels from the config document to the client, and to copy that path. I will check the config crate for the provider struct, then the place where a provider is built from it, then the tests that pin the defaults, and I will write down each file as I go so that the change list is complete.
+
+
+### code
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### compaction
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### grounding
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### io
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### mcp
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### memory
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### permission
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### plugins
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### redaction
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### sanitizer
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### skills
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### tool-search
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### vision
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### web-fetch
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### workspace-context
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### agent
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities-core
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### config
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### context-store
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### credential-store
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### integrations
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### keyed-http
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### lulu-sdk
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### model
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### poisoned-lock
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### providers
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### sdk-redaction
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### secure-storage
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### session-state
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### sessions
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### shell-jobs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### shell-syntax
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### telemetry
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### tool-macro
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### tool-types
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### workspace-files
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### cli
+- Reads the retry budget: no
+- Needs a change for the new key: no
+That is every crate on the list, and none of them reads the retry budget.

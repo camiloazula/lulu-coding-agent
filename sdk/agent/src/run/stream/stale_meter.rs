@@ -35,17 +35,20 @@
 //!   taking turns), and needs them to go on: a walk, a table or a quote ends
 //!   before the bar, and where one gram in four or more is not yet said three
 //!   times the tally does not rise at all;
-//! - **the chorus**: the same, a line at a time. A complete line of
-//!   [`StalePolicy::chorus_words`] words or more (its words as the grams read
-//!   them, numbers as written) is hashed and counted. A line the text had
-//!   said [`StalePolicy::chorus_said`] times already adds one to the score, a
-//!   line never said before takes one off, a line said once or twice leaves it
-//!   as it is, and the bar is [`StalePolicy::chorus_bar`]. It reads what the
-//!   grams cannot: a short fixed block with a thing or two that is new in
-//!   each copy (a name, a path, a counter by two, a hash), where the new
-//!   words are too few for the tally and the lines never stand together
-//!   for the streak. A walk with a fixed line or two under each heading is cut
-//!   all the same, after a few dozen rows.
+//! - **the chorus**: the same, a line at a time. A complete line with a word
+//!   in it (its words as the grams read them, numbers as written) is hashed
+//!   and counted. A line of [`StalePolicy::chorus_words`] words or more that
+//!   the text had said [`StalePolicy::chorus_said`] times already adds one to
+//!   the score; a line of any length never said before, a heading and a name
+//!   as well, takes one off; a line said once or twice, and a short line said
+//!   again, leaves it as it is; and the bar is [`StalePolicy::chorus_bar`]. It
+//!   reads what the grams cannot: a short fixed block with a thing or two that
+//!   is new in each copy (a name, a path, a counter by two, a hash), where the
+//!   new words are too few for the tally and the lines never stand together
+//!   for the streak. It needs the fixed lines to outnumber the new ones: a
+//!   walk with one fixed line under each heading takes as much off as it adds
+//!   and is never cut by it, one with two fixed lines is cut after about 37
+//!   headings and one with three after about 20.
 //!
 //! A word is judged when the character that ends it arrives, and a line when
 //! its newline does, so the verdict (where it fires, from where the loop is)
@@ -125,7 +128,8 @@ pub(in crate::run) struct StalePolicy {
     pub(in crate::run) tally_cost: usize,
     /// The words at which the tally fires.
     pub(in crate::run) tally_words: usize,
-    /// The words a line holds at least to be counted by the chorus.
+    /// The words a line holds at least to add to the chorus; a line of fewer
+    /// can only take from it, when it is new.
     pub(in crate::run) chorus_words: usize,
     /// The chorus rises with a line the text had said at least this many
     /// times.
@@ -355,8 +359,13 @@ impl StaleMeter {
             let at = self.seen_bytes;
             self.seen_bytes += ch.len_utf8();
             let class = Class::of(ch);
-            let full = self.word_chars >= MAX_WORD_CHARS
-                || self.word.len() + ch.len_utf8() > MAX_WORD_BYTES;
+            let pushed = if class == Class::Letter {
+                ch.to_lowercase().map(char::len_utf8).sum()
+            } else {
+                ch.len_utf8()
+            };
+            let full =
+                self.word_chars >= MAX_WORD_CHARS || self.word.len() + pushed > MAX_WORD_BYTES;
             if class != self.class || class == Class::Wide || full {
                 if let Some(found) = self.end_word(self.seen_bytes) {
                     fire = fire.or(Some(found));
@@ -482,10 +491,18 @@ impl StaleMeter {
                 ..Line::default()
             },
         );
-        if line.halves < self.policy.chorus_words * WORD_HALVES {
+        if line.halves == 0 {
             return None;
         }
         let said = Self::count(&mut self.said_lines, MAX_LINES, line.hash);
+        if line.halves < self.policy.chorus_words * WORD_HALVES {
+            // A short line is never a repeat the chorus counts, but a new
+            // one (a heading, a name) is something said.
+            if said == 0 {
+                self.chorus.fall(1);
+            }
+            return None;
+        }
         if said >= self.policy.chorus_said {
             self.chorus.rise(1, line.at);
         } else if said == 0 {

@@ -17,12 +17,18 @@ pub(super) const WORST_TALLY: usize = 150;
 pub(super) const WORST_CHORUS: usize = 20;
 
 /// The rows that are not loops and come inside the line, held only to not
-/// being cut: the same 24-word verdict about 20 files, and the tags of a
+/// being cut: the same 24-word verdict about 20 files, the tags of a
 /// repository (a count is one word, and a list of tags is a count with
-/// something after it).
-const NEAR_THE_LINE: [&str; 2] = [
+/// something after it), and three outputs of a tool that says the same few
+/// lines for each of its files (`cargo test` of 37 crates, half of them
+/// without tests, `jest` of 25 files, 20 drafted tests in a fence), which
+/// the chorus reads at 22, 23 and 25 of its 35.
+const NEAR_THE_LINE: [&str; 5] = [
     "walk_x20_the_same_24_word_verdict.txt",
     "git_tags_v1_n_0_x30.txt",
+    "cargo_test_workspace_37_crates_half_with_tests.txt",
+    "jest_output_25_files_generic_test_names.txt",
+    "rust_fence_20_drafted_tests_4_boilerplate_lines_each.txt",
 ];
 
 /// Every thought the engine fixtures hold (`sdk/providers/tests/fixtures/engines`):
@@ -112,7 +118,7 @@ fn the_folder_the_table_and_the_rows_hold_the_same_files() {
 /// stays far under all three bars: a trace, a log, a diff, a table, a list, a
 /// quote, a walk, a draft said again, text in other scripts.
 #[test]
-fn a_thought_that_is_not_a_loop_is_never_cut_and_stays_far_from_both_bars() {
+fn a_thought_that_is_not_a_loop_is_never_cut_and_stays_far_from_all_three_bars() {
     let mut count = 0;
     for row in rows().into_iter().filter(|row| row.kind == Kind::NotALoop) {
         count += 1;
@@ -127,7 +133,7 @@ fn a_thought_that_is_not_a_loop_is_never_cut_and_stays_far_from_both_bars() {
             row.file
         );
     }
-    assert_eq!(count, 68);
+    assert_eq!(count, 72);
 }
 
 /// What says a new thing at every line is not read: a loop that is a list of
@@ -161,7 +167,7 @@ fn a_thought_over_the_line_is_cut_by_its_bar_where_the_row_says() {
         assert_eq!(Some(fed), row.cut_at, "{}", row.file);
         assert!(fed <= row.bytes, "{}: cut inside the file", row.file);
     }
-    assert_eq!(count, 14);
+    assert_eq!(count, 22);
 }
 
 /// `expected.tsv` is true: the peaks of the three bars in every row are what
@@ -180,7 +186,7 @@ fn what_expected_tsv_says_the_meter_counts_is_what_it_counts() {
 }
 
 /// The real thoughts of the engine fixtures (58 when this was written, 73 KB,
-/// none over 5 KB) are never cut, and neither bar comes near its line.
+/// none over 5 KB) are never cut, and no bar comes near its line.
 #[test]
 fn the_engine_fixtures_thoughts_are_never_cut() {
     let thoughts = fixture_thoughts();

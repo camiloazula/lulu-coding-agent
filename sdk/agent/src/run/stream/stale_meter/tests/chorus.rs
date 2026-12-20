@@ -60,11 +60,13 @@ fn a_line_said_before_adds_a_new_line_takes_one_away() {
     );
 }
 
-/// A line counts from three words: its words as the grams read them
-/// (punctuation, markdown and case are not words, a character of a script
-/// written without spaces is half a word).
+/// A line adds to the score from three words: its words as the grams read
+/// them (punctuation, markdown and case are not words, a character of a script
+/// written without spaces is half a word). A line of fewer never adds, but a
+/// new one takes one off all the same, as a heading or a name does in a walk;
+/// a line with no word in it is nothing.
 #[test]
-fn a_line_of_fewer_than_three_words_is_not_counted() {
+fn a_line_of_fewer_than_three_words_never_adds_and_a_new_one_takes_one_off() {
     let policy = StalePolicy {
         chorus_bar: 1000,
         ..SMALL
@@ -81,6 +83,46 @@ fn a_line_of_fewer_than_three_words_is_not_counted() {
         score_of(policy, &format!("{}\n", "a".repeat(40)).repeat(30)),
         27
     );
+    // A short line that is new takes one off, one said again does not, and
+    // a line of no words (a rule, a blank line) is not a line.
+    let said_often = "wait the check\n".repeat(10);
+    assert_eq!(score_of(policy, &said_often), 7);
+    assert_eq!(score_of(policy, &format!("{said_often}### io\n")), 6);
+    assert_eq!(
+        score_of(policy, &format!("{said_often}### io\n### io\n")),
+        6
+    );
+    assert_eq!(
+        score_of(policy, &format!("{said_often}### io\n- mcp:\n")),
+        5
+    );
+    assert_eq!(score_of(policy, &format!("{said_often}---\n\n***\n")), 7);
+}
+
+/// A walk that puts a new short heading over each of a few fixed lines is
+/// cut when the fixed lines outnumber the headings, and only then: the heading
+/// takes off what one fixed line adds.
+#[test]
+fn a_new_short_heading_takes_off_what_one_fixed_line_adds() {
+    let walk = |fixed: usize, headings: usize| {
+        (0..headings).fold(String::new(), |mut text, heading| {
+            let _ = writeln!(text, "### {}", spelled(heading));
+            for line in ["wait the check", "but i counted", "let me look"]
+                .iter()
+                .take(fixed)
+            {
+                let _ = writeln!(text, "- {line}");
+            }
+            text
+        })
+    };
+    let policy = StalePolicy {
+        chorus_bar: 1000,
+        ..SMALL
+    };
+    assert_eq!(peak_of(policy, &walk(1, 200)).chorus, 1);
+    assert_eq!(peak_of(policy, &walk(2, 40)).chorus, 38);
+    assert_eq!(peak_of(policy, &walk(3, 40)).chorus, 75);
 }
 
 /// The same line is the same words whatever the case, the punctuation, the
