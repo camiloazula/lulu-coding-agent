@@ -134,3 +134,28 @@ fn the_view_says_a_call_in_a_fence_until_it_closes_and_a_fence_that_is_open() {
     assert!(!view.in_fence);
     assert!(watched("```\ncode\n", 5).view().in_fence);
 }
+
+#[test]
+fn the_view_of_a_continuation_counts_only_what_the_stream_said() {
+    // The carried text says two lines twice (a loop's first two copies) and ends in a long run of
+    // whitespace; the stream says another line twice and a short run.
+    let carried = format!("{PARAGRAPH}\n{OTHER}\n{PARAGRAPH}\n{OTHER}\n\n\n\n\n\n\n\n");
+    let mut watch = RepeatWatch::after(&carried);
+    assert_eq!(watch.view().top_line, None, "the carried text is not its");
+    assert_eq!(watch.view().blank_run, 0);
+    let own = "A line that the stream says itself, long enough to count as a line of prose for the watch.\n";
+    assert_eq!(watch.feed(&format!("{own}{own}  \nend")), None);
+    let view = watch.view();
+    let top = view.top_line.expect("a line said twice");
+    assert_eq!(top.copies, 2);
+    assert!(own.starts_with(&top.text), "{}", top.text);
+    assert!(top.cut);
+    // The line break that ends the second copy and the three after it: the
+    // eight the carried text ends in are not counted.
+    assert_eq!(view.blank_run, 4);
+    // The rules still read the carried lines: a third copy of the carried
+    // paragraph is a loop.
+    let looping = format!("{PARAGRAPH}\n{OTHER}\n{PARAGRAPH}\n{OTHER}\n");
+    let mut watch = RepeatWatch::after(&looping);
+    assert!(watch.feed(&format!("{PARAGRAPH}\n")).is_some());
+}

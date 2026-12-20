@@ -17,12 +17,14 @@
 //!   whose stream broke during a call wrote keep their last too
 //!   ([`BodyTail`]), since the end of what it wrote is what says whether it was
 //!   whole;
-//! - a thought keeps its first lines and its last, and, when its request
-//!   was stopped by the run, ended at the length limit or broke, or it is long
-//!   ([`WHOLE_THOUGHT_BYTES`]), the thought itself (its first
-//!   [`PIECE_BYTES`], redacted) as a version line of its own, which the turn
-//!   refers to and which goes with it when the record is trimmed: what a
-//!   thought that looped or ran on can be diagnosed from;
+//! - a thought keeps its first lines and its last, and the thought itself
+//!   (its first [`PIECE_BYTES`], redacted, with its length before that cut)
+//!   as a version line of its own, which the turn refers to and which goes
+//!   with it when the record is trimmed: always when its request did not
+//!   answer (the run stopped it, it failed, or the turn was cancelled in it)
+//!   or ended at the length limit, and when it is long
+//!   ([`WHOLE_THOUGHT_BYTES`]) while the turn's budget
+//!   ([`WHOLE_THOUGHTS_BUDGET`]) holds it, the newest first;
 //! - a call's arguments are kept up to [`ARGS_BYTES`](super::ARGS_BYTES),
 //!   its result as its envelope with each text cut to its first lines (its
 //!   size, status and exit code read the same) and an edit's file before and
@@ -34,103 +36,28 @@
 //! [`NotKept`]: super::NotKept
 //! [`BodyTail`]: super::record_body::BodyTail
 //! [`WHOLE_THOUGHT_BYTES`]: super::record_body::WHOLE_THOUGHT_BYTES
+//! [`WHOLE_THOUGHTS_BUDGET`]: super::record_body::WHOLE_THOUGHTS_BUDGET
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::time::{Instant, SystemTime};
 
 use capabilities_core::{TraceEntry, TraceLine};
-use model::StopReason;
 use serde_json::Value;
 
-use super::record::{AsideLog, ChangeLog, PartKind, PartLog, Placed, TraceLog};
+mod pairing;
+
+use self::pairing::{blocks_of_requests, broke, thoughts_to_keep_whole};
+use super::record::{AsideLog, ChangeLog, Placed, TraceLog};
 use super::record_body::{
     call_rec, ends, head, keep_thought, ms, AfterBody, BlockRec, LineCount, Recorded, RunRef,
     StatsRec, TurnBody, PIECE_BYTES, RECORD_SCHEMA, SHRINK_STAGES, TURN_MAX_BYTES,
-    WHOLE_THOUGHT_BYTES,
 };
-use super::record_parts::RequestLog;
 use crate::conversation::sent::Version;
 use crate::run::{SAMPLE_CHARS, TOP_LINE_CHARS};
 use crate::turn::turns::TurnMark;
 use crate::turn::{Block, Transcript, TurnView};
-use crate::{RequestEnding, WatchReport};
-
-/// A request whose stream broke during a call: what it wrote keeps its last
-/// lines too.
-fn broke(request: &RequestLog) -> bool {
-    request.broke.is_some()
-}
-
-/// A request that ended badly: the run stopped its stream, the engine's
-/// length limit ended it or its stream broke. A thought it wrote is kept
-/// whole, to say why.
-fn ended_badly(request: &RequestLog) -> bool {
-    request.ending == Some(RequestEnding::Stopped)
-        || request.stop == Some(StopReason::MaxTokens)
-        || broke(request)
-}
-
-/// The blocks (by place in `blocks`) that a request `wanted` wrote: a text,
-/// a thought or a rejected draft the log's parts of that request pair with,
-/// kind by kind, as [`Transcript::request_text`] pairs them. Where the parts
-/// and the blocks do not count the same, none: a record keeps less, never the
-/// wrong block's tail.
-fn blocks_of_requests(
-    blocks: &[&Block],
-    log: &TraceLog,
-    wanted: impl Fn(&RequestLog) -> bool,
-) -> HashSet<usize> {
-    let numbers: HashSet<u32> = log
-        .requests
-        .iter()
-        .filter(|request| wanted(request))
-        .map(|request| request.n)
-        .collect();
-    let mut found = HashSet::new();
-    if numbers.is_empty() {
-        return found;
-    }
-    for kind in 0..3 {
-        let of_kind = |part: &PartLog| {
-            matches!(
-                (kind, &part.kind),
-                (0, PartKind::Text) | (1, PartKind::Thinking) | (2, PartKind::Draft { .. })
-            )
-        };
-        let mut groups: Vec<Vec<&PartLog>> = Vec::new();
-        for part in log.parts.iter().filter(|part| of_kind(part)) {
-            match groups.last_mut() {
-                Some(group) if part.continues => group.push(part),
-                _ => groups.push(vec![part]),
-            }
-        }
-        groups.retain(|group| group.iter().any(|part| part.shown));
-        let places: Vec<usize> = blocks
-            .iter()
-            .enumerate()
-            .filter(|(_, block)| match (kind, block) {
-                (0, Block::Text { text })
-                | (1, Block::Thinking { text, .. })
-                | (2, Block::RejectedDraft { text, .. }) => !text.trim().is_empty(),
-                _ => false,
-            })
-            .map(|(at, _)| at)
-            .collect();
-        if groups.len() != places.len() {
-            continue;
-        }
-        for (group, at) in groups.iter().zip(places) {
-            if group
-                .iter()
-                .any(|part| part.request.is_some_and(|n| numbers.contains(&n)))
-            {
-                found.insert(at);
-            }
-        }
-    }
-    found
-}
+use crate::WatchReport;
 
 /// The path a spilled result names, when it does: a word of it the session
 /// layout says is one of its spills (`is_spill`).
@@ -155,14 +82,21 @@ fn scrub_head(head: &mut String) {
 }
 
 /// What a report keeps of the model's own words (the line said most, the
-/// start of a loop), redacted; a text cut at `limit` characters loses its last
-/// word, which the cut may have split.
-fn scrub_cut(text: &mut String, limit: usize) {
-    let cut = text.chars().count() >= limit;
+/// start of a loop), redacted. A text that was `cut` at `limit` characters
+/// loses its last word, which the cut may have split; one with no word break
+/// is kept to `limit` characters.
+fn scrub_cut(text: &mut String, cut: bool, limit: usize) {
     redaction::scrub_text(text);
-    if cut {
-        let end = text.trim_end().rfind(char::is_whitespace).unwrap_or(0);
-        text.truncate(end);
+    if !cut {
+        return;
+    }
+    match text.trim_end().rfind(char::is_whitespace) {
+        Some(end) => text.truncate(end),
+        None => {
+            if let Some((end, _)) = text.char_indices().nth(limit) {
+                text.truncate(end);
+            }
+        }
     }
 }
 
@@ -173,11 +107,11 @@ fn scrub_report(report: &mut WatchReport) {
         .flatten()
     {
         if let Some(top) = &mut view.top_line {
-            scrub_cut(&mut top.text, TOP_LINE_CHARS);
+            scrub_cut(&mut top.text, top.cut, TOP_LINE_CHARS);
         }
     }
     if let Some(found) = &mut report.fired {
-        scrub_cut(&mut found.sample, SAMPLE_CHARS);
+        scrub_cut(&mut found.sample, found.cut, SAMPLE_CHARS);
     }
 }
 
@@ -361,10 +295,10 @@ fn record_turn(
     let (line, versions) = turn_line(body, run)?;
     let thoughts = thoughts
         .into_iter()
-        .map(|(key, text)| {
+        .map(|(key, body)| {
             TraceLine::new(TraceEntry::Version {
                 key: key.to_string(),
-                body: Value::String(text),
+                body,
             })
         })
         .collect();
@@ -385,7 +319,7 @@ fn block_recs(
     view: &TurnView<'_>,
     log: &TraceLog,
     is_spill: &dyn Fn(&str) -> bool,
-) -> (Vec<BlockRec>, Vec<(Version, String)>) {
+) -> (Vec<BlockRec>, Vec<(Version, Value)>) {
     let answered = view.done && view.problem.is_none();
     // Where the answer begins: the one rule of the turn's work.
     let last_step = view.blocks.len() - view.after_work().len();
@@ -395,8 +329,8 @@ fn block_recs(
         .count();
     let by_reference = answered && answer_texts == 1;
     let tailed = blocks_of_requests(&view.blocks, log, broke);
-    let kept_whole = blocks_of_requests(&view.blocks, log, ended_badly);
-    let mut thoughts: Vec<(Version, String)> = Vec::new();
+    let kept_whole = thoughts_to_keep_whole(&view.blocks, log);
+    let mut thoughts: Vec<(Version, Value)> = Vec::new();
     let recs = view
         .blocks
         .iter()
@@ -411,19 +345,19 @@ fn block_recs(
                 BlockRec::Text { text, cut, tail }
             }
             Block::Thinking { text, elapsed_ms } => {
-                let whole = kept_whole.contains(&at) || text.len() >= WHOLE_THOUGHT_BYTES;
-                let kept = keep_thought(text, whole);
-                let key = kept.whole.map(|(key, body)| {
-                    if !thoughts.iter().any(|(known, _)| *known == key) {
-                        thoughts.push((key, body));
+                let kept = keep_thought(text, kept_whole.contains(&at));
+                let (key, whole_of) = kept.whole.map_or((None, None), |whole| {
+                    if !thoughts.iter().any(|(known, _)| *known == whole.key) {
+                        thoughts.push((whole.key, whole.body));
                     }
-                    key.to_string()
+                    (Some(whole.key.to_string()), Some(whole.bytes))
                 });
                 BlockRec::Thinking {
                     text: kept.text,
                     cut: kept.cut,
                     tail: kept.tail,
                     whole: key,
+                    whole_of,
                     elapsed_ms: *elapsed_ms,
                 }
             }

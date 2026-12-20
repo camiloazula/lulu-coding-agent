@@ -248,6 +248,10 @@ struct ReportNotes {
     longest_blank: usize,
     call_at: usize,
     fired: Option<RuleHit>,
+    /// The bytes and the finished lines of the text a continuation carries,
+    /// which the rules read and the report does not count.
+    carried_bytes: usize,
+    carried_lines: usize,
 }
 
 impl RepeatWatch {
@@ -259,8 +263,13 @@ impl RepeatWatch {
         watch.take(prior, false);
         watch.reopens = watch.fence.is_some();
         watch.completes = !watch.line.trim().is_empty();
-        // A loop in the carried text was cut by the stream that wrote it.
-        watch.notes.fired = None;
+        // A loop in the carried text was cut by the stream that wrote it, and
+        // what the report says of the stream is the stream's own.
+        watch.notes = ReportNotes {
+            carried_bytes: watch.seen_bytes,
+            carried_lines: watch.lines.len(),
+            ..ReportNotes::default()
+        };
         watch
     }
 
@@ -312,7 +321,8 @@ impl RepeatWatch {
         }
         let from = *self.blank_from.get_or_insert(at);
         let run = self.seen_bytes - from;
-        self.notes.longest_blank = self.notes.longest_blank.max(run);
+        let counted = self.seen_bytes - from.max(self.notes.carried_bytes);
+        self.notes.longest_blank = self.notes.longest_blank.max(counted);
         let in_call = self.in_call || self.fenced_call || self.line_opens_call;
         if in_call || run < MAX_BLANK_RUN {
             return None;
@@ -348,15 +358,22 @@ impl RepeatWatch {
         } else {
             None
         };
-        // The most said, the earliest said first when two tie.
+        // The most said, the earliest said first when two tie; only the lines
+        // the stream said itself, not the text a continuation carries.
+        let carried = self.notes.carried_lines;
         let top_line = self
             .said
             .iter()
-            .filter(|(_, places)| places.len() >= 2)
-            .max_by_key(|(_, places)| (places.len(), std::cmp::Reverse(places[0])))
-            .map(|(words, places)| TopLine {
-                copies: places.len(),
+            .filter_map(|(words, places)| {
+                let own = places.iter().filter(|place| **place >= carried);
+                let (said, first) = (own.clone().count(), own.clone().next());
+                (said >= 2).then_some((said, first, words))
+            })
+            .max_by_key(|(said, first, _)| (*said, std::cmp::Reverse(*first)))
+            .map(|(said, _, words)| TopLine {
+                copies: said,
                 text: words.chars().take(TOP_LINE_CHARS).collect(),
+                cut: words.chars().nth(TOP_LINE_CHARS).is_some(),
             });
         WatchView {
             off,

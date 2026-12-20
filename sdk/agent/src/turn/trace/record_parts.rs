@@ -25,6 +25,17 @@ pub(super) enum Placed {
     After,
 }
 
+/// `Some` of what the field holds when it reads as a `T`, `None` when it
+/// does not.
+fn lenient<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value.and_then(|value| serde_json::from_value(value).ok()))
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct RequestLog<T = Instant> {
     pub(super) id: NodeId,
@@ -51,8 +62,14 @@ pub(super) struct RequestLog<T = Instant> {
     /// What its stream held when it broke during a tool call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) broke: Option<StreamBreak>,
-    /// What the repeat watches saw of its stream.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// What the repeat watches saw of its stream. A report that does not
+    /// read (another build's rules, a damaged line) reads as none: what was
+    /// seen is for a reader to take, never the turn's to lose.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient"
+    )]
     pub(super) watch: Option<Box<WatchReport>>,
     /// The start of the text it streamed.
     pub(super) head: String,

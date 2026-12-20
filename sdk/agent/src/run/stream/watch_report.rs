@@ -92,6 +92,9 @@ pub struct TopLine {
     pub copies: usize,
     /// Its first [`TOP_LINE_CHARS`] characters, its words spaced singly.
     pub text: String,
+    /// The line is longer than `text`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
 }
 
 /// A loop a watch found, and the run cut.
@@ -109,6 +112,9 @@ pub struct LoopFound {
     pub copies: usize,
     /// The first [`SAMPLE_CHARS`] characters of the loop.
     pub sample: String,
+    /// The loop is longer than `sample`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
 }
 
 /// What a watch reads.

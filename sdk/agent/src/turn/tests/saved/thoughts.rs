@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use super::{replayed, sent, thinking, Held, Rec};
 use crate::conversation::sent::Version;
-use crate::turn::trace::{TURN_MAX_BYTES, WHOLE_THOUGHT_BYTES};
+use crate::turn::trace::{PIECE_BYTES, TURN_MAX_BYTES, WHOLE_THOUGHT_BYTES};
 use crate::turn::Block;
 use crate::{AgentEvent, RequestEnding};
 use model::StopReason;
@@ -69,15 +69,15 @@ fn recorded_turn(thought: &str, ending: RequestEnding, stop: Option<StopReason>)
     (held, rec)
 }
 
-/// The version lines that hold a text, by key.
+/// The version lines that hold a thought, by key.
 fn thought_lines(rec: &Rec) -> Vec<(&str, &str)> {
     rec.lines
         .iter()
         .filter_map(|line| match &line.entry {
-            TraceEntry::Version {
-                key,
-                body: Value::String(text),
-            } => Some((key.as_str(), text.as_str())),
+            TraceEntry::Version { key, body } => body
+                .get("thought")
+                .and_then(Value::as_str)
+                .map(|text| (key.as_str(), text)),
             _ => None,
         })
         .collect()
@@ -89,6 +89,17 @@ fn turn_refs(rec: &Rec) -> Vec<String> {
         .iter()
         .find_map(|line| match &line.entry {
             TraceEntry::Turn { refs, .. } => Some(refs.clone()),
+            _ => None,
+        })
+        .expect("a turn line")
+}
+
+/// The body of the turn's line.
+fn turn_body(rec: &Rec) -> Value {
+    rec.lines
+        .iter()
+        .find_map(|line| match &line.entry {
+            TraceEntry::Turn { body, .. } => Some(body.clone()),
             _ => None,
         })
         .expect("a turn line")
@@ -118,31 +129,214 @@ fn a_long_thought_on_a_request_at_the_length_limit_is_kept_whole_with_its_tail()
         RequestEnding::Answered,
         Some(StopReason::MaxTokens),
     );
-    let key = Version::of_text(&thought).to_string();
+    let key = Version::of_thought(&thought).to_string();
     let kept = thought_lines(&rec);
     assert_eq!(kept.len(), 1, "one version line for the thought");
     assert_eq!(kept[0], (key.as_str(), thought.as_str()));
     assert!(turn_refs(&rec).contains(&key), "the turn refers to it");
-    let back = read_back(&held, &rec);
-    assert!(back.starts_with("thought line 0:"), "{back}");
+    // Read back, the thought is the whole one, not its two ends.
+    assert_eq!(read_back(&held, &rec), thought);
+    let line = turn_body(&rec);
+    let block = &line["blocks"].as_array().unwrap()[1];
+    assert_eq!(block["whole"], key.as_str());
+    assert_eq!(block["whole_of"], thought.len());
     assert!(
-        back.trim_end()
-            .ends_with("thought line 799: weighing what the model will do next"),
-        "its tail is in the turn's line too: {back}"
+        block["text"].as_str().unwrap().len() < 2_048 + 1,
+        "its first lines stay in the turn's line: {block}"
     );
-    assert!(back.contains("bytes not kept"), "{back}");
+    assert!(
+        block["tail"]["text"]
+            .as_str()
+            .unwrap()
+            .trim_end()
+            .ends_with("thought line 799: weighing what the model will do next"),
+        "and its last: {block}"
+    );
 }
 
 #[test]
-fn a_thought_the_run_stopped_or_a_stream_that_broke_is_kept_whole_at_any_size() {
+fn a_thought_past_the_piece_limit_keeps_its_first_piece_and_says_how_long_it_was() {
+    let thought = thought_of(2_500);
+    assert!(thought.len() > PIECE_BYTES);
+    let (held, rec) = recorded_turn(
+        &thought,
+        RequestEnding::Answered,
+        Some(StopReason::MaxTokens),
+    );
+    let kept = thought_lines(&rec);
+    assert_eq!(kept.len(), 1);
+    assert!(kept[0].1.len() <= PIECE_BYTES);
+    assert!(thought.starts_with(kept[0].1));
+    assert_eq!(kept[0].0, Version::of_thought(kept[0].1).to_string());
+    let body = turn_body(&rec);
+    let block = &body["blocks"].as_array().unwrap()[1];
+    assert_eq!(block["whole_of"], thought.len());
+    let back = read_back(&held, &rec);
+    assert!(back.starts_with(kept[0].1.trim_end()), "{back}");
+    let left = thought.len() - kept[0].1.len();
+    assert!(
+        back.ends_with(&format!("[… {left} bytes not kept …]")),
+        "it says what the cut left out: {}",
+        &back[back.len().saturating_sub(80)..]
+    );
+}
+
+#[test]
+fn a_thought_the_run_stopped_or_a_request_that_failed_is_kept_whole_at_any_size() {
     let thought = thought_of(120);
     assert!(thought.len() < WHOLE_THOUGHT_BYTES);
     for ending in [RequestEnding::Stopped, RequestEnding::Failed] {
         let (_, rec) = recorded_turn(&thought, ending, None);
         let kept = thought_lines(&rec);
-        let expected = (ending == RequestEnding::Stopped).then_some(thought.as_str());
-        assert_eq!(kept.first().map(|(_, text)| *text), expected, "{ending:?}");
+        assert_eq!(
+            kept.first().map(|(_, text)| *text),
+            Some(thought.as_str()),
+            "{ending:?}"
+        );
     }
+}
+
+/// A turn cancelled in the middle of a request has no end for it: what it
+/// thought is the thought of a request that did not answer.
+#[test]
+fn a_thought_of_a_request_cancelled_before_it_ended_is_kept_whole() {
+    let thought = thought_of(120);
+    let mut held = Held::new();
+    held.begin(0, "go");
+    held.on(5, &sent(1, "You are lulu.", false));
+    held.on(10, &thinking(&thought));
+    held.on(20, &super::super::support::stopped());
+    held.on(30, &super::idle());
+    let mut rec = Rec::default();
+    rec.turn_ended(&held, 0, "r1");
+    let kept = thought_lines(&rec);
+    assert_eq!(kept.first().map(|(_, text)| *text), Some(thought.as_str()));
+    assert!(turn_refs(&rec).contains(&kept[0].0.to_string()));
+}
+
+/// A request of the turn's three that ends at the length limit (or is
+/// stopped) is the only one whose thought is kept whole.
+#[test]
+fn only_the_thought_of_the_request_that_ended_badly_gets_a_version_line() {
+    let thoughts: Vec<String> = (0..3)
+        .map(|n| thought_of(60).replace("thought line", &format!("request {n} thought line")))
+        .collect();
+    for (stop, ending) in [
+        (Some(StopReason::MaxTokens), RequestEnding::Answered),
+        (None, RequestEnding::Stopped),
+    ] {
+        let mut held = Held::new();
+        held.begin(0, "go");
+        for (at, thought) in thoughts.iter().enumerate() {
+            let n = u32::try_from(at + 1).unwrap();
+            let base = u64::from(n) * 100;
+            let id = format!("c{n}");
+            held.on(base, &sent(n, "You are lulu.", true));
+            held.on(base + 10, &thinking(thought));
+            held.on(base + 20, &super::start_read(&id, "src/lib.rs"));
+            let bad = n == 2;
+            held.on(
+                base + 30,
+                &ended_as(
+                    n,
+                    if bad { ending } else { RequestEnding::Answered },
+                    if bad { stop.clone() } else { None },
+                    None,
+                ),
+            );
+            held.on(base + 40, &super::end_ok(&id));
+        }
+        held.on(1_000, &super::done());
+        held.on(1_100, &super::idle());
+        let mut rec = Rec::default();
+        rec.turn_ended(&held, 0, "r1");
+        let kept = thought_lines(&rec);
+        assert_eq!(kept.len(), 1, "{ending:?}");
+        assert_eq!(kept[0].1, thoughts[1]);
+        let body = turn_body(&rec);
+        let wholes: Vec<bool> = body["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|block| block["block"] == "thinking")
+            .map(|block| block.get("whole").is_some())
+            .collect();
+        assert_eq!(wholes, [false, true, false], "{ending:?}");
+    }
+}
+
+/// A thought a length limit cut and the next request went on with is one
+/// block, kept whole once; the continuing request's own end does not matter.
+#[test]
+fn a_thought_carried_across_the_length_limit_is_kept_whole_as_one() {
+    let first = thought_of(80);
+    let rest = thought_of(40).replace("thought line", "and on, thought line");
+    let mut held = Held::new();
+    held.begin(0, "go");
+    held.on(5, &sent(1, "You are lulu.", false));
+    held.on(10, &thinking(&first));
+    held.on(
+        20,
+        &ended(1, RequestEnding::Answered, Some(StopReason::MaxTokens)),
+    );
+    held.on(25, &sent(2, "You are lulu.", false));
+    held.on(30, &thinking(&rest));
+    held.on(
+        40,
+        &ended(2, RequestEnding::Answered, Some(StopReason::EndTurn)),
+    );
+    held.on(50, &super::done());
+    held.on(60, &super::idle());
+    let mut rec = Rec::default();
+    rec.turn_ended(&held, 0, "r1");
+    let kept = thought_lines(&rec);
+    assert_eq!(kept.len(), 1, "one thought, one version line");
+    assert_eq!(kept[0].1, format!("{first}{rest}"));
+}
+
+/// The long thoughts that were not at a bad request share 256 KB, the
+/// newest first; the one that was is kept besides.
+#[test]
+fn long_thoughts_share_a_budget_per_turn_newest_first() {
+    let long = |n: usize| {
+        format!(
+            "request {n}
+{}",
+            "x".repeat(60 * 1024)
+        )
+    };
+    let mut held = Held::new();
+    held.begin(0, "go");
+    for n in 1..=6_u32 {
+        let base = u64::from(n) * 100;
+        let id = format!("c{n}");
+        held.on(base, &sent(n, "You are lulu.", true));
+        held.on(base + 10, &thinking(&long(n as usize)));
+        held.on(base + 20, &super::start_read(&id, "src/lib.rs"));
+        let stop = (n == 1).then_some(StopReason::MaxTokens);
+        held.on(base + 30, &ended(n, RequestEnding::Answered, stop));
+        held.on(base + 40, &super::end_ok(&id));
+    }
+    held.on(1_000, &super::done());
+    held.on(1_100, &super::idle());
+    let mut rec = Rec::default();
+    rec.turn_ended(&held, 0, "r1");
+    let kept: Vec<&str> = thought_lines(&rec)
+        .iter()
+        .map(|(_, text)| text.lines().next().unwrap())
+        .collect();
+    // Four of 60 KB fit 256 KB: the four newest, and the first, whose
+    // request was at the length limit.
+    assert_eq!(
+        kept,
+        [
+            "request 1",
+            "request 3",
+            "request 4",
+            "request 5",
+            "request 6"
+        ]
+    );
 }
 
 #[test]
@@ -241,17 +435,32 @@ fn a_turn_past_the_size_of_its_line_keeps_its_thought_whole() {
     assert!(turn_refs(&rec).contains(&kept[0].0.to_string()));
 }
 
-/// What the repeat watches saw of a request's stream is kept in its log
-/// entry, with what it quotes of the model redacted, and a request that has
-/// none keeps no field.
-#[test]
-fn what_the_watches_saw_is_kept_with_the_request_and_redacted() {
+/// A turn with one request, stopped by the run with `report`, recorded as
+/// run `r1`.
+fn turn_with_report(report: crate::WatchReport) -> (Held, Rec) {
+    let mut held = Held::new();
+    held.begin(0, "go");
+    held.on(5, &sent(1, "You are lulu.", false));
+    held.on(10, &thinking("A short thought."));
+    held.on(
+        20,
+        &ended_with(1, RequestEnding::Stopped, Some(Box::new(report))),
+    );
+    held.on(30, &super::done());
+    held.on(40, &super::idle());
+    let mut rec = Rec::default();
+    rec.turn_ended(&held, 0, "r1");
+    (held, rec)
+}
+
+/// A report that quotes `line` as the line said most and `sample` as the
+/// start of the loop, each `cut` or not.
+fn report_quoting(line: &str, sample: &str, cut: bool) -> crate::WatchReport {
     use crate::{
         LoopFound, RepeatRule, TopLine, WatchOff, WatchOffWhy, WatchReport, WatchView,
         WatchedStream,
     };
-    let key = format!("sk-proj-{}", "A1b2C3d4".repeat(6));
-    let report = WatchReport {
+    WatchReport {
         rules: 1,
         think_limit: Some(512),
         max_tokens: Some(10_240),
@@ -265,7 +474,8 @@ fn what_the_watches_saw_is_kept_with_the_request_and_redacted() {
             in_fence: false,
             top_line: Some(TopLine {
                 copies: 2,
-                text: format!("the key is {key} and it is said again"),
+                text: line.to_string(),
+                cut,
             }),
             blank_run: 3,
         }),
@@ -276,29 +486,25 @@ fn what_the_watches_saw_is_kept_with_the_request_and_redacted() {
             at: 100,
             period: 90,
             copies: 3,
-            sample: format!("use {key} now"),
+            sample: sample.to_string(),
+            cut,
         }),
-    };
-    let mut held = Held::new();
-    held.begin(0, "go");
-    held.on(5, &sent(1, "You are lulu.", false));
-    held.on(10, &thinking("A short thought."));
-    held.on(
-        20,
-        &ended_with(1, RequestEnding::Stopped, Some(Box::new(report))),
+    }
+}
+
+/// What the repeat watches saw of a request's stream is kept in its log
+/// entry, with what it quotes of the model redacted, and a request that has
+/// none keeps no field.
+#[test]
+fn what_the_watches_saw_is_kept_with_the_request_and_redacted() {
+    let key = format!("sk-proj-{}", "A1b2C3d4".repeat(6));
+    let report = report_quoting(
+        &format!("the key is {key} and it is said again"),
+        &format!("use {key} now"),
+        false,
     );
-    held.on(30, &super::done());
-    held.on(40, &super::idle());
-    let mut rec = Rec::default();
-    rec.turn_ended(&held, 0, "r1");
-    let body = rec
-        .lines
-        .iter()
-        .find_map(|line| match &line.entry {
-            TraceEntry::Turn { body, .. } => Some(body.clone()),
-            _ => None,
-        })
-        .unwrap();
+    let (_, rec) = turn_with_report(report);
+    let body = turn_body(&rec);
     let written = body.to_string();
     assert!(!written.contains("A1b2C3d4"), "no secret: {written}");
     let kept = &body["log"]["requests"][0]["watch"];
@@ -318,4 +524,81 @@ fn what_the_watches_saw_is_kept_with_the_request_and_redacted() {
             .any(|line| serde_json::to_string(line).unwrap().contains("\"watch\"")),
         "a request with no report keeps no field"
     );
+}
+
+/// A quote the report cut loses its last word, which the cut may have split;
+/// one it did not cut keeps all; a cut one with no word break is kept to its
+/// limit instead of emptied.
+#[test]
+fn a_quote_loses_its_last_word_only_when_it_was_cut() {
+    let quoted = |cut, line: &str, sample: &str| {
+        let (_, rec) = turn_with_report(report_quoting(line, sample, cut));
+        let body = turn_body(&rec);
+        let kept = &body["log"]["requests"][0]["watch"];
+        (
+            kept["thinking"]["top_line"]["text"]
+                .as_str()
+                .unwrap()
+                .to_string(),
+            kept["fired"]["sample"].as_str().unwrap().to_string(),
+        )
+    };
+    assert_eq!(
+        quoted(false, "one two three", "four five six"),
+        ("one two three".to_string(), "four five six".to_string())
+    );
+    assert_eq!(
+        quoted(true, "one two thr", "four five si"),
+        ("one two".to_string(), "four five".to_string())
+    );
+    let word = "w".repeat(300);
+    let (line, sample) = quoted(true, &word, &word);
+    assert_eq!(line.len(), crate::run::TOP_LINE_CHARS, "kept to its limit");
+    assert_eq!(sample.len(), crate::run::SAMPLE_CHARS);
+}
+
+/// A report that does not read (another build's rule, a damaged field) is
+/// no report: the turn it sits in still loads.
+#[test]
+fn a_watch_report_that_does_not_read_never_drops_the_turn() {
+    let (held, rec) = turn_with_report(report_quoting("a line", "a loop", false));
+    for damage in [
+        |watch: &mut Value| watch["fired"]["rule"] = Value::from("from_a_later_build"),
+        |watch: &mut Value| watch["thinking"]["off"]["why"] = Value::from("someday"),
+        |watch: &mut Value| watch["fired"]["stream"] = Value::from(7),
+        |watch: &mut Value| *watch = Value::from("garbage"),
+        |watch: &mut Value| *watch = Value::Null,
+    ] {
+        let mut damaged = Rec::default();
+        damaged.lines.clone_from(&rec.lines);
+        for line in &mut damaged.lines {
+            if let TraceEntry::Turn { body, .. } = &mut line.entry {
+                damage(&mut body["log"]["requests"][0]["watch"]);
+            }
+        }
+        let back = replayed(&held, &[("go", "r1")], &damaged.read());
+        let view = back.transcript.turn_view(0).expect("the turn loads");
+        assert!(view.blocks.iter().any(|block| matches!(
+            block,
+            Block::Thinking { text, .. } if text == "A short thought."
+        )));
+        assert!(
+            turn_body(&again(&back))
+                .pointer("/log/requests/0/watch")
+                .is_none(),
+            "read as no report"
+        );
+    }
+    // Undamaged, it reads.
+    let back = replayed(&held, &[("go", "r1")], &rec.read());
+    assert!(turn_body(&again(&back))
+        .pointer("/log/requests/0/watch")
+        .is_some());
+}
+
+/// The record of turn 0 of `held`, written again.
+fn again(held: &Held) -> Rec {
+    let mut rec = Rec::default();
+    rec.turn_ended(held, 0, "r1");
+    rec
 }

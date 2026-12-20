@@ -72,6 +72,7 @@ impl RepeatWatches {
             period: hit.period,
             copies: hit.copies,
             sample: loop_text.chars().take(SAMPLE_CHARS).collect(),
+            cut: loop_text.chars().nth(SAMPLE_CHARS).is_some(),
         })
     }
 

@@ -18,8 +18,8 @@ use crate::turn::{Block, Failure, Progress, ToolStatus, Transcript};
 use crate::{present, TurnIncomplete};
 
 mod thought;
-pub(super) use thought::keep_thought;
-pub(in crate::turn) use thought::WHOLE_THOUGHT_BYTES;
+pub(super) use thought::{keep_thought, thought_in, whole_cost};
+pub use thought::{WHOLE_THOUGHTS_BUDGET, WHOLE_THOUGHT_BYTES};
 
 /// The version of a turn's body this build writes and reads: a body of
 /// another is a turn with no record.
@@ -143,9 +143,12 @@ pub(super) enum BlockRec {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tail: Option<BodyTail>,
         /// The version line that holds the thought whole, when the record
-        /// keeps it so ([`thought`]).
+        /// keeps it so ([`thought`]), and how long the redacted thought was
+        /// before the first [`PIECE_BYTES`] of it were kept.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         whole: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        whole_of: Option<usize>,
         elapsed_ms: Option<u64>,
     },
     Draft {
