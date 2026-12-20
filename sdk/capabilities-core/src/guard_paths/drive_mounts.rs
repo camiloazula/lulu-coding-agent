@@ -1,136 +1,111 @@
-//! Where this machine mounts the Windows drives: the one fact about the disk
-//! the guards cannot read themselves.
+//! Where this machine mounts the Windows drives, found once and without a
+//! process.
 //!
 //! On WSL the Windows drives are folders of the Linux file system
 //! (`/mnt/c/Users/me/.ssh/id_rsa`). Named as mounts, the guards place such a
 //! path as the Windows path it is, so a key there is a key. A mount only ever
-//! adds findings: the guards also judge a path as it is spelled.
+//! adds findings: the guards also judge a path as it is spelled. So this
+//! errs toward naming too many: `/mnt` always, and every `root` any
+//! `[automount]` section of `/etc/wsl.conf` sets.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-/// Where WSL mounts the drives when `/etc/wsl.conf` says nothing.
+/// Where WSL mounts the drives unless `/etc/wsl.conf` says otherwise, and
+/// always named: a conf file that cannot be read or understood must not leave
+/// the default unnamed.
 const DEFAULT_MOUNT: &str = "/mnt";
 
-/// The drive mounts of this machine: `/mnt` (or the root `/etc/wsl.conf`
-/// names) on WSL, none anywhere else. Read once, from two files and with no
-/// process: a file that cannot be read means no WSL, or the default root.
+/// Files that exist on WSL and not on another Linux: the interop sockets of
+/// WSL2 and the runtime folder of the WSL service.
+const WSL_MARKERS: [&str; 3] = [
+    "/proc/sys/fs/binfmt_misc/WSLInterop",
+    "/proc/sys/fs/binfmt_misc/WSLInterop-late",
+    "/run/WSL",
+];
+
+/// The drive mounts of this machine: on WSL `/mnt` and each root
+/// `/etc/wsl.conf` names, anywhere else none. Read once, from a few files and
+/// with no process; a Docker Desktop container on the WSL2 backend reads as
+/// WSL too, which only adds findings.
 #[must_use]
 pub fn machine_drive_mounts() -> &'static [PathBuf] {
     static MOUNTS: OnceLock<Vec<PathBuf>> = OnceLock::new();
     MOUNTS.get_or_init(|| {
+        if !cfg!(target_os = "linux") {
+            return Vec::new();
+        }
         let release = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
-        let wsl_conf = std::fs::read_to_string("/etc/wsl.conf").ok();
-        wsl_drive_mount(&release, wsl_conf.as_deref())
+        let markers: Vec<&str> = WSL_MARKERS
             .into_iter()
-            .collect()
+            .filter(|marker| Path::new(marker).exists())
+            .collect();
+        if !is_wsl(&release, &markers) {
+            return Vec::new();
+        }
+        let wsl_conf = std::fs::read_to_string("/etc/wsl.conf").unwrap_or_default();
+        wsl_drive_mounts(&wsl_conf)
     })
 }
 
-/// The mount of the Windows drives when `kernel_release` is WSL's (both WSL1
-/// and WSL2 name Microsoft in it), else `None`.
-fn wsl_drive_mount(kernel_release: &str, wsl_conf: Option<&str>) -> Option<PathBuf> {
-    if !kernel_release.to_ascii_lowercase().contains("microsoft") {
-        return None;
-    }
-    Some(
-        wsl_conf
-            .and_then(automount_root)
-            .unwrap_or_else(|| PathBuf::from(DEFAULT_MOUNT)),
-    )
+/// Whether this is WSL: the kernel's release names Microsoft (WSL1 and WSL2
+/// both do), or one of the WSL files was `markers_found`.
+fn is_wsl(kernel_release: &str, markers_found: &[&str]) -> bool {
+    kernel_release.to_ascii_lowercase().contains("microsoft") || !markers_found.is_empty()
 }
 
-/// The `root` the `[automount]` section of a `wsl.conf` names: the first one,
-/// when it is an absolute path. `enabled = false` is not read: a drive can
-/// still be mounted by hand under that root, and a mount named that holds
-/// nothing adds no finding.
-fn automount_root(wsl_conf: &str) -> Option<PathBuf> {
+/// The mounts of the Windows drives on a WSL machine: `/mnt` and every
+/// `root` a `[automount]` section of `wsl_conf` names, each once.
+fn wsl_drive_mounts(wsl_conf: &str) -> Vec<PathBuf> {
+    let mut mounts = vec![PathBuf::from(DEFAULT_MOUNT)];
+    for root in automount_roots(wsl_conf) {
+        if !mounts.contains(&root) {
+            mounts.push(root);
+        }
+    }
+    mounts
+}
+
+/// Every `root` any `[automount]` section of a `wsl.conf` names, in order,
+/// each an absolute path. `enabled = false` is not read: a drive can still be
+/// mounted by hand under that root, and a mount named that holds nothing adds
+/// no finding.
+fn automount_roots(wsl_conf: &str) -> Vec<PathBuf> {
+    let text = wsl_conf.strip_prefix('\u{feff}').unwrap_or(wsl_conf);
+    let mut roots = Vec::new();
     let mut in_automount = false;
-    for line in wsl_conf.lines().map(str::trim) {
+    for line in text.lines().map(str::trim) {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        if let Some(section) = line
-            .strip_prefix('[')
-            .and_then(|rest| rest.strip_suffix(']'))
-        {
-            in_automount = section.trim().eq_ignore_ascii_case("automount");
+        if let Some(rest) = line.strip_prefix('[') {
+            let name = rest.split_once(']').map_or(rest, |(name, _)| name);
+            in_automount = name.trim().eq_ignore_ascii_case("automount");
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
         if in_automount && key.trim().eq_ignore_ascii_case("root") {
-            let value = unquoted(value.trim());
-            return value.starts_with('/').then(|| PathBuf::from(value));
+            let value = value_of(value);
+            if value.starts_with('/') {
+                roots.push(PathBuf::from(value));
+            }
         }
     }
-    None
+    roots
 }
 
-/// `value` without one pair of surrounding quotes.
-fn unquoted(value: &str) -> &str {
-    ['"', '\'']
+/// The value a `wsl.conf` line sets: what a pair of quotes holds, else the
+/// text before a `#` comment.
+fn value_of(raw: &str) -> &str {
+    let raw = raw.trim();
+    let quoted = ['"', '\'']
         .into_iter()
-        .find_map(|quote| value.strip_prefix(quote)?.strip_suffix(quote))
-        .unwrap_or(value)
+        .find_map(|quote| raw.strip_prefix(quote)?.split_once(quote))
+        .map(|(inside, _)| inside);
+    quoted.unwrap_or_else(|| raw.split('#').next().unwrap_or_default().trim())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn mount(release: &str, wsl_conf: Option<&str>) -> Option<PathBuf> {
-        wsl_drive_mount(release, wsl_conf)
-    }
-
-    #[test]
-    fn both_wsl_kernels_mount_under_mnt() {
-        let default = Some(PathBuf::from("/mnt"));
-        assert_eq!(mount("4.4.0-19041-Microsoft", None), default);
-        assert_eq!(mount("5.15.167.4-microsoft-standard-WSL2\n", None), default);
-    }
-
-    #[test]
-    fn another_kernel_has_no_mount() {
-        assert_eq!(mount("6.8.0-49-generic", None), None);
-        assert_eq!(mount("", None), None);
-        // A conf file alone does not make a machine WSL.
-        assert_eq!(
-            mount("6.8.0-49-generic", Some("[automount]\nroot=/w")),
-            None
-        );
-    }
-
-    #[test]
-    fn wsl_conf_names_the_root() {
-        let release = "5.15.0-microsoft-standard-WSL2";
-        let wsl_conf = "[boot]\nsystemd=true\n\n[Automount]\n  # where\n  Root = /windir/\n";
-        assert_eq!(
-            mount(release, Some(wsl_conf)),
-            Some(PathBuf::from("/windir"))
-        );
-        let quoted = "[automount]\nroot = \"/drives\"\n";
-        assert_eq!(mount(release, Some(quoted)), Some(PathBuf::from("/drives")));
-        let disabled = "[automount]\nenabled = false\nroot = /d\n";
-        assert_eq!(mount(release, Some(disabled)), Some(PathBuf::from("/d")));
-    }
-
-    #[test]
-    fn a_root_that_is_not_the_automount_one_falls_back_to_mnt() {
-        let release = "5.15.0-microsoft-standard-WSL2";
-        for wsl_conf in [
-            "[boot]\nroot = /elsewhere\n[automount]\noptions = metadata\n",
-            "[automount]\n# root = /commented\n",
-            "[automount]\nroot = windir\n",
-            "[automount]\nroot =\n",
-            "",
-        ] {
-            assert_eq!(
-                mount(release, Some(wsl_conf)),
-                Some(PathBuf::from("/mnt")),
-                "{wsl_conf:?}"
-            );
-        }
-    }
-}
+mod tests;
