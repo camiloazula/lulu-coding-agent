@@ -11,12 +11,17 @@
 //! layer is this watch, with the reply's exemptions, and whose two others
 //! (the stale meter and the wordless run) read the raw thought.
 //!
-//! Lines are compared by their words, not their spelling: case is folded, and
-//! so is the punctuation at the edge of a word (`Done.`, `**done**` and
-//! `"done"` are one word), but not a digit (folding digits cut rotas and
-//! answer keys). A blank line outside a fence is not a line of a block, so
-//! copies that differ only in the blank lines between them are one block; the
-//! cut still does not take a heading back over a blank line.
+//! Lines are compared by their words as said: the case each word has and the
+//! markdown and code markers on it (`*`, `_`, the backtick, `~`, brackets,
+//! braces, `<` and `>`) are kept, and
+//! so is a digit; only the quotes and one sentence mark at a word's edge are
+//! folded (`Done.`, `Done!` and `"Done"` are one word). A reply cannot be cut
+//! back, so lines that may say different things are different lines:
+//! `Config.toml` and `config.toml`, `Self` and `self`, `name?:` and `name:`,
+//! `*it*` and `_it_` are not copies of each other (folding them would cut look-alike
+//! lists and header tables). A blank line outside a fence is not a line of a
+//! block, so copies that differ only in the blank lines between them are one
+//! block; the cut still does not take a heading back over a blank line.
 //!
 //! Three shapes are read, all as a block coming round:
 //!
@@ -26,14 +31,15 @@
 //!   repeats, of up to [`MAX_BLOCK_BYTES`] bytes and [`MAX_BLOCK_LINES`]
 //!   lines) in at least [`MIN_UNIT_WORDS`] different words, coming round three
 //!   times when it says at least [`MIN_LINE_CHARS`] characters (a loop of
-//!   short lines); a lighter block, a line or a line and a blank, takes
-//!   [`SINGLE_LINE_COPIES`] of them, since it is also a log, a list or a
+//!   short lines); a lighter block, one that says fewer characters than
+//!   that (a log line, a refrain), takes [`SINGLE_LINE_COPIES`] of them, since it is also a log, a list or a
 //!   refrain the person asked for;
 //! - one line that never ends, whose tail is a unit of that size said
 //!   [`UNBROKEN_COPIES`] times running (a loop with no newline in it); a table
 //!   row is not searched, nor is a line that is JSON so far (`json_line.rs`:
-//!   an array of equal records is what it is) or has an escape in it (`\n`,
-//!   `\"`), as a tool call written as JSON text carries its file.
+//!   an array of equal records is what it is; only strict JSON, so a Python
+//!   repr or a Rust `Debug` line is searched like prose) or has an escape in
+//!   it (`\n`, `\"`), as a tool call written as JSON text carries its file.
 //!
 //! A block in fewer different words than that (one bullet, a `}`, a rule)
 //! says too little to be a thought said again, and a list of one item or a
@@ -74,10 +80,13 @@
 //! `<tool_call>`, not in inline code) is not watched: its body is the call's
 //! argument, which the tool recovery reads all the same, and a file's lines
 //! say what they say. That ends at the line that ends with the closing tag
-//! (`</function>`, `</tool_call>`), in a fence or out of one (in a fence, the
-//! bare fence marker or the tag with the fence's run glued to it then closes
-//! the block); the reply is read again after it, and a line of its own
-//! stands where the call was, so no block of lines comes round across a call.
+//! (`</function>`, `</tool_call>`) while no `<parameter=…>` is open (the tool
+//! recovery reads a parameter's value up to its `</parameter>`, so a file line
+//! that ends with the tag is the file's): the same in a fence and out of one,
+//! where in a fence the bare fence marker, or the tag with the fence's run
+//! glued to it, then closes the block. The reply is read again after it, and a
+//! line of its own stands where the call was (where its fence closed, for one
+//! in a fence), so no block of lines comes round across a call.
 //! A call that has gone [`CALL_BYTES`] with no closing tag is read as a fence
 //! is: the copies of a fence, in lines and in an unended line, and a run of
 //! whitespace (as `unsure` does after an ambiguous marker).
@@ -109,7 +118,9 @@
 //! `tests/looping_replies/README.md`). Widening the rule to it cut legitimate
 //! replies (rotas, answer keys, a checklist said under several headings), so
 //! the recording is kept as a fixture and the blind spot is pinned by a test
-//! (`tests/recorded_loop.rs`).
+//! (`tests/recorded_loop.rs`). Another is spared on purpose: copies whose list
+//! marker changes (`-`, then `*`, then `1.`) say a word more than the line
+//! does, and are different lines (`tests/holes.rs` pins it).
 
 use std::collections::HashMap;
 
@@ -365,7 +376,7 @@ impl RepeatWatch {
             });
         WatchView {
             off,
-            in_fence: self.fence.is_some() || self.unsure,
+            in_fence: self.fence.is_some() || self.unsure || self.call_overrun(),
             top_line,
             blank_run: self.notes.longest_blank,
             stale: self.notes.prose_meter.as_ref().and_then(StaleMeter::peak),
@@ -428,7 +439,7 @@ impl RepeatWatch {
             self.call.open = opens_call(line);
             if self.call.open {
                 self.notes.call_at = at;
-                self.call.since = at;
+                self.call.begin(at);
             }
         }
         // A fence is opened on a list item or quote, but a content line of an
@@ -453,18 +464,15 @@ impl RepeatWatch {
             self.call.fenced = true;
             self.call.fence_closed = false;
             self.notes.call_at = at;
-            self.call.since = at;
+            self.call.begin(at);
         }
         if self.call.fenced {
-            let lower = line.to_ascii_lowercase();
-            self.call.fence_closed |=
-                lower.contains("</function>") || lower.contains("</tool_call>");
+            self.call.count_parameters(line);
+            self.call.fence_closed |= self.call.parameters == 0 && closes_call(line);
         }
         // A closing tag with the fence glued to it (`</tool_call>```) closes it.
-        if self.call.fenced && self.call.fence_closed && !at_fence && self.closes_glued(line) {
-            self.call.fenced = false;
-            self.call.fence_closed = false;
-            self.fence = None;
+        if self.call.fenced && self.call.parameters == 0 && !at_fence && self.closes_glued(line) {
+            self.end_fenced_call(at);
         }
         let completing = std::mem::take(&mut self.completes);
         let reopen = self.reopens && !completing && !line.is_empty();
@@ -475,7 +483,7 @@ impl RepeatWatch {
             // copies a fence does, whichever it is.
             self.unsure = true;
         } else if at_fence {
-            self.toggle_fence(marked, quoted);
+            self.toggle_fence(marked, quoted, at);
         }
         self.read_line(EndedLine {
             line,
@@ -502,19 +510,12 @@ impl RepeatWatch {
         // stream is cut into pieces.)
         let overrun = self.call_overrun();
         let exempt = (self.call.open || self.call.fenced) && !overrun;
-        if self.call.open && closes_call(line) {
-            self.call.open = false;
-            self.call.closed += 1;
-            // A line no other says, where the call was: no block of lines
-            // comes round across a call.
-            self.push_line(FinishedLine {
-                words: format!("\0call {}", self.call.closed),
-                at,
-                solid: 0,
-                fenced: false,
-                after_blank: false,
-                said_as: String::new(),
-            });
+        if self.call.open {
+            self.call.count_parameters(line);
+            if self.call.parameters == 0 && closes_call(line) {
+                self.call.open = false;
+                self.push_call_marker(at);
+            }
         }
         if exempt {
             return None;
@@ -571,6 +572,28 @@ impl RepeatWatch {
         Some(keep)
     }
 
+    /// A call written as text has closed: a line no other says stands where it
+    /// was, so no block of lines comes round across a call.
+    fn push_call_marker(&mut self, at: usize) {
+        self.call.closed += 1;
+        self.push_line(FinishedLine {
+            words: format!("\0call {}", self.call.closed),
+            at,
+            solid: 0,
+            fenced: false,
+            after_blank: false,
+            said_as: String::new(),
+        });
+    }
+
+    /// The fenced block that held a call written as text closes with it.
+    fn end_fenced_call(&mut self, at: usize) {
+        self.call.fenced = false;
+        self.call.fence_closed = false;
+        self.fence = None;
+        self.push_call_marker(at);
+    }
+
     /// Add a finished line to the reply's lines.
     fn push_line(&mut self, line: FinishedLine) {
         self.lines.push(line);
@@ -607,7 +630,7 @@ impl RepeatWatch {
     /// three-backtick one. In a block that holds a tool call written as text
     /// the markers are the file's own until the call has closed
     /// (`</function>`): then the next marker that closes the block does.
-    fn toggle_fence(&mut self, line: &str, quoted: bool) {
+    fn toggle_fence(&mut self, line: &str, quoted: bool, at: usize) {
         let Some((mark, run, _)) = fence_mark(line) else {
             return;
         };
@@ -621,9 +644,7 @@ impl RepeatWatch {
         }
         if self.call.fenced {
             if self.call.fence_closed {
-                self.call.fenced = false;
-                self.call.fence_closed = false;
-                self.fence = None;
+                self.end_fenced_call(at);
             }
         } else {
             self.fence = None;
@@ -660,7 +681,7 @@ impl RepeatWatch {
     /// that repeats, not a smaller one said several times) with no table row
     /// and not all blank. A block of at least [`MIN_UNIT_WORDS`] different
     /// words that says [`MIN_LINE_CHARS`] characters needs the copies a loop
-    /// takes; a lighter one (a line, or a line and a blank, of a log or a
+    /// takes; a lighter one (a block of fewer characters, of a log or a
     /// refrain) needs [`SINGLE_LINE_COPIES`]; one in fewer words (a bullet of
     /// one name) needs [`LIGHT_COPIES`]. (A paragraph that has a line of its
     /// own to count is found before this by its third copy; a run of blank

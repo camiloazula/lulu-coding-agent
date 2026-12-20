@@ -1,6 +1,6 @@
 //! Repetition tests of the holes the watch had and no longer has, and of the
 //! look-alikes each fix has to leave alone: blank lines that change between
-//! copies, case and punctuation that flip, a block of many lines, an unended
+//! copies, punctuation that flips and case and markers that do not, a block of many lines, an unended
 //! line that opens with a backtick or a bracket, a loop after a tool call
 //! written as text, and a call that never closes.
 
@@ -117,39 +117,104 @@ fn short_lines_with_jittered_blank_lines_are_a_loop_by_the_third_copy() {
     caught(&jittered);
 }
 
-/// The copies of a loop that say it with another case, or other punctuation at
-/// the edge of a word, are the same lines. Digits are not folded.
+/// The copies of a loop that say it with other punctuation at the edge of a
+/// word (a sentence mark, quotes) are the same lines. Digits are not folded.
 #[test]
-fn case_and_punctuation_that_flip_do_not_hide_a_loop() {
-    let upper = PARAGRAPH.to_uppercase();
-    let lower = PARAGRAPH.to_lowercase();
-    let marked = format!("**{}**", PARAGRAPH.trim_end_matches('.'));
+fn punctuation_that_flips_does_not_hide_a_loop() {
+    let stopped = PARAGRAPH.replace(',', "").replace('.', "!");
     let quoted = format!("\"{PARAGRAPH}\"");
-    let bare = PARAGRAPH.replace(',', "").replace('.', "!");
+    let bare = PARAGRAPH.trim_end_matches('.');
     for (first, second, third) in [
-        (PARAGRAPH, upper.as_str(), lower.as_str()),
-        (PARAGRAPH, marked.as_str(), quoted.as_str()),
-        (PARAGRAPH, bare.as_str(), PARAGRAPH),
+        (PARAGRAPH, stopped.as_str(), bare),
+        (PARAGRAPH, quoted.as_str(), stopped.as_str()),
+        (bare, PARAGRAPH, quoted.as_str()),
     ] {
         let reply = format!("Intro.\n\n{first}\n\n{second}\n{third}\n\n");
         let keep = caught(&reply);
         assert_eq!(&reply[..keep], format!("Intro.\n\n{first}\n\n"));
     }
-    // Short lines too, in a block.
-    let block = |shout: bool| {
-        let text = "Let me check the lockfile first.\nThe versions there may not match the manifest.\nThen I will run the build again and compare.\n";
-        if shout {
-            text.to_uppercase().replace('.', "")
-        } else {
-            text.to_string()
-        }
+    // Short lines too, in a block: "Let me check." / "Let me check!" / "Let me check".
+    let block = |mark: &str| {
+        format!(
+            "Let me check the lockfile first{mark}\nThe versions there may not match the manifest{mark}\nThen I will run the build again and compare{mark}\n"
+        )
     };
-    caught(&format!("{}{}{}", block(false), block(true), block(false)));
+    caught(&format!("{}{}{}", block("."), block("!"), block("")));
+    caught(&format!("{}{}{}", block(","), block("?"), block(".")));
     // A digit is not punctuation: lines that differ in one are other lines.
     let counting = joined((1..=9).map(|step| {
         format!("Step {step}: the retry budget is read when a turn starts, so it holds until the next one.\n")
     }));
     spared(&counting);
+}
+
+/// Case and the markers of markdown and code are said, not spelling: lines
+/// that differ in them may mean different things (a file name, a header, a
+/// keyword, an optional field), and a cut of a reply cannot be retried.
+#[test]
+fn lines_that_differ_in_case_or_a_marker_are_not_copies_of_one_another() {
+    // `variants` of one line, each said once and the three said twice over.
+    let lists = |variants: [String; 3]| {
+        let once = joined(variants.iter().map(|line| format!("{line}\n")));
+        (once.clone(), format!("{once}{once}"))
+    };
+    let cases: Vec<(&str, [String; 3])> = vec![
+        ("file names", ["Config.toml", "config.toml", "CONFIG.TOML"].map(|name| {
+            format!("- `{name}` resolves to the same file on a case-insensitive file system")
+        })),
+        ("headers", ["Content-Type:", "content-type:", "CONTENT-TYPE:"].map(|name| {
+            format!("{name} application/json; charset=utf-8 (sent by the browser client)")
+        })),
+        ("Self", ["Self", "self", "SELF"].map(|name| {
+            format!("- `{name}` is used in the impl block to name the type that the methods are defined on")
+        })),
+        ("optional fields", ["name?:", "name:", "name!:"].map(|name| {
+            format!("  {name} string; // the display name shown in the list and in the window title")
+        })),
+        ("emphasis", ["*emphasis*", "_emphasis_", "**emphasis**"].map(|name| {
+            format!("- {name} renders as italic text in every markdown renderer we tested so far")
+        })),
+        ("grep summaries", ["Config", "config", "CONFIG"].map(|name| {
+            format!("- {name} appears in src/settings/load.rs, src/settings/merge.rs and the tests")
+        })),
+        ("status lines", ["PASS", "pass", "Pass"].map(|name| {
+            format!("{name}: the integration tests for the provider layer and the stream reader")
+        })),
+    ];
+    for (_, variants) in cases {
+        let (once, twice) = lists(variants);
+        for lead in ["", "Here is what I found:\n\n"] {
+            spared(&format!("{lead}{once}"));
+            spared(&format!("{lead}{twice}"));
+        }
+    }
+    // A paragraph said in three cases is three lines, not one said three times.
+    let (upper, lower) = (PARAGRAPH.to_uppercase(), PARAGRAPH.to_lowercase());
+    spared(&format!("{PARAGRAPH}\n{upper}\n{lower}\n"));
+    // The same line, as said, three times is a loop whatever the case it has.
+    caught(&format!("{upper}\n").repeat(3));
+}
+
+/// Known blind spot, left as it is: copies whose list marker changes (`-`,
+/// `*`, `1.`) are different lines, since the marker is a word of the line.
+#[test]
+fn known_blind_spot_copies_whose_list_marker_changes_are_spared() {
+    let said = "Check that the retry budget is read when the turn starts, not when it is built.";
+    spared(&format!("- {said}\n* {said}\n1. {said}\n"));
+    spared(&format!(
+        "Plan:\n\n- {said}\n\n* {said}\n\n1. {said}\n\n2. {said}\n"
+    ));
+    // A block of three lines, its marker changing with each copy.
+    let rest = [
+        "Check that the retry budget is read when the turn starts.",
+        "Then compare it with the budget the settings file says.",
+        "Last, say which of the two the run is really using now.",
+    ];
+    let copy = |marker: &str| joined(rest.iter().map(|line| format!("{marker} {line}\n")));
+    spared(&format!("{}{}{}", copy("-"), copy("*"), copy("+")));
+    // The control: with the marker unchanged, three copies are a loop.
+    caught(&format!("{}{}{}", copy("-"), copy("-"), copy("-")));
+    caught(&format!("- {said}\n").repeat(3));
 }
 
 /// A block of more than 24 lines, under 4 KB, said three times is a loop. A
@@ -215,6 +280,25 @@ fn a_line_that_really_is_json_is_not_searched() {
     // The same bracket, with a word of prose in it, is a loop.
     let prose = format!("[{}]", [object; 9].join(", and then "));
     assert!(loops_at(&prose, 7).is_some());
+    // The control: not JSON, the same six objects are searched and cut, so the
+    // cases above test the exemption.
+    caught(&format!("x{}", array(6)));
+    // The floats that the encoders of Python and JavaScript write are JSON.
+    let floats = r#"{"id": "worker", "score": NaN, "limit": Infinity, "floor": -Infinity, "message": "no restarts in the last hour"}"#;
+    spared(&format!("[{}]", [floats; 8].join(",")));
+}
+
+/// Data that opens with a bracket and is not strict JSON is searched like
+/// prose: a Python repr of equal records is cut once five copies have been
+/// said (the search runs every 16 bytes, so the sixth has begun).
+#[test]
+fn a_python_repr_of_equal_records_is_cut_at_the_fifth_copy() {
+    let record = "{'id': 'worker', 'status': 'ready', 'restarts': 0, 'ok': True, 'err': None}";
+    let said = |copies: usize| format!("[{}, {}", vec![record; copies].join(", "), &record[..20]);
+    spared(&said(4));
+    let reply = said(5);
+    let keep = caught(&reply);
+    assert_eq!(&reply[..keep], format!("[{record}, "));
 }
 
 /// The test of what is JSON, on its own.
@@ -234,6 +318,8 @@ fn a_json_prefix_is_told_from_text_that_opens_with_a_bracket() {
         r#"[{"a":{"b":[]}},{}]"#,
         r#"{"a": "}]"#,
         "  [ ]  ",
+        "[NaN, Infinity, -Infinity, -Infin",
+        "[Na",
     ] {
         assert!(json(text), "{text:?}");
     }
@@ -251,6 +337,9 @@ fn a_json_prefix_is_told_from_text_that_opens_with_a_bracket() {
         "[tru e]",
         &"[".repeat(65),
         "[1, 2,, 3] x",
+        "[nan]",
+        "[NaNa]",
+        "[-Inf, 1]",
         ",",
     ] {
         assert!(!json(text), "{text:?}");
@@ -292,7 +381,7 @@ fn a_call_is_closed_by_its_tag_at_the_end_of_a_line_and_splits_the_lines() {
     // Still a call: the lines after the mention are the file's.
     spared(&format!("{open}{mention}{tail}"));
     // The same text prose, after a real close: a loop.
-    assert!(loops_at(&format!("{open}</function>\n{tail}"), 7).is_some());
+    assert!(loops_at(&format!("{open}x</parameter>\n</function>\n{tail}"), 7).is_some());
     // The paragraph said before a call, between two calls and after: three
     // copies with calls between them are not a block coming round.
     let call = "<function=run>\n<parameter=command>ls</parameter>\n</function>\n";
@@ -302,6 +391,68 @@ fn a_call_is_closed_by_its_tag_at_the_end_of_a_line_and_splits_the_lines() {
     spared(&format!(
         "{PARAGRAPH}\n{call}{PARAGRAPH}\n{call}{PARAGRAPH}\n"
     ));
+}
+
+/// A call closes at the line that ends with its closing tag only when no
+/// parameter is open: a file line that ends with `</function>` is the file's
+/// (the tool recovery reads a parameter's value up to `</parameter>`). The
+/// same in a fence and out of one, and the loop after the real close is cut.
+#[test]
+fn a_closing_tag_that_ends_a_line_of_a_parameter_does_not_close_the_call() {
+    let same = format!("{PARAGRAPH}\n").repeat(4);
+    let call = format!(
+        "<function=write_file>\n<parameter=path>docs/tools.md</parameter>\n<parameter=content>\nA call ends with </function>\n{same}</parameter>\n</function>\n"
+    );
+    let tool_call = format!("<tool_call>\n{call}</tool_call>\n");
+    let looping = format!("{OTHER}\n\n{PARAGRAPH}\n\n").repeat(4);
+    for (what, call) in [
+        ("bare", call.clone()),
+        ("in a fence", format!("```\n{call}```\n")),
+        (
+            "in a fence, glued",
+            format!("```\n{}```\n", call.trim_end()),
+        ),
+        ("in tool_call tags", tool_call),
+    ] {
+        spared(&call);
+        spared(&format!(
+            "Writing it.\n{call}Done, now the rest.\n{OTHER}\n"
+        ));
+        let reply = format!("Writing it.\n{call}Done, now the rest.\n{looping}");
+        let keep = caught(&reply);
+        assert!(keep > reply.find("Done").unwrap(), "{what}");
+    }
+    // Close the call by its tag and the lines after it are read.
+    let closed = call.replacen("A call ends with </function>\n", "A call ends here.\n", 1);
+    assert!(loops_at(&format!("{closed}{same}"), 7).is_some());
+    // A parameter closed on the line of its last value, then the call.
+    let one = "<function=run>\n<parameter=command>ls</parameter></function>\n";
+    assert!(loops_at(&format!("{one}{same}"), 7).is_some());
+    // A stray `</parameter>` does not take the call below closed.
+    assert!(loops_at(
+        &format!("<function=run>\n</parameter>\n</function>\n{same}"),
+        7
+    )
+    .is_some());
+}
+
+/// A call in a fence leaves a line of its own where it closed, as one out of
+/// a fence does: the same lead said before each of three calls that write
+/// different files is not a paragraph said three times.
+#[test]
+fn calls_in_a_fence_each_leave_a_line_where_they_closed() {
+    let lead = "Now I will write the next file of the module with the changes we agreed on.\n";
+    assert!(solid_chars(lead) >= MIN_LINE_CHARS);
+    let call = |path: &str, close: &str| {
+        format!(
+            "{lead}```\n<function=write_file>\n<parameter=path>{path}</parameter>\n<parameter=content>\n{path} body\n</parameter>\n</function>{close}"
+        )
+    };
+    for close in ["\n```\n", "```\n"] {
+        spared(&joined(
+            ["a.rs", "b.rs", "c.rs"].map(|path| call(path, close)),
+        ));
+    }
 }
 
 /// The body of a call written as text may hold three equal long lines, and
@@ -368,6 +519,8 @@ fn the_view_of_a_call_says_off_only_while_the_watch_is_off() {
     );
     assert!(long.len() > CALL_BYTES);
     assert_eq!(watched_view(&long).off, None, "read as a fence is");
+    assert!(watched_view(&long).in_fence, "and said so");
+    assert!(!watched_view(&format!("{open}</function>\n")).in_fence);
 }
 
 fn watched_view(reply: &str) -> WatchView {

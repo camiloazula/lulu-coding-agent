@@ -1259,9 +1259,16 @@ shape the watch does not read, also below). The same stream check that counts
 thinking also watches the text
 (`run::stream::repetition::RepeatWatch`). The unit is a block of lines
 coming round, back to back, with the same lines between its copies each time.
-Lines are compared by their words: case is folded, and so is the punctuation
-at the edge of a word (`Done.`, `**done**` and `"done"` are one word), but a
-digit is not (folding digits cut rotas and answer keys). A blank line outside a
+Lines are compared by their words as said: only the quotes and one sentence
+mark (`. , ; : ! ?`, an ellipsis) at a word's edge are folded (`Done.`, `Done!`
+and `"Done"` are one word); case, the markdown and code markers (`*`, `_`, the backtick, `~`, brackets,
+braces, `<` and `>`) and digits are kept. A cut of a reply cannot be retried, so lines
+that may say different things are different lines: `Config.toml`, `config.toml`
+and `CONFIG.TOML` bullets, `Content-Type:` and `content-type:` header lines,
+`Self` and `self`, TypeScript `name?:`, `name:` and `name!:`, `*it*`, `_it_`
+and `**it**`, `PASS`, `pass` and `Pass` are not copies of one another (folding
+case or markers would cut such lists, and folding digits cut rotas and answer
+keys). A blank line outside a
 fence is not a line of a block, so copies that differ only in the blank lines
 between them (one, three, none, with no pattern) are one block; the cut does
 not take a heading back over a blank line. Three shapes of a block coming
@@ -1270,12 +1277,13 @@ least 60 non-space characters, outside a fenced code block and not a table row,
 said a third time. A block of lines each too short to count alone (the
 smallest block that repeats, of at most 4 KB and 256 lines, in at least five
 different words, no table row) three times running when it says 60
-characters; a lighter block, a log line, or a line and a blank, takes twelve
-copies, since it is also a log, a list or a refrain. (A block of short lines
+characters; a lighter block, one that says fewer than 60 characters (a log
+line, a refrain), takes twelve copies, since it is also a log, a list or a
+refrain. (A block of short lines
 that is more than 4 KB is not read: its lines are not long enough to be a
 paragraph's, and it is a table or a listing more than a thought said again.
-The search runs at each line that ends and costs one comparison for each size
-of block it tries, 256 at most.) A block in fewer than five
+The search runs at each line that ends and costs one comparison of 64-bit line
+hashes for each size of block it tries, 256 at most, however long the lines.) A block in fewer than five
 different words (a bullet of one name, a `}`, a rule; not a table row, not
 only blank lines) takes a hundred copies back to back, a thousand in a
 fence (a table of 512 zeros, one to a line, is not cut): on 2026-12-08
@@ -1289,11 +1297,17 @@ ends, whose tail is a unit of that size said five times (searched every 16
 bytes in its last 8 KB, a unit of up to a fifth of it (a fiftieth in a fence), so the verdict does not depend on how the stream is cut
 into pieces; a table row is not searched, nor is a line that is encoded data:
 one that is JSON so far (it opens with `{` or `[`, its strings close, every
-bare token is a number or `true`, `false` or `null`, its brackets nest and
-close in order, and nothing follows its value: a minified array of five equal
-objects is not cut, but `[Let me check this again. [Let me check…` has a word
-outside a string and is), or has a `\n` or `\"` escape in it, since a tool call
-written as JSON text carries its file as one such line. A line that opens with
+bare token is a number or `true`, `false`, `null`, `NaN`, `Infinity` or
+`-Infinity`, its brackets nest and close in order, and nothing follows its
+value: a minified array of five equal objects is not cut, but `[Let me check
+this again. [Let me check…` has a word outside a string and is), or has a `\n`
+or `\"` escape in it, since a tool call written as JSON text carries its file
+as one such line. Only strict JSON is read: other one-line data that starts
+with `[` or `{` is searched like prose, a Python repr (`'` quotes, `True`,
+`None`: five equal records are cut at the fifth copy), a Rust `Debug` print, a
+JavaScript literal with bare keys, JSON with comments, two objects glued
+together, a value nested more than 64 deep or a number of more than 40
+characters. A line that opens with
 a backtick or a tilde is searched like any other). Inside a fenced block every
 shape needs fifty copies, and so does a block with a line of fenced code in it
 and no line of prose long enough to count of its own (three identical short
@@ -1327,14 +1341,17 @@ falls anywhere, so the carried text may end in the middle of a line: the
 continuation's first line is then the one that ends it, and its own first line
 the next). A fence that
 holds a tool call written as text is not watched, whatever fences the file it
-writes holds, until the call has closed (`</function>`, `</tool_call>`) and a
-bare fence of the opener's kind closes the block, or the closing tag has a run
-of the fence's character as long as its opener glued to it. A call written as
-text outside a fence is not watched from its opener to the line that ends with
-its closing tag (a tag in the middle of a line, said in passing, does not
-close it): the reply is read again after it, and a line of its own stands
-where the call was, so a paragraph said before a call, between two and after
-is not a block coming round across them. A call, in a fence or not, that has
+writes holds, until the call has closed and a bare fence of the opener's kind
+closes the block, or the closing tag has a run of the fence's character as long
+as its opener glued to it. A call written as text, in a fence or not, closes at
+a line that ends with its closing tag (`</function>`, `</tool_call>`) while no
+`<parameter=` is open (counted against `</parameter>`, as the tool recovery
+reads a parameter's value up to its closing tag): a tag in the middle of a
+line, said in passing, or at the end of a line of a file the call writes, does
+not close it. The reply is read again after it, and a line of its own stands
+where the call was (where its fence closed, for a call in a fence), so a
+paragraph said before a call, between two and after is not a block coming
+round across them. A call, in a fence or not, that has
 gone 8 KB with no closing tag is read as a fence is: every shape takes the
 copies of a fence (fifty, a thousand for a light block, an unended line fifty
 units), and so does a run of whitespace in it, since a file written does not
@@ -1398,6 +1415,12 @@ an answer key, a checklist said under several headings, the same tickets in
 four orders, and its fixes met a new class of legitimate reply each review
 round. The
 recording is kept as a fixture.
+
+A second blind spot is kept on purpose: copies whose list marker changes (`-`,
+then `*`, then `1.`) are different lines, since the marker is a word of the line
+(a bullet and a numbered item may say different things); `tests/holes.rs` pins
+it. A model that loops by changing its bullet each time is not cut by this
+rule.
 
 A loop whose copies straddle a length-limit continuation is seen: the stream
 that continues a cut-off reply is watched as one reply with the text before it

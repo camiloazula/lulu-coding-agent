@@ -72,10 +72,10 @@ pub(super) const MAX_BLOCK_BYTES: usize = 4096;
 
 /// The most lines a block may have. The search for a block runs at each line
 /// that ends and tries each size up to this, and the cost of a size is one
-/// comparison of the line just ended with the one a block before it (the
-/// count of how far it has held is kept from the line before, `BlockRuns`):
-/// 256 integer steps at a line end, microseconds, however long the reply is
-/// and whatever it repeats. 256 lines of 16 bytes fill [`MAX_BLOCK_BYTES`]; a
+/// comparison of the 64-bit hash of the line just ended with that of the one a
+/// block before it (the count of how far it has held is kept from the line
+/// before, `BlockRuns`): 256 integer comparisons at a line end, however long
+/// the lines are and whatever the reply repeats. 256 lines of 16 bytes fill [`MAX_BLOCK_BYTES`]; a
 /// block of shorter lines is a table or a list.
 pub(super) const MAX_BLOCK_LINES: usize = 256;
 

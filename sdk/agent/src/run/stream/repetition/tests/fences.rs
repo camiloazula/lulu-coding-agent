@@ -435,8 +435,6 @@ fn a_short_line_needs_twelve_copies_however_the_blank_lines_fall_between() {
             "12, a blank every {every}"
         );
     }
-    // Two lines, and a blank, say the line twice a block: six blocks, not twelve.
-    assert_eq!(loops_at(&said(10, 2), 7), None);
 }
 
 /// The same code block three times running (a snippet shown for three

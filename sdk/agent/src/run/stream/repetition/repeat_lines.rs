@@ -90,35 +90,44 @@ pub(super) fn size_of<'a>(lines: impl IntoIterator<Item = &'a str>) -> (usize, u
     (chars, words.len())
 }
 
-/// Whether `line` closes a tool call written as text: it ends with the
-/// closing tag (`</function>`, `</tool_call>`). A line that only mentions one
-/// (in code, in a sentence) does not.
+/// Whether `line` ends with the closing tag of a tool call written as text
+/// (`</function>`, `</tool_call>`). A line that only mentions one (in code, in
+/// a sentence) does not; nor does a tag inside an open `<parameter=…>`, which
+/// the caller rules out (see `CallText`).
 pub(super) fn closes_call(line: &str) -> bool {
     let lower = line.trim_end().to_ascii_lowercase();
     lower.ends_with("</function>") || lower.ends_with("</tool_call>")
 }
 
-/// Punctuation at the edge of a word that does not make it another word:
-/// sentence marks, quotes, brackets and the marks of emphasis and code. Not
-/// the signs a number or a path carries (`-`, `+`, `$`, `%`, `/`, `#`).
-const EDGE_PUNCTUATION: &[char] = &[
-    '.', ',', ';', ':', '!', '?', '\'', '"', '`', '*', '_', '~', '(', ')', '[', ']', '{', '}', '<',
-    '>', '…', '‘', '’', '“', '”', '«', '»', '¿', '¡', '。', '、', '，', '！', '？', '：', '；',
+/// Quote marks at the edge of a word: the straight ones and the curly ones.
+const QUOTES: &[char] = &['\'', '"', '‘', '’', '“', '”', '«', '»'];
+
+/// Sentence punctuation at the end of a word: the marks that end a clause, an
+/// ellipsis, and their fullwidth forms.
+const SENTENCE_MARKS: &[char] = &[
+    '.', ',', ';', ':', '!', '?', '…', '。', '、', '，', '！', '？', '：', '；',
 ];
 
-/// The words of a trimmed line as lines are compared: lower case, spaced
-/// singly, without the punctuation at the edge of each word. Digits are kept
-/// as they are (a rota's days, an answer key's numbers say something); a word
-/// of nothing but punctuation (`-`, `|`, `}`) stays as it is.
+/// The words of a trimmed line as lines are compared: spaced singly, with the
+/// case each said, and without the quotes and the one sentence mark at a
+/// word's edge (`Done.`, `Done!` and `"Done"` are one word). Markdown and code
+/// markers (`*`, `_`, the backtick, `~`, brackets, braces, `<` and `>`) are kept, as are digits and the second
+/// mark of a pair: `name?:`, `name:` and `name!:` are three words, as `Self`,
+/// `self` and `SELF`, `*it*` and `_it_` are. A cut of a reply cannot be
+/// retried, so two lines that may say different things are two lines. A word
+/// of nothing but marks (`-`, `|`, `}`) stays as it is.
 pub(super) fn folded_words(line: &str) -> String {
     let mut words = String::with_capacity(line.len());
     for word in line.split_whitespace() {
         if !words.is_empty() {
             words.push(' ');
         }
-        let lower = word.to_lowercase();
-        let edge = lower.trim_matches(EDGE_PUNCTUATION);
-        words.push_str(if edge.is_empty() { &lower } else { edge });
+        let opened = word.trim_start_matches(QUOTES);
+        let mut edge = opened.trim_end_matches(QUOTES);
+        if let Some(rest) = edge.strip_suffix(SENTENCE_MARKS) {
+            edge = rest.trim_end_matches(QUOTES);
+        }
+        words.push_str(if edge.is_empty() { word } else { edge });
     }
     words
 }

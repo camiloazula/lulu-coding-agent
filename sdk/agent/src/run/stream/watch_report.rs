@@ -53,8 +53,10 @@ pub struct WatchView {
     /// its exact rule: the other layers read on).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub off: Option<WatchOff>,
-    /// The stream ended inside an open fenced code block, where a loop needs
-    /// far more copies to be one.
+    /// The stream ended inside an open fenced code block, or in what is read as
+    /// one (after an ambiguous marker, or in a tool call written as text that
+    /// has gone 8 KB with no closing tag), where a loop needs far more copies
+    /// to be one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub in_fence: bool,
     /// The line of prose said most often (at least twice), when one was.

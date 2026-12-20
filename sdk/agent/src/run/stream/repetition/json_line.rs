@@ -7,10 +7,17 @@
 //! check this again.` is a loop. The line is read as JSON when it is a valid
 //! prefix of one JSON value in its tokens and its brackets: every string
 //! closes the way JSON strings do, every bare token is a number or `true`,
-//! `false` or `null`, the brackets nest and close in order, and nothing but
-//! space follows the value once it closes. (Where the commas and colons
-//! stand is not read: a loop is words, and a word outside a string is not
-//! JSON.)
+//! `false`, `null`, `NaN`, `Infinity` or `-Infinity` (the last three are what
+//! the encoders of Python and JavaScript write for a float), the brackets nest
+//! and close in order, and nothing but space follows the value once it closes.
+//! (Where the commas and colons stand is not read: a loop is words, and a word
+//! outside a string is not JSON.)
+//!
+//! Only that is read. Other one-line data that opens with `[` or `{` is
+//! searched like prose: a Python repr (`'` quotes, `True`, `None`), a Rust
+//! `Debug` print, a JavaScript literal with bare keys, JSON with comments, two
+//! objects glued together, a value nested more than 64 deep, a number of more
+//! than 40 characters.
 
 /// Brackets open at once past which a line is not read as JSON.
 const MAX_DEPTH: usize = 64;
@@ -109,15 +116,16 @@ fn number(token: &str) -> bool {
         .all(|ch| ch.is_ascii_digit() || matches!(ch, '+' | '-' | '.' | 'e' | 'E'))
 }
 
+/// The bare words a value may be: JSON's own, and the three that the
+/// encoders of Python, JavaScript and others write for a float.
+const KEYWORDS: [&str; 6] = ["true", "false", "null", "NaN", "Infinity", "-Infinity"];
+
 /// Whether `token` is a whole token of JSON: a number, or a keyword.
 fn token_whole(token: &str) -> bool {
-    number(token) || matches!(token, "true" | "false" | "null")
+    number(token) || KEYWORDS.contains(&token)
 }
 
 /// Whether `token`, still being streamed, can still become one.
 fn token_so_far(token: &str) -> bool {
-    number(token)
-        || ["true", "false", "null"]
-            .iter()
-            .any(|word| word.starts_with(token))
+    number(token) || KEYWORDS.iter().any(|word| word.starts_with(token))
 }

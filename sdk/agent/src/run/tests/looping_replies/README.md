@@ -7,11 +7,11 @@ the thought's (`run/stream/thought_watch.rs`).
 `unbroken_line.txt` are written by hand, to the shapes of looping replies, in the
 voice of a weak local model. None is a recorded reply.
 
-The reply's watch compares lines by their words, with case and the punctuation
-at the edge of a word folded (digits kept), and a blank line outside a fence is
-not a line of a block. So the same fixtures, with the blank lines between their
-lines changed in number with no pattern, in upper case, or with other
-punctuation, are the same loops (`repetition/tests/holes.rs` builds those, and
+The reply's watch compares lines by their words as said, with only the quotes
+and one sentence mark at the edge of a word folded (case, markers and digits
+kept), and a blank line outside a fence is not a line of a block. So the same
+fixtures, with the blank lines between their lines changed in number with no
+pattern, or with other punctuation, are the same loops (`repetition/tests/holes.rs` builds those, and
 the blocks of more than 24 lines, the unended lines that open with a backtick or
 a bracket, and the loops after a closed tool call written as text; it is also
 where the look-alikes of each are: a minified JSON array of five equal objects,
