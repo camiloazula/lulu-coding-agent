@@ -1,7 +1,7 @@
 //! Thinking cut-off tests of which limit and recovery the guard picks for a request.
 
 use super::*;
-use crate::run::stream::thinking_stop::{thinking_guard, ThinkingFacts};
+use crate::run::stream::thinking_stop::{thinking_guard, thinking_repeat_recovery, ThinkingFacts};
 use capabilities_core::budget::WindowPlan;
 use model::EffortStep;
 use ThinkingRecovery::{ReasoningOff, SteppedDown, Told};
@@ -55,7 +55,8 @@ async fn a_healthy_thought_late_in_a_turn_is_left_alone_where_the_engine_has_no_
 }
 
 /// What the guard is asked about, at the numbers of the incident (a request
-/// for 10,240 tokens, a plan allowing 2,048 of thinking): where the engine
+/// for 10,240 tokens, a plan allowing 2,048 of thinking, so a backstop of
+/// 7,680 and, for a request that does not reason, of 6,144): where the engine
 /// controls the thinking (a cap, or a level that goes on the wire) the run
 /// adds no cut of its own, and its allowance is a fallback for a request
 /// nothing controls; the person's `reasoning_budget` is held on any engine.
@@ -76,6 +77,7 @@ struct Rig {
 fn rig() -> Rig {
     let plan = WindowPlan {
         reply: 8_192,
+        reasoning_reply: 10_240,
         reasoning_allowance: 2_048,
         ..WindowPlan::new(65_536)
     };
@@ -112,10 +114,10 @@ fn facts(off_switch: bool, step: Option<EffortStep>) -> ThinkingFacts {
     ThinkingFacts { off_switch, step }
 }
 
-/// No off switch, no level on the wire: the backstop is the request's own
-/// `max_tokens`, and the model is told.
+/// No off switch, no level on the wire: the backstop is three quarters of the
+/// plan's whole reply (7,680 of 10,240), and the model is told.
 #[test]
-fn the_backstop_is_the_requests_max_tokens_and_the_model_is_told() {
+fn the_backstop_is_three_quarters_of_the_reply_and_the_model_is_told() {
     let Rig {
         plan,
         effort,
@@ -124,10 +126,28 @@ fn the_backstop_is_the_requests_max_tokens_and_the_model_is_told() {
     } = rig();
     assert_eq!(
         thinking_guard(Some(&effort), nothing, &plan, Some(10_240)),
-        (Some(10_240), Told)
+        (Some(7_680), Told)
     );
-    // Late in a turn `max_tokens` is little more than the answer's room, and
-    // is still the backstop: a thought that fits in it is left alone.
+    // A request for more than the plan's reply is held to the plan's share.
+    assert_eq!(
+        thinking_guard(Some(&effort), nothing, &plan, Some(20_000)),
+        (Some(7_680), Told)
+    );
+}
+
+/// Late in a turn `max_tokens` shrinks to little more than the answer's room,
+/// and is the backstop where that is less than the plan's share: a thought
+/// that fits in it is left alone, and the backstop is not three quarters of
+/// the shrunk number.
+#[test]
+fn late_in_a_turn_the_backstop_is_the_requests_max_tokens() {
+    let Rig {
+        plan,
+        effort,
+        nothing,
+        off,
+        ..
+    } = rig();
     assert_eq!(
         thinking_guard(Some(&effort), nothing, &plan, Some(1_692)),
         (Some(1_692), Told)
@@ -136,6 +156,50 @@ fn the_backstop_is_the_requests_max_tokens_and_the_model_is_told() {
     assert_eq!(
         thinking_guard(Some(&effort), nothing, &plan, Some(1_024)),
         (Some(1_024), Told)
+    );
+    // Just under the plan's share, and just over it.
+    assert_eq!(
+        thinking_guard(Some(&effort), nothing, &plan, Some(7_000)),
+        (Some(7_000), Told)
+    );
+    assert_eq!(
+        thinking_guard(Some(&effort), nothing, &plan, Some(7_681)),
+        (Some(7_680), Told)
+    );
+    // Where the engine has an off switch the backstop turns reasoning off,
+    // however little room is left.
+    assert_eq!(
+        thinking_guard(
+            Some(&effort),
+            off,
+            &WindowPlan {
+                reasoning_allowance: 0,
+                ..plan
+            },
+            Some(1_692)
+        ),
+        (Some(1_692), ReasoningOff)
+    );
+}
+
+/// A plan that has no reply leaves the request's own `max_tokens` as the
+/// backstop, as it was.
+#[test]
+fn a_plan_with_no_reply_leaves_max_tokens_as_the_backstop() {
+    let Rig {
+        plan,
+        effort,
+        nothing,
+        ..
+    } = rig();
+    let none = WindowPlan {
+        reply: 0,
+        reasoning_reply: 0,
+        ..plan
+    };
+    assert_eq!(
+        thinking_guard(Some(&effort), nothing, &none, Some(10_240)),
+        (Some(10_240), Told)
     );
 }
 
@@ -152,9 +216,10 @@ fn a_capped_request_has_half_as_long_again_as_its_cap() {
         thinking_guard(Some(&capped), nothing, &plan, Some(800)),
         (Some(1_500), Told)
     );
+    // Past half as long again, the backstop is the plan's share.
     assert_eq!(
         thinking_guard(Some(&capped), nothing, &plan, Some(10_240)),
-        (Some(10_240), Told)
+        (Some(7_680), Told)
     );
     assert_eq!(
         thinking_guard(Some(&capped), nothing, &plan, None),
@@ -190,6 +255,53 @@ fn an_off_switch_falls_back_on_the_allowance_and_asks_again_with_reasoning_off()
     );
 }
 
+/// A stop at the backstop turns reasoning off where the engine has the
+/// switch, whatever level is below the one the request carried, and the
+/// repeat watch's recovery is the request's ladder as it was.
+#[test]
+fn a_stop_at_the_backstop_turns_reasoning_off_even_with_a_level_below() {
+    let Rig {
+        plan,
+        effort,
+        nothing,
+        stepped,
+        ..
+    } = rig();
+    // A level on the wire with one below it, and the switch: the backstop is
+    // the limit, and off the recovery.
+    assert_eq!(
+        thinking_guard(Some(&effort), stepped, &plan, Some(10_240)),
+        (Some(7_680), ReasoningOff)
+    );
+    assert_eq!(
+        thinking_repeat_recovery(Some(&effort), stepped),
+        SteppedDown { to: "medium" }
+    );
+    // No switch: the ladder, a level down, else told.
+    let levels = facts(
+        false,
+        Some(EffortStep {
+            sent: "high",
+            below: Some("medium"),
+        }),
+    );
+    assert_eq!(
+        thinking_guard(Some(&effort), levels, &plan, Some(10_240)),
+        (Some(7_680), SteppedDown { to: "medium" })
+    );
+    assert_eq!(
+        thinking_guard(Some(&effort), nothing, &plan, Some(10_240)),
+        (Some(7_680), Told)
+    );
+    // A request that already has reasoning off has nothing to turn off.
+    let off = facts(true, None);
+    assert_eq!(
+        thinking_guard(Some(&Reasoning::Off), off, &plan, Some(10_240)),
+        (Some(6_144), Told)
+    );
+    assert_eq!(thinking_repeat_recovery(Some(&Reasoning::Off), off), Told);
+}
+
 /// A level on the wire: the engine controls the thinking, the run adds no
 /// allowance cut, and the recovery is the level below, else off, else told.
 #[test]
@@ -211,15 +323,21 @@ fn a_level_on_the_wire_is_stepped_down_else_off_else_told() {
     };
     assert_eq!(
         thinking_guard(Some(&effort), levels(Some("medium")), &plan, Some(10_240)),
-        (Some(10_240), SteppedDown { to: "medium" })
+        (Some(7_680), SteppedDown { to: "medium" })
     );
     assert_eq!(
         thinking_guard(Some(&effort), levels(None), &plan, Some(10_240)),
-        (Some(10_240), Told)
+        (Some(7_680), Told)
     );
+    // With the switch, the backstop's stop turns reasoning off instead (the
+    // ladder is what a loop-guard stop takes).
     assert_eq!(
         thinking_guard(Some(&effort), stepped, &plan, Some(10_240)),
-        (Some(10_240), SteppedDown { to: "medium" })
+        (Some(7_680), ReasoningOff)
+    );
+    assert_eq!(
+        thinking_repeat_recovery(Some(&effort), stepped),
+        SteppedDown { to: "medium" }
     );
     let weakest = facts(
         true,
@@ -230,7 +348,7 @@ fn a_level_on_the_wire_is_stepped_down_else_off_else_told() {
     );
     assert_eq!(
         thinking_guard(Some(&effort), weakest, &plan, Some(10_240)),
-        (Some(10_240), ReasoningOff)
+        (Some(7_680), ReasoningOff)
     );
 }
 
@@ -267,7 +385,8 @@ fn the_persons_budget_is_held_on_any_engine() {
 }
 
 /// The re-ask itself (reasoning already off) and a request that never
-/// reasoned: the backstop again, told.
+/// reasoned: the backstop of a request that does not reason (three quarters
+/// of the plain reply, 6,144), told.
 #[test]
 fn the_re_ask_and_a_request_that_never_reasoned_have_the_backstop() {
     let Rig {
@@ -276,17 +395,23 @@ fn the_re_ask_and_a_request_that_never_reasoned_have_the_backstop() {
         off,
         ..
     } = rig();
+    // The re-ask asks for the plain reply: 8,192.
     assert_eq!(
-        thinking_guard(Some(&Reasoning::Off), off, &plan, Some(10_240)),
-        (Some(10_240), Told)
+        thinking_guard(Some(&Reasoning::Off), off, &plan, Some(8_192)),
+        (Some(6_144), Told)
     );
     assert_eq!(
-        thinking_guard(Some(&Reasoning::Off), off, &budgeted, Some(10_240)),
-        (Some(10_240), Told)
+        thinking_guard(Some(&Reasoning::Off), off, &budgeted, Some(8_192)),
+        (Some(6_144), Told)
     );
     assert_eq!(
-        thinking_guard(None, off, &plan, Some(10_240)),
-        (Some(10_240), Told)
+        thinking_guard(None, off, &plan, Some(8_192)),
+        (Some(6_144), Told)
+    );
+    // Less than the plain reply left, as late in a turn: `max_tokens`.
+    assert_eq!(
+        thinking_guard(Some(&Reasoning::Off), off, &plan, Some(2_000)),
+        (Some(2_000), Told)
     );
 }
 
@@ -328,6 +453,6 @@ fn with_no_allowance_an_off_switch_has_the_backstop_and_asks_again() {
     };
     assert_eq!(
         thinking_guard(Some(&effort), off, &none, Some(10_240)),
-        (Some(10_240), ReasoningOff)
+        (Some(7_680), ReasoningOff)
     );
 }

@@ -861,7 +861,7 @@ wire for this model: `Model::effort_step(level)` is `Some` (the per-model effort
 fact is not false, and the model's list or the person's declared levels name
 levels). A person's `reasoning_budget` wins over all of it: it is sent where
 the engine takes a budget (the cap), and held client-side where it cannot be.
-The two safety nets stay everywhere: the repeat watch, and the length backstop.
+The two safety nets stay everywhere: the repeat watch, and the backstop on the length of the thinking.
 
 What the limit is, and how the run goes on after the stop, is
 `run::stream::thinking_stop::thinking_guard`, from the request's reasoning, the
@@ -874,16 +874,22 @@ person's budget or the default quarter of the reply):
 | Off, or none | backstop | `Told` |
 | `Capped`, off switch | 1.5 x the cap, else the backstop | `ReasoningOff` |
 | `Capped`, no off switch | backstop | `Told` |
-| Effort, the person set a `reasoning_budget` | the allowance (= the budget), else the backstop | the ladder |
-| Effort, level on the wire, no budget set | backstop only | the ladder |
-| Effort, no level on the wire, a re-ask can differ (an off switch) | the allowance, else the backstop | the ladder |
+| Effort, the person set a `reasoning_budget` | the allowance (= the budget), else the backstop | the ladder at the allowance; at the backstop `ReasoningOff` where there is an off switch, else the ladder |
+| Effort, level on the wire, no budget set | backstop only | `ReasoningOff` where there is an off switch, else the ladder |
+| Effort, no level on the wire, a re-ask can differ (an off switch) | the allowance, else the backstop | the ladder at the allowance; `ReasoningOff` at the backstop |
 | Effort, nothing to lower | backstop | `Told` |
 
 The ladder for an effort request: `ThinkingRecovery::SteppedDown { to }` where
 `effort_step` names a level below the one sent, else `ReasoningOff` where the
 profile has the off switch, else `Told`. A `Capped` request never steps down a
 level: it goes `Off`. So a person's budget on an engine with no cap, no levels
-and no off switch is cut at the budget and told.
+and no off switch is cut at the budget and told. A stop at the backstop skips
+the ladder where the engine has the off switch and the request had reasoning
+on: a thought that ran past three quarters of the whole reply is not cured by
+a level down, so the recovery is `ReasoningOff` whatever level is below
+(`thinking_guard`'s recovery is the one of a stop at its limit;
+`thinking_repeat_recovery` is the ladder, which a stop of the loop guard keeps,
+since a loop is no reason to turn the thinking off where a level down may do).
 
 `effort_step` is the model's own fact, from the same answer the wire level
 comes from (`providers::engine::effort_levels::step_for_wire`): `sent` is the
@@ -894,16 +900,35 @@ says it takes none, nothing is listed or declared). The decorators
 (`InstrumentedModel`, `RedactingModel`) forward it, since a missed forward reads
 as no level on the wire and quietly brings the allowance cut back.
 
-The backstop is the request's own `max_tokens`, thinking and answer together,
-so that only an engine that runs past its own length limit (where it would end
-the reply with nothing said) is cut by it. It is not the thinking room
-`max_tokens` leaves beyond the answer's (`WindowPlan::thinking_room`): late in
-a turn `max_tokens` shrinks to little more than that, and a healthy thought
+The backstop is three quarters of the plan's whole reply for the kind of
+request, thinking and answer together (`WindowPlan::thinking_backstop`: the
+`reasoning_reply` for a request that reasons, the `reply` for one that does
+not; 7,680 tokens of the incident's 10,240), or the request's own
+`max_tokens` where that is less. Lulu counts thinking at the prose rate, bytes
+over four, and an engine counts tokens, so a backstop equal to `max_tokens` was
+never reached first: the engine's own length limit ended the stream, with the
+thought spent and no answer said. Three quarters leaves the answer a quarter
+of the reply and is reached while the engine still has room, so the cut is the
+run's, with its recovery, and not a stop at the length limit. It is a last
+line behind the repeat watch, which is what finds a loop; the backstop only
+spares the last tokens of a runaway thought. It is not the thinking room `max_tokens` leaves beyond the
+answer's (`WindowPlan::thinking_room`), and not three quarters of a
+`max_tokens` that has shrunk: late in a turn `max_tokens` shrinks to little
+more than the answer's room (1,692 and 1,024 tokens), and a healthy thought
 that fits in it, with a short call after it, would be cut, asked again with
-still less room and cut again. A `Capped` request has one and a half times
-its cap where that is more (the count is of bytes, not tokens). A request
-with no `max_tokens` has no length limit, and only the repeat watch reads its
+still less room and cut again; so the plan's share is the cap only where
+`max_tokens` is more. A `Capped` request has one and a half times its cap
+where that is more (the count is of bytes, not tokens). A request with no
+`max_tokens` has no length limit, and only the repeat watch reads its
 thinking.
+
+A stop at the backstop drops the stream before its `Done`, so the reply never
+reaches the length continuation (`continue_after_max_tokens`), and the one
+continuation a turn has (`max_tokens_continues`) is not spent by it; the text
+carried from a reply cut at the length limit stays with a continuation the
+backstop stopped. Where the engine ends the reply first (its length limit,
+inside the backstop) a reply of thinking alone gets the answer nudge
+(`NudgeKind::LengthAnswer`) and the next request is `Off`, as it did.
 
 **A cut sticks.** A stop whose recovery lowers the reasoning (`SteppedDown`,
 `ReasoningOff`) sets `NextRequest::thinking_ceiling` (`bundle::effort::Ceiling`:

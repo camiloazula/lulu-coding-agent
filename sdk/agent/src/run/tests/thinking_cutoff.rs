@@ -3,7 +3,8 @@
 //! no tool call it had begun is left in the history). On an engine whose
 //! thinking can be turned off the plan's allowance is the limit and the run
 //! asks again with reasoning off; on any other request the limit is the
-//! backstop (the request's `max_tokens`) and the model is told.
+//! backstop (three quarters of the plan's reply, or the request's `max_tokens`
+//! where that is less) and the model is told.
 use std::fmt::Write as _;
 
 use model::{Message, Part, Reasoning, ToolChoice};

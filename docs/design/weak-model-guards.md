@@ -63,7 +63,11 @@ Two stops are not retries of an unfinished reply:
   armed whether or not a limit is). Where
   the engine controls the thinking (the request carries a cap, or its effort
   level goes on the wire for the model) the length limit is only the backstop,
-  the request's own `max_tokens`; a request nothing controls
+  three quarters of the plan's whole reply for the kind of request (or the
+  request's own `max_tokens` where that is less), so that it is reached before
+  the engine's own length limit ends the reply with nothing said; a stop at it
+  turns the reasoning off where the engine has the switch, whatever level is
+  below, and keeps the length continuation unspent; a request nothing controls
   is held to the plan's allowance where it can be asked again differently, and
   the person's `reasoning_budget` is held on every engine. The stream is
   dropped and nothing of it is kept. Where the request can ask for less, the

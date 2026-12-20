@@ -124,7 +124,7 @@ pub(in crate::run) struct ThinkingFacts {
 
 /// What stops a stream's thinking, and how the run goes on after: the limit
 /// in tokens (`None` for no length limit; the repeat watch is armed whatever
-/// it is) and the recovery.
+/// it is) and the recovery from a stop at that limit.
 ///
 /// Where the engine controls the thinking, the run adds no cut of its own:
 /// a `Capped` request is held to half as long again as its cap, and a request
@@ -133,24 +133,35 @@ pub(in crate::run) struct ThinkingFacts {
 /// engine that takes no budget cannot enforce it: an effort request is cut at
 /// it (the plan's allowance) on any engine. A request for an effort the engine
 /// ignores is cut at the plan's allowance where a re-ask can differ (the
-/// engine has an off switch), as a fallback. After a stop, an effort request
-/// goes one level down where the model has one
+/// engine has an off switch), as a fallback. After a stop at the allowance, an
+/// effort request goes one level down where the model has one
 /// ([`ThinkingRecovery::SteppedDown`]), else with reasoning off where the
 /// engine has the switch ([`ThinkingRecovery::ReasoningOff`]), else it is
 /// told ([`ThinkingRecovery::Told`]); a `Capped` request never steps down a
 /// level, it goes off or is told. Any other request (reasoning off, or none)
 /// has only the backstop, and is told.
 ///
-/// The backstop is the request's own `max_tokens`: only an engine that runs
-/// past its own length limit, thinking and answer together, is cut by it,
-/// which is the case that would otherwise end in nothing said. It is not
-/// the thinking room `max_tokens` leaves beyond the answer's: late in a turn
-/// `max_tokens` shrinks to little more than that, and a healthy thought that
-/// fits (with a short call after it) must not be cut. A `Capped` request has
-/// half as long again as its cap if that is more, as [`thinking_limit`]
-/// allows it, since the count is of bytes, not tokens. A request with no
-/// `max_tokens` has no length limit. What stops a thought before the backstop
-/// is the repeat watch.
+/// The backstop is three quarters of the plan's whole reply for the kind of
+/// request ([`capabilities_core::budget::WindowPlan::thinking_backstop`]),
+/// or the request's own `max_tokens` where that is less: the engine's own
+/// length limit is the whole reply, and lulu counts thinking at bytes over
+/// four, so a backstop at `max_tokens` was never reached first, and the
+/// stream ended at the length limit with no answer said. Only an engine that
+/// runs on past it is cut, which is the case that would otherwise end in
+/// nothing said. It is not the thinking room `max_tokens` leaves beyond the
+/// answer's, and not three quarters of a `max_tokens` that has shrunk: late
+/// in a turn `max_tokens` shrinks to little more than the answer's room, and a
+/// healthy thought that fits (with a short call after it) must not be cut. A
+/// `Capped` request has half as long again as its cap if that is more, as
+/// [`thinking_limit`] allows it, since the count is of bytes, not tokens. A
+/// request with no `max_tokens` has no length limit. What stops a thought
+/// before the backstop is the repeat watch.
+///
+/// A stop at the backstop turns the reasoning off where the engine has the
+/// switch and the request had it on ([`ThinkingRecovery::ReasoningOff`]),
+/// whatever level is below: a thought that ran past three quarters of the
+/// whole reply is not cured by a level down. Where the engine has no switch
+/// the recovery is the one a stop at the allowance has.
 pub(in crate::run) fn thinking_guard(
     reasoning: Option<&model::Reasoning>,
     facts: ThinkingFacts,
@@ -163,13 +174,19 @@ pub(in crate::run) fn thinking_guard(
         }
         _ => None,
     };
+    let reasoning_on = reasoning.is_some_and(model::Reasoning::is_on);
+    // The plan's share is of its whole reply; a plan with no reply leaves the
+    // request's own `max_tokens` as it was.
+    let planned = Some(plan.thinking_backstop(reasoning_on)).filter(|tokens| *tokens > 0);
     let backstop = max_tokens
         .map(|max| max as usize)
+        .map(|max| planned.map_or(max, |planned| max.min(planned)))
         .into_iter()
         .chain(slack)
         .max()
         .filter(|limit| *limit > 0);
     let allowance = Some(plan.reasoning_allowance).filter(|tokens| *tokens > 0);
+    let ladder = thinking_repeat_recovery(reasoning, facts);
     match reasoning {
         Some(model::Reasoning::Capped { .. }) if facts.off_switch => (
             thinking_limit(reasoning, plan.reasoning_allowance).or(backstop),
@@ -178,11 +195,6 @@ pub(in crate::run) fn thinking_guard(
         Some(reasoning)
             if reasoning.is_on() && !matches!(reasoning, model::Reasoning::Capped { .. }) =>
         {
-            let recovery = match facts.step.and_then(|step| step.below) {
-                Some(to) => ThinkingRecovery::SteppedDown { to },
-                None if facts.off_switch => ThinkingRecovery::ReasoningOff,
-                None => ThinkingRecovery::Told,
-            };
             let cut_here = if plan.reasoning_budget_set {
                 // The person's budget: sent where the engine takes it, and
                 // held here where it cannot.
@@ -190,11 +202,43 @@ pub(in crate::run) fn thinking_guard(
             } else {
                 // Only a fallback: nothing on the wire controls the thinking,
                 // and a re-ask can differ.
-                facts.step.is_none() && recovery != ThinkingRecovery::Told
+                facts.step.is_none() && ladder != ThinkingRecovery::Told
             };
-            (allowance.filter(|_| cut_here).or(backstop), recovery)
+            match allowance.filter(|_| cut_here) {
+                Some(limit) => (Some(limit), ladder),
+                None if facts.off_switch && backstop.is_some() => {
+                    (backstop, ThinkingRecovery::ReasoningOff)
+                }
+                None => (backstop, ladder),
+            }
         }
         _ => (backstop, ThinkingRecovery::Told),
+    }
+}
+
+/// How the run goes on after a stop that is no cut at a length (the
+/// thinking began to repeat itself), and after a cut at the allowance: the
+/// request's own ladder. An effort request goes one level down where the
+/// model has one ([`ThinkingRecovery::SteppedDown`]), else with reasoning off
+/// where the engine has the switch ([`ThinkingRecovery::ReasoningOff`]), else
+/// it is told; a `Capped` request goes off or is told, and any other request
+/// is told.
+pub(in crate::run) fn thinking_repeat_recovery(
+    reasoning: Option<&model::Reasoning>,
+    facts: ThinkingFacts,
+) -> ThinkingRecovery {
+    match reasoning {
+        Some(model::Reasoning::Capped { .. }) if facts.off_switch => ThinkingRecovery::ReasoningOff,
+        Some(reasoning)
+            if reasoning.is_on() && !matches!(reasoning, model::Reasoning::Capped { .. }) =>
+        {
+            match facts.step.and_then(|step| step.below) {
+                Some(to) => ThinkingRecovery::SteppedDown { to },
+                None if facts.off_switch => ThinkingRecovery::ReasoningOff,
+                None => ThinkingRecovery::Told,
+            }
+        }
+        _ => ThinkingRecovery::Told,
     }
 }
 
@@ -239,8 +283,10 @@ impl ThinkingStop {
 }
 
 /// A stream was stopped while the model was thinking (`stop` says why):
-/// go on as `thinking_guard` said for the request that was stopped
-/// (`last_thinking_recovery`): go round again, or end the turn.
+/// go on as `thinking_guard` said for the request that was stopped at its
+/// limit (`last_thinking_recovery`), or as [`thinking_repeat_recovery`] said
+/// for one that repeated itself (`last_repeat_recovery`): go round again, or
+/// end the turn.
 ///
 /// Where the request can ask for less (a level down, or no reasoning) the
 /// next request of this step does; a stop for the length of the thinking
@@ -260,7 +306,10 @@ async fn recover_thinking_stop<D: Deps>(
     stop: ThinkingStop,
     drafted: &str,
 ) -> LoopNext {
-    let recovery = run.state.request.last_thinking_recovery;
+    let recovery = match stop {
+        ThinkingStop::PastLimit { .. } => run.state.request.last_thinking_recovery,
+        ThinkingStop::Repeated { .. } => run.state.request.last_repeat_recovery,
+    };
     let lowered = match recovery {
         ThinkingRecovery::SteppedDown { to } => Ceiling::Level(to),
         ThinkingRecovery::ReasoningOff => Ceiling::Off,

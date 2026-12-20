@@ -113,8 +113,9 @@ async fn an_engine_that_ignores_off_is_stopped_at_the_backstop_and_told() {
     assert!(told_in(&run.requests[1]).is_empty());
     assert_eq!(told_in(&run.requests[2]).len(), 1);
     let limits: Vec<usize> = cuts(&run).iter().map(|(_, limit)| *limit).collect();
-    // The re-ask, with no reasoning to hold room for, asks for 2,048 tokens.
-    assert_eq!(limits, [512, 2_048], "the allowance, then the backstop");
+    // The re-ask, with no reasoning to hold room for, asks for 2,048 tokens,
+    // and its backstop is three quarters of them.
+    assert_eq!(limits, [512, 1_536], "the allowance, then the backstop");
     assert_eq!(
         recoveries(&run),
         [ThinkingRecovery::ReasoningOff, ThinkingRecovery::Told]
