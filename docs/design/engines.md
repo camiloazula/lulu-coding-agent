@@ -511,7 +511,7 @@ words in every frontend (`present::plan_rows`, three rows):
 | Row | Value | From the plan |
 |---|---|---|
 | Reply room | `4,096 tokens` | `reply`: the `max_tokens` a request asks for when the prompt leaves room |
-| Thinking allowance | `2,048 tokens`, or `none beyond the reply room` | `reasoning_allowance`: the room a reasoning request adds to `max_tokens` for thinking, and the bound the client puts on it only where nothing on the request controls the thinking: the engine has an off switch and no level goes on the wire, or the person set a `reasoning_budget` the engine cannot take (below). `none` when the caps leave no room (for example a configured `max_tokens` with no `reasoning_budget`, or an engine output cap no larger than the reply): thinking still runs, sharing the reply room, and nothing bounds it but `max_tokens` |
+| Thinking allowance | `2,048 tokens`, or `none beyond the reply room` | `reasoning_allowance`: the room a reasoning request adds to `max_tokens` for thinking, and the bound the client puts on it only where nothing on the request controls the thinking: the engine has an off switch and no level goes on the wire, or the person set a `reasoning_budget` the engine cannot take (below). `none` when the caps leave no room (for example a configured `max_tokens` with no `reasoning_budget`, or an engine output cap no larger than the reply): thinking still runs, sharing the reply room, and what bounds it is the backstop (three quarters of the reply, below) and the repeat watch, with the engine's own `max_tokens` after them |
 | Tool result cap | `4,000 characters each, more goes to a file` | `offload_chars`: the length past which a tool result spills to a file; it counts characters, and a `read` is never moved |
 
 They follow the limits in `/model`'s `Engine and limits`, `/status` (TUI sheet,
@@ -732,7 +732,7 @@ read is fail-soft and never on the path of a turn.
 | Ollama | no usable `thinking` object, `capabilities` lists `thinking`, `/api/version` 0.34.3 or later (Ollama 0.40.18 on `qwen35moe`) | documented | unknown | the engine's row (documented), no level published | Chat Completions: `Off` is `reasoning_effort: "none"`; no level of its own, the person's declared levels apply |
 | Ollama | no `thinking` object and no `thinking` capability, or a version before 0.34.3 or unread (which has no object for any model, gpt-oss included) | unknown | unknown | unknown | nothing: the plain request |
 
-Ollama is read from `POST /api/show` (`thinking: {values, default}`, `ShowResponse.Thinking`, first in v0.34.3), not from a model list, and by the same rule: kept per endpoint and model (replaced or forgotten by the next answer, since a tag pulled again is another model), fail soft, tagged *documented*, over Chat Completions only. `/api/show` and `/api/version` are asked beside `/api/ps` in the limits reading (two extra requests, in parallel with `/api/ps`; the first turn's wait for the engine reading, up to 2 seconds, includes them); neither loads the model, so a model `/api/ps` does not list has its controls and no window. A reading whose `/api/version` failed and whose `/api/show` has no usable `thinking` object decides nothing: what an earlier reading kept for the model stays. `default` is not stored: nothing reads it, so a boolean model that defaults off thinks less than asked while lulu's thinking is on. A person's own `reasoning` or `reasoning_effort` is kept. A model whose `capabilities` list `thinking` but whose answer has no usable `thinking` object gets the switch alone, only from an Ollama whose `/api/version` is 0.34.3 or later (before it no model has the object, gpt-oss included, so a missing one says nothing; an unread version is an older one): Ollama's OpenAI route maps `reasoning_effort: "none"` to `think: false` for every model (`openai/openai.go`, `ThinkingFromReasoningEffort`), and `none` turned thinking off in the one run on record (`ornith-1.5:35b`, `qwen35moe`); it is *documented* because that run covers one model family, and a model that ignores `none` costs one wasted request (the client-side cut-off asks again without thinking, and a model that thinks anyway goes on the told path and `max_tokens`); a template that ignores `.Think` streams its thinking as content, bounded by the text's repeat watch and `max_tokens` (`engines/ollama.md`, "Known risk"). A `thinking` object that lists a value still wins. The page of the engine has the derivation (`engines/ollama.md`, "Thinking per model").
+Ollama is read from `POST /api/show` (`thinking: {values, default}`, `ShowResponse.Thinking`, first in v0.34.3), not from a model list, and by the same rule: kept per endpoint and model (replaced or forgotten by the next answer, since a tag pulled again is another model), fail soft, tagged *documented*, over Chat Completions only. `/api/show` and `/api/version` are asked beside `/api/ps` in the limits reading (two extra requests, in parallel with `/api/ps`; the first turn's wait for the engine reading, up to 2 seconds, includes them); neither loads the model, so a model `/api/ps` does not list has its controls and no window. A reading whose `/api/version` failed and whose `/api/show` has no usable `thinking` object decides nothing: what an earlier reading kept for the model stays. `default` is not stored: nothing reads it, so a boolean model that defaults off thinks less than asked while lulu's thinking is on. A person's own `reasoning` or `reasoning_effort` is kept. A model whose `capabilities` list `thinking` but whose answer has no usable `thinking` object gets the switch alone, only from an Ollama whose `/api/version` is 0.34.3 or later (before it no model has the object, gpt-oss included, so a missing one says nothing; an unread version is an older one): Ollama's OpenAI route maps `reasoning_effort: "none"` to `think: false` for every model (`openai/openai.go`, `ThinkingFromReasoningEffort`), and `none` turned thinking off in the one run on record (`ornith-1.5:35b`, `qwen35moe`); it is *documented* because that run covers one model family, and a model that ignores `none` costs one wasted request (the client-side cut-off asks again without thinking, and a model that thinks anyway goes on the told path and the backstop, with `max_tokens` after it); a template that ignores `.Think` streams its thinking as content, bounded by the text's repeat watch and `max_tokens` (`engines/ollama.md`, "Known risk"). A `thinking` object that lists a value still wins. The page of the engine has the derivation (`engines/ollama.md`, "Thinking per model").
 The profile a model reports (`Model::engine_profile`, and
 `providers::engine::profile_for` for a frontend with only config) carries its
 own list entry, so everything that reads the profile follows it with no new
@@ -861,7 +861,8 @@ wire for this model: `Model::effort_step(level)` is `Some` (the per-model effort
 fact is not false, and the model's list or the person's declared levels name
 levels). A person's `reasoning_budget` wins over all of it: it is sent where
 the engine takes a budget (the cap), and held client-side where it cannot be.
-The two safety nets stay everywhere: the repeat watch, and the backstop on the length of the thinking.
+The two safety nets stay everywhere: the repeat watch, and the backstop on the
+length of the thinking.
 
 What the limit is, and how the run goes on after the stop, is
 `run::stream::thinking_stop::thinking_guard`, from the request's reasoning, the
@@ -872,9 +873,9 @@ person's budget or the default quarter of the reply):
 | Request | Limit | Recovery on a stop |
 |---|---|---|
 | Off, or none | backstop | `Told` |
-| `Capped`, off switch | 1.5 x the cap, else the backstop | `ReasoningOff` |
+| `Capped`, off switch | 1.5 x the cap, else the backstop (the more of the two, even past `max_tokens`) | `ReasoningOff` |
 | `Capped`, no off switch | backstop | `Told` |
-| Effort, the person set a `reasoning_budget` | the allowance (= the budget), else the backstop | the ladder at the allowance; at the backstop `ReasoningOff` where there is an off switch, else the ladder |
+| Effort, the person set a `reasoning_budget` | the allowance (= the budget) or the backstop, whichever is less | the ladder at the allowance; at the backstop `ReasoningOff` where there is an off switch, else the ladder (a budget past the backstop is the backstop) |
 | Effort, level on the wire, no budget set | backstop only | `ReasoningOff` where there is an off switch, else the ladder |
 | Effort, no level on the wire, a re-ask can differ (an off switch) | the allowance, else the backstop | the ladder at the allowance; `ReasoningOff` at the backstop |
 | Effort, nothing to lower | backstop | `Told` |
@@ -887,9 +888,10 @@ and no off switch is cut at the budget and told. A stop at the backstop skips
 the ladder where the engine has the off switch and the request had reasoning
 on: a thought that ran past three quarters of the whole reply is not cured by
 a level down, so the recovery is `ReasoningOff` whatever level is below
-(`thinking_guard`'s recovery is the one of a stop at its limit;
-`thinking_repeat_recovery` is the ladder, which a stop of the loop guard keeps,
-since a loop is no reason to turn the thinking off where a level down may do).
+(`thinking_guard` returns both: its `recovery` is the one of a stop at its
+limit, and its `repeat_recovery` is the ladder (`thinking_repeat_recovery`),
+which a stop of the loop guard keeps, since a loop is no reason to turn the
+thinking off where a level down may do).
 
 `effort_step` is the model's own fact, from the same answer the wire level
 comes from (`providers::engine::effort_levels::step_for_wire`): `sent` is the
@@ -909,18 +911,30 @@ over four, and an engine counts tokens, so a backstop equal to `max_tokens` was
 never reached first: the engine's own length limit ended the stream, with the
 thought spent and no answer said. Three quarters leaves the answer a quarter
 of the reply and is reached while the engine still has room, so the cut is the
-run's, with its recovery, and not a stop at the length limit. It is a last
-line behind the repeat watch, which is what finds a loop; the backstop only
-spares the last tokens of a runaway thought. It is not the thinking room `max_tokens` leaves beyond the
-answer's (`WindowPlan::thinking_room`), and not three quarters of a
-`max_tokens` that has shrunk: late in a turn `max_tokens` shrinks to little
-more than the answer's room (1,692 and 1,024 tokens), and a healthy thought
-that fits in it, with a short call after it, would be cut, asked again with
-still less room and cut again; so the plan's share is the cap only where
-`max_tokens` is more. A `Capped` request has one and a half times its cap
-where that is more (the count is of bytes, not tokens). A request with no
-`max_tokens` has no length limit, and only the repeat watch reads its
-thinking.
+run's, with its recovery, and not a stop at the length limit. That holds only
+while the engine's own rate is at least three bytes a token (a quarter held
+back, over a count of four): text that runs at two to three bytes a token, as
+Chinese, Japanese and Korean do, may still reach the engine's length limit
+first, and then the answer nudge below takes it up. The backstop is a last
+line behind the repeat watch, which is what finds a loop; it only spares the
+last tokens of a runaway thought. It is not the thinking room `max_tokens`
+leaves beyond the answer's (`WindowPlan::thinking_room`), and not three
+quarters of a `max_tokens` that has shrunk: late in a turn `max_tokens`
+shrinks to little more than the answer's room (1,692 and 1,024 tokens), and a
+healthy thought that fits in it, with a short call after it, would be cut,
+asked again with still less room and cut again; so the plan's share is the cap
+only where `max_tokens` is more. A `Capped` request has one and a half times
+its cap where that is more (the count is of bytes, not tokens), even past
+`max_tokens`: a cap near `max_tokens` has a limit the engine's length limit
+reaches first, and the run adds no cut there. A request with no `max_tokens`
+has no length limit, and only the repeat watch reads its thinking.
+
+The person's `reasoning_budget` can be more than the backstop: a budget of
+16,384 tokens on a reply room of 4,096 asks for 20,480, whose backstop is
+15,360. The limit is the lesser of the two, so a budget past the backstop is
+never reached before it, and a stop there is a stop at the backstop: reasoning
+off where the engine has the switch, else the ladder. A budget under the
+backstop is the limit, with the ladder, as before.
 
 A stop at the backstop drops the stream before its `Done`, so the reply never
 reaches the length continuation (`continue_after_max_tokens`), and the one

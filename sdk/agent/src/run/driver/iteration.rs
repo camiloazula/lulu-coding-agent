@@ -16,7 +16,7 @@ use crate::run::request::request_cycle::{build_iteration_request, RequestBuildAb
 use crate::run::request::request_floor_tokens;
 use crate::run::request::sent_parts::Parts;
 use crate::run::state::Advertised;
-use crate::run::stream::thinking_stop::{thinking_guard, thinking_repeat_recovery, ThinkingFacts};
+use crate::run::stream::thinking_stop::{thinking_guard, ThinkingFacts};
 use crate::run::stream::{consume_stream, StreamAsk, StreamOutcome};
 use crate::run::{Deps, RunEvent, RunnerCore, StreamBreak};
 
@@ -153,15 +153,15 @@ async fn read_reply<D: Deps>(
         off_switch: runner.model.engine_profile().thinking.has_off_switch(),
         step,
     };
-    let (think_limit, recovery) = thinking_guard(
+    let guard = thinking_guard(
         request.reasoning.as_ref(),
         facts,
         &capabilities_core::budget::effective_plan(runner.model.as_ref()),
         request.max_tokens,
     );
-    run.state.request.last_thinking_recovery = recovery;
-    run.state.request.last_repeat_recovery =
-        thinking_repeat_recovery(request.reasoning.as_ref(), facts);
+    let think_limit = guard.limit;
+    run.state.request.last_thinking_recovery = guard.recovery;
+    run.state.request.last_repeat_recovery = guard.repeat_recovery;
     // What it was sent, against what the session sent last: the request
     // built after an in-turn compaction is the one sent, so the build it
     // replaced is never recorded.

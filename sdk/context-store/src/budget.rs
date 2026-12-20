@@ -68,7 +68,9 @@ const REASONING_ALLOWANCE_DIVISOR: usize = 4;
 /// answer together). lulu counts thinking at bytes over four, so a backstop
 /// at the reply's whole length is never reached before the engine's own
 /// length limit ends the stream, with no answer said; a quarter held back is
-/// reached first.
+/// reached first, but only while the engine's own count is at least three
+/// bytes a token. Text that runs at two or three bytes a token (Chinese,
+/// Japanese, Korean) may still reach the engine's length limit first.
 const THINKING_BACKSTOP_SHARE: usize = 3;
 
 /// The divisor of [`THINKING_BACKSTOP_SHARE`]: three parts in four.

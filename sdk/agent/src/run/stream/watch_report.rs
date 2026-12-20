@@ -25,7 +25,8 @@ pub const SAMPLE_CHARS: usize = 200;
 pub struct WatchReport {
     /// The version of the repeat rules ([`REPEAT_RULES`]).
     pub rules: u32,
-    /// The thinking allowance the run set, in tokens.
+    /// The limit the run set on the thinking, in tokens: the backstop or the
+    /// allowance, whichever the request had.
     pub think_limit: Option<usize>,
     /// The request's own `max_tokens`.
     pub max_tokens: Option<u32>,

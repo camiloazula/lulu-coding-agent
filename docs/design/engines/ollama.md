@@ -204,7 +204,7 @@ is not a loop:
   engine's control, and the length backstop and the repeat watch bound it. A
   model that ignores `none` costs one wasted request: the re-ask thinks again
   and goes on the told path (the stop is named to the model) and, past that,
-  `max_tokens`.
+  the backstop, with `max_tokens` after it.
 - A template that ignores `.Think` streams its thinking as content. The thinking
   watch does not see it; the text's repeat watch and `max_tokens` bound it.
 - The switch shows in the app and `/thinking off` is accepted for the model, so

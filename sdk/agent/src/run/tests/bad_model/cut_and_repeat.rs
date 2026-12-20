@@ -175,14 +175,10 @@ async fn a_model_whose_thinking_repeats_with_no_off_switch_is_stopped_and_told()
     );
 }
 
-/// A model that thinks without end is stopped at its allowance and
-/// asked again without reasoning, for the rest of the turn; the real call it
-/// then makes runs on the real tools, and its answer is the turn's.
-#[tokio::test]
-async fn a_model_that_thinks_without_end_is_stopped_and_stays_off_for_the_turn() {
-    // A thought that never ends and never says a thing twice: only its
-    // length stops it.
-    let endless: Vec<StreamEvent> = (0..400)
+/// A thought that never ends and never says a thing twice: only its length
+/// stops it.
+fn endless_thought() -> Vec<StreamEvent> {
+    (0..400)
         .map(|chunk| {
             let words: String = (0..64)
                 .map(|word| format!("{} ", letters(chunk * 64 + word)))
@@ -190,9 +186,16 @@ async fn a_model_that_thinks_without_end_is_stopped_and_stays_off_for_the_turn()
                 .concat();
             StreamEvent::ThinkingDelta(words)
         })
-        .collect();
+        .collect()
+}
+
+/// A model that thinks without end is stopped at its allowance and
+/// asked again without reasoning, for the rest of the turn; the real call it
+/// then makes runs on the real tools, and its answer is the turn's.
+#[tokio::test]
+async fn a_model_that_thinks_without_end_is_stopped_and_stays_off_for_the_turn() {
     let model = ScriptedModel::new(vec![
-        endless,
+        endless_thought(),
         call_turn("r1", "read", &read_args("notes.md")),
         text_turn("notes.md says alpha-marker."),
     ])
@@ -214,6 +217,60 @@ async fn a_model_that_thinks_without_end_is_stopped_and_stays_off_for_the_turn()
         Some(model::Reasoning::Off),
         "a cut sticks: the next step does not ask to think again"
     );
+    assert!(
+        tool_results(&result.new_messages)
+            .iter()
+            .any(|body| body.contains("alpha-marker")),
+        "the call it made after the cut ran"
+    );
+}
+
+/// An engine whose list publishes the levels and that has the off switch
+/// puts the model's level on the wire, so the allowance is no cut of its own;
+/// a thought with no repeat in it that never ends is stopped at the backstop
+/// (three quarters of the reply: 1,920 of this window's 2,560 tokens) and the
+/// real call it makes after is asked for with reasoning off, for the turn.
+#[tokio::test]
+async fn a_long_thought_with_no_repeat_is_stopped_at_the_backstop_and_the_call_runs_off() {
+    let published = model::EngineProfile {
+        thinking: model::ThinkingControl {
+            toggle: model::Fact::Documented(true),
+            off: model::Fact::Documented(true),
+            effort: model::Fact::Documented(true),
+            ..model::ThinkingControl::UNKNOWN
+        },
+        ..model::EngineProfile::UNKNOWN
+    };
+    let model = ScriptedModel::new(vec![
+        endless_thought(),
+        call_turn("r1", "read", &read_args("notes.md")),
+        text_turn("notes.md says alpha-marker."),
+    ])
+    .with_context_window(8_192)
+    .with_engine_profile(published)
+    .with_effort_levels(vec!["low", "high"]);
+    let (result, requests) = run_reasoning_on(model).await;
+    assert_eq!(
+        result.end,
+        RunEnd::Output("notes.md says alpha-marker.".into())
+    );
+    assert_eq!(requests.len(), 3);
+    assert_eq!(
+        requests[0].reasoning,
+        Some(model::Reasoning::Effort("high".into())),
+        "the level goes on the wire, so the allowance cuts nothing"
+    );
+    assert_eq!(requests[0].max_tokens, Some(2_560));
+    assert_eq!(requests[1].reasoning, Some(model::Reasoning::Off));
+    assert_eq!(
+        requests[2].reasoning,
+        Some(model::Reasoning::Off),
+        "a cut sticks: the next step does not ask to think again"
+    );
+    // Cut at the backstop: past 1,920 tokens (not at the allowance of 512),
+    // and the stream was not read to the end or to the length limit.
+    let output = result.usage.output_tokens;
+    assert!((1_920..2_560).contains(&output), "{:?}", result.usage);
     assert!(
         tool_results(&result.new_messages)
             .iter()
