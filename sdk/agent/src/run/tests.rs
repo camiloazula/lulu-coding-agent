@@ -319,6 +319,7 @@ mod finish_and_abort;
 mod gate_phases;
 mod hook_panics;
 mod in_turn_compaction;
+mod jittery_thought;
 mod lifecycle_order;
 mod memory_limit;
 mod new_messages;

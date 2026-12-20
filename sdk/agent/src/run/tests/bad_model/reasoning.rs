@@ -15,8 +15,10 @@ async fn a_turn_that_reasons_at_length_is_not_a_silent_cut() {
         for line in 0..400 {
             let _ = writeln!(
                 thought,
-                "step {step} weighs case {line}: {:x}",
-                (step * 1_000 + line).wrapping_mul(2_654_435_761)
+                "step {} weighs case {}: {}",
+                letters(step),
+                letters(line),
+                letters((step * 1_000 + line).wrapping_mul(2_654_435_761))
             );
         }
         frames.insert(0, StreamEvent::ThinkingDelta(thought));

@@ -1,7 +1,9 @@
-//! The two repeat watches of one stream, the thinking's and the reply's, and
-//! what they leave for the request's report ([`WatchReport`]).
+//! The two repeat watches of one stream, the thinking's ([`ThoughtWatch`]) and
+//! the reply's ([`RepeatWatch`]), and what they leave for the request's report
+//! ([`WatchReport`]).
 
 use super::repetition::RepeatWatch;
+use super::thought_watch::ThoughtWatch;
 use super::watch_report::{
     LoopFound, WatchOff, WatchOffWhy, WatchReport, WatchView, WatchedStream, REPEAT_RULES,
     SAMPLE_CHARS,
@@ -12,7 +14,7 @@ use super::watch_report::{
 /// none of the thinking.
 pub(super) struct RepeatWatches {
     pub(super) text: RepeatWatch,
-    pub(super) thinking: RepeatWatch,
+    pub(super) thinking: ThoughtWatch,
     /// The bytes of the reply a length-limit continuation carries, which the
     /// text watch counts and the report does not.
     prior_len: usize,
@@ -32,7 +34,7 @@ impl RepeatWatches {
     pub(super) fn new(prior: &str, think_limit: Option<usize>, max_tokens: Option<u32>) -> Self {
         Self {
             text: RepeatWatch::after(prior),
-            thinking: RepeatWatch::default(),
+            thinking: ThoughtWatch::new(),
             prior_len: prior.len(),
             think_limit,
             max_tokens,
@@ -42,9 +44,11 @@ impl RepeatWatches {
     }
 
     /// The first call of the reply began, with `text_bytes` of text and
-    /// `thought_bytes` of thought before it.
+    /// `thought_bytes` of thought before it. Neither exact loop is read from
+    /// here; the thought's other layers go on.
     pub(super) fn call_began(&mut self, text_bytes: usize, thought_bytes: usize) {
         self.call_began.get_or_insert((text_bytes, thought_bytes));
+        self.thinking.call_began();
     }
 
     /// The reply became a loop: `keep` bytes of the stream's own text are
@@ -60,11 +64,10 @@ impl RepeatWatches {
     }
 
     fn found(&self, stream: WatchedStream, at: usize, loop_text: &str) -> Option<LoopFound> {
-        let watch = match stream {
-            WatchedStream::Text => &self.text,
-            WatchedStream::Thinking => &self.thinking,
-        };
-        let hit = watch.fired()?;
+        let hit = match stream {
+            WatchedStream::Text => self.text.fired(),
+            WatchedStream::Thinking => self.thinking.fired(),
+        }?;
         Some(LoopFound {
             stream,
             rule: hit.rule,
@@ -86,19 +89,21 @@ impl RepeatWatches {
             max_tokens: self.max_tokens,
             thought_bytes,
             text_bytes,
-            thinking: (thought_bytes > 0).then(|| view_of(&self.thinking, 0, thought_off)),
-            text: (text_bytes > 0).then(|| view_of(&self.text, self.prior_len, text_off)),
+            thinking: (thought_bytes > 0).then(|| view_of(self.thinking.view(), 0, thought_off)),
+            text: (text_bytes > 0).then(|| view_of(self.text.view(), self.prior_len, text_off)),
             fired: self.fired.clone(),
         }
     }
 }
 
-/// What `watch` saw, its byte counts read from the stream's own start
-/// (`carried` bytes before it that the watch also read), and the byte at
-/// which the first call began, when one did and the watch was not off
+/// What a watch saw (`view`), its byte counts read from the stream's own
+/// start (`carried` bytes before it that the watch also read), and the byte
+/// at which the first call began, when one did and the watch was not off
 /// already.
-fn view_of(watch: &RepeatWatch, carried: usize, call_at: Option<usize>) -> WatchView {
-    let mut view = watch.view();
+fn view_of(mut view: WatchView, carried: usize, call_at: Option<usize>) -> WatchView {
+    if let Some(peak) = &mut view.stale {
+        peak.at = peak.at.saturating_sub(carried);
+    }
     if let Some(off) = &mut view.off {
         off.at = off.at.saturating_sub(carried);
     } else {

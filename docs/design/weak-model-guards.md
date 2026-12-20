@@ -54,8 +54,11 @@ nothing of when or what the run sends: the bad-model suite pins that.
 
 Two stops are not retries of an unfinished reply:
 
-- A thought past its limit, or one that says a block a third time, back to
-  back, on any engine (the watch is armed whether or not a limit is). Where
+- A thought past its limit, or one that loops (a block of lines said a third
+  time back to back, most of its latest words ones it has already said, or 2 KB
+  with no letter or digit: `ThoughtWatch`, [engines.md](engines.md), "A thought
+  that repeats itself is stopped before its limit"), on any engine (the watch is
+  armed whether or not a limit is). Where
   the engine controls the thinking (the request carries a cap, or its effort
   level goes on the wire for the model) the length limit is only the backstop,
   the request's own `max_tokens`; a request nothing controls
@@ -88,8 +91,9 @@ Two stops are not retries of an unfinished reply:
   without costs two. A later step that thinks again may be stopped again, each
   stop spending one iteration ([engines.md](engines.md), "The client-side
   thinking cut-off"). `bad_model/notices.rs`, `bad_model/nudges.rs`,
-  `run/tests/thinking_repeat.rs` and `run/tests/engine_controls_thinking.rs`
-  pin the texts and the bounds.
+  `run/tests/thinking_repeat.rs` (a loop with no exact copy on an engine that
+  can only be told, and on one with an off switch, included) and
+  `run/tests/engine_controls_thinking.rs` pin the texts and the bounds.
 - A reply that says a block a third time: the stream is dropped and the reply
   is kept up to where the loop began, as a finished answer
   ([engines.md](engines.md), "Stopping a repeating reply").

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 /// The version of the repeat rules that watched the stream. Bumped when a
 /// rule or a threshold changes, so a report is read against the rules that
 /// made it.
-pub const REPEAT_RULES: u32 = 1;
+pub const REPEAT_RULES: u32 = 2;
 
 /// The characters of the most said line a report keeps.
 pub const TOP_LINE_CHARS: usize = 80;
@@ -48,7 +48,8 @@ pub struct WatchReport {
 /// What one watch had seen when its stream ended.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WatchView {
-    /// Why the watch stopped reading, and where, when it did.
+    /// Why the watch stopped reading, and where, when it did (for a thought,
+    /// its exact rule: the other layers read on).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub off: Option<WatchOff>,
     /// The stream ended inside an open fenced code block, where a loop needs
@@ -60,6 +61,21 @@ pub struct WatchView {
     pub top_line: Option<TopLine>,
     /// The longest run of whitespace seen, in bytes.
     pub blank_run: usize,
+    /// The highest share of the latest words that were stale, and where; the
+    /// thinking's cuts at one level, the reply's only records it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale: Option<StalePeak>,
+}
+
+/// The highest share of stale grams a stream's meter saw in a full
+/// window (`stale_meter.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StalePeak {
+    /// How many of the window's grams, in percent, were stale.
+    pub percent: usize,
+    /// The byte of the stream's own text (or thought) its latest word began
+    /// at.
+    pub at: usize,
 }
 
 /// A watch that stopped reading.
@@ -82,7 +98,8 @@ pub enum WatchOffWhy {
     /// not closed.
     FencedCallText,
     /// The model began a call of its own: what follows is arguments, watched
-    /// by the arguments' watch, and the text and thought are not read.
+    /// by the arguments' watch, and the text is not read, nor is the thought
+    /// by its exact rule (its stale meter and wordless run read on).
     CallBegun,
 }
 
@@ -138,6 +155,14 @@ pub enum RepeatRule {
     UnendedLine,
     /// A run of whitespace.
     BlankRun,
+    /// Most of the latest words were ones the stream had already said, in the
+    /// same grams of four words ([`StalePeak`]): a loop that is not made of exact
+    /// copies. `period` is the bytes the stale stretch spans and `copies` how
+    /// many of the window's grams were stale. Only a thought is cut by it.
+    Stale,
+    /// A run of bytes with no letter or digit in it: a thought that says
+    /// `....`, `***`, `✅✅` or `- - -` and nothing else. `period` is the run.
+    Wordless,
 }
 
 /// The rule that found a loop and what it saw of it, as the watch knows it.

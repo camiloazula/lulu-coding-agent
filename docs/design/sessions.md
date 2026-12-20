@@ -552,8 +552,10 @@ text, changes to the settings, and what could not be placed.
   allowance and `max_tokens`, how many bytes of thought and of text arrived,
   and for each of the two streams whether its watch went off and where (a
   tool call written as text, in a fence or not, or a call the model began),
-  whether it ended inside an open fence, the line said most often and the
-  longest run of whitespace; and, when a watch cut a loop, the rule that found
+  whether it ended inside an open fence, the line said most often, the
+  longest run of whitespace and the highest share of stale grams its meter
+  judged and where (the thinking's cuts at 80%, the reply's only records);
+  and, when a watch cut a loop, the rule that found
   it, where it began, its period and copies, and its first 200 characters.
   It describes only: it changes nothing a watch does. A report that does not
   read back (a rule or field of another build) reads as none, and never costs

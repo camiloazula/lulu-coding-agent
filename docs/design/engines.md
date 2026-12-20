@@ -974,23 +974,73 @@ of every piece; the TUI looks past a live thought (or a repeat-cut notice) to
 the printed text before it; one-shot never prints held text a rejection takes.
 
 **A thought that repeats itself is stopped before its limit.** The same
-limit arms a `RepeatWatch` (below, "Stopping a repeating reply") on the
-thinking deltas: its own watch, reading none of the text, as the text's reads
-none of the thinking. On 2026-11-06 (`Ornith-1.5-35B-A3B-MLX-4bit` on oMLX,
-asked which search engine it had used) the model's thinking said the same
-three sentences again and again for the whole default allowance, 8,192 tokens
-at about 50 tokens a second, nearly three minutes, before the engine's cap
-closed the think block; the limit was the loop's only end. Now a block of the
-thinking coming round a third time, back to back (the rule of the text's
-watch, unchanged: its fence and tool-call exemptions hold, a thought quoting
-itself once is read on, pasted lines that differ in a path or a number are
-not a block coming round, and one line of sixty characters said three times
-running is a loop in a thought as it is in an answer; a change to the rule is
-a decision about both streams), drops the stream there, and the recovery is
-the thinking cut-off's: the half-reply is thrown away, the next request of the
-step goes a level down or carries `Reasoning::Off`, for that request only, and
-the same tool choice (or, where nothing can be lowered, is told, below), text
-streamed first is marked a draft. It is named apart
+limit arms a `ThoughtWatch` (`run::stream::thought_watch`) on the thinking
+deltas: its own watch, reading none of the text, as the text's reads none of
+the thinking. On 2026-11-06 (`Ornith-1.5-35B-A3B-MLX-4bit` on oMLX, asked which
+search engine it had used) the model's thinking said the same three sentences
+again and again for the whole default allowance, 8,192 tokens at about 50 tokens
+a second, nearly three minutes, before the engine's cap closed the think
+block; the limit was the loop's only end. On 2026-12-19 a thought ran to the
+engine's length limit (10,240 tokens, 153 s) with no guard firing: the loop the
+text's rule reads is a block of lines coming round exactly, and a thought loops
+in other ways. A thought is read more eagerly than a reply, since a false cut
+throws away a hidden thought and asks again where a false cut of a reply loses
+its end, and it is read with none of the reply's exemptions: nobody asks for a
+refrain, a fixture or a tool call in a thought, so there is no fence, table or
+tool-call exemption in the two layers that are new. Three layers read every
+character of the raw thought:
+
+1. **The exact loop** is the text's rule unchanged (`RepeatWatch`: a block of
+   lines coming round a third time, back to back, with its fence and tool-call
+   exemptions, so a thought quoting itself once is read on, pasted lines that
+   differ in a path or a number are not a block coming round, and one line of
+   sixty characters said three times running is a loop in a thought as in an
+   answer; a change to the rule is a decision about both streams). It gives
+   the precise cut point for exact copies and still catches the one-word
+   ``- `eval` `` loop. It is not read once a tool call has begun in the
+   stream, as the text's is not.
+2. **The stale meter** (`run::stream::stale_meter`) reads words, not lines. A
+   word is a lowercase run of letters and `_`, or a run of digits (every run of
+   digits is the one word `0`, so a counter that rises is the same word);
+   punctuation, markdown and whitespace are dropped; each character of Han,
+   kana, Hangul, Thai, Lao, Khmer and Myanmar is a word of its own. Each four
+   words in a row, a gram, is hashed, and is *stale* when the thought has
+   already said it twice. The meter fires when 80% of the last 100 grams are
+   stale, once the thought has said 400 words, and only for a window in which
+   not one word is new to the thought (a list of distinct file names under one
+   path is made of stale grams and says something new in every line; a gram of
+   four numbers is never stale, so a table of them is not a loop). A word is
+   judged when the character after it arrives, so the verdict and where it cuts
+   do not depend on how the stream is cut into pieces. It reads what the exact
+   rule cannot: a counter in each copy, blank lines that change in number, one
+   word swapped per copy, three lines in any order, a spiral of fixed lines with
+   changing lines between them, a few phrasings taking turns, a loop after an
+   unclosed fence or a mention of `<tool_call>`, a block with a table row in
+   it or of more than 24 lines, one unended line of any opening or with an
+   escape in it, and text in a script with no spaces.
+3. **The wordless run** is 2 KB in a row with no letter or digit: whitespace,
+   and the floods the meter has no word in (`....`, `***`, `✅✅`, `- - -`).
+
+The layers decide by where, not by which was asked first: of two that could
+decide on one piece of the stream, the one whose deciding character is earlier
+wins, and the exact rule wins a tie, so the rule named and the place cut are
+the same however the stream is split. The meter and the wordless run read on
+after a tool call has begun; a thought that loops there is as costly, and the
+stop drops the half-reply as the limit's does. The bar the thresholds are held
+to is in `run/stream/thought_watch/tests/bar.rs`: no thought that is not a loop
+(the 58 real thoughts of the engine fixtures, a draft and its revision, a tool
+result quoted twice, a plan restated once, a checklist, deep paths, numbered
+files, grep output, a template walk, a long code quote, the repository's
+markdown) is as stale as 60% (the meter's own line is 80), and every loop is cut
+within 1.5 KB of its start (its third copy's, when one copy takes more than 500
+bytes); a flood takes its 2 KB, and a paraphrase spiral, which picks one of five
+phrasings of each of three ideas, takes about 3 KB, since most of its seams are
+new for a long while. The repository's own tables of cases in test files (one
+in a hundred) are cut: a thought quoting one whole costs one retry. The
+recovery is the thinking cut-off's: the half-reply is thrown away, the next
+request of the step goes a level down or carries `Reasoning::Off`, for that
+request only, and the same tool choice (or, where nothing can be lowered, is
+told, below), text streamed first is marked a draft. It is named apart
 (`ThinkingRepeat`, `present::thinking_repeat`: *The model's thinking began to
 repeat itself after 1.2k tokens, about 300 of them the loop; asked again
 without thinking*, or *...; asked again at the medium effort*, or *...; stopped
@@ -1000,8 +1050,14 @@ watch is armed on every engine and every request, whether or not a limit is:
 an Ollama model (`ornith-1.5:35b`, with no off switch) looped on one
 paragraph ("Let me look at the areas I haven't examined. Let me check the io
 tool files I haven't seen...", separated by blank lines) and nothing would end
-it were the watch armed only where a limit is. The watch is off once a tool
-call has begun in the stream, as the text's is.
+it were the watch armed only where a limit is. The report of the request
+([sessions](sessions.md#what-a-turn-did-is-kept-beside-the-transcript)) names
+the layer that cut (`paragraph`, `short_block`, `unended_line`, `blank_run`,
+`stale`, `wordless`) and the highest share of stale grams the meter judged, and
+where. `just thought-watch`, with `THOUGHT_WATCH_RECORD` naming a session's
+trace record, replays both meter policies over the whole thoughts it holds
+(`run/stream/thought_watch/tests/replay.rs`), to tune the thresholds on real
+thoughts.
 
 **A stop the model is told of.** Where the run cannot ask again differently
 (`ThinkingRecovery::Told`), the next request is the one that was stopped, with a
@@ -1043,8 +1099,8 @@ ignores it is stopped at the allowance (asked again with `Off`, for the rest of
 the turn), stopped again at the backstop (told), and a third time ends the turn:
 three requests, never more. A thought that
 counts up through each copy (a rising number in every line) is not a block
-coming round: the watch reads it as it comes and the backstop is what ends it
-(`run/tests/recorded_loop.rs` pins this).
+coming round to the exact rule, and the stale meter cuts it
+(`run/tests/recorded_loop.rs` pins both).
 
 The cut stream never reaches its `Done`. Its thinking and any text streamed
 before the cut are counted in the turn's usage as output at the prose rate when
@@ -1152,6 +1208,18 @@ fixtures written by hand to those shapes
 worse than a blind one, so each
 shape has a test that its look-alike is left alone.
 
+The reply has a second reader that never cuts. The stale meter of a thought
+(above), with the reply's policy (a window of 300 grams, 90%, numbers kept as
+they are, no floor of words, no condition on new words), reads the words of
+the finished prose lines: not those in a fence, in a tool call written as text
+or in a table row. Its highest share is in the request's report
+(`WatchView.stale`), so that a loop of the kind no rule above reads can be seen
+in the record, and the cost of one that would have been cut can be read before
+it is: a checklist said under six headings, a shape that has already cut real
+replies, is stale to it. A reply cut has no retry, so the meter cuts only if the
+records show a real loop the exact rule missed and no stale peak of an answer
+that was accepted.
+
 The one real looping reply kept (recorded on 2026-10-08, Nemotron 3.5
 Lightning asked for 400 rare words, numbered; the two streams and the prompt in
 `looping_replies/recorded_nemotron_list_restart_req{1,5}.txt` and its README) is
@@ -1208,8 +1276,8 @@ fenced block stands that block down): the call is the point of that reply, and i
 (a file's lines) may repeat. A call opened after a loop in the same reply does
 not undo the cut of that loop. What the cut stream spent is counted as for the
 thinking cut-off, text and thinking together. What the two watches saw of each
-request (whether one went off and where, the line said most, the rule that cut
-a loop and its first 200 characters) is sent with the request's end and kept
+request (whether one went off and where, the line said most, the highest share of
+stale grams and where, the rule that cut a loop and its first 200 characters) is sent with the request's end and kept
 in the trace record, beside the whole thought of a request that ended badly
 ([sessions](sessions.md#what-a-turn-did-is-kept-beside-the-transcript)).
 

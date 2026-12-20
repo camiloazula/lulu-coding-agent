@@ -27,9 +27,11 @@ mod args_repeat;
 pub(super) mod cut_reply;
 mod repeat_watches;
 pub(super) mod repetition;
+pub(super) mod stale_meter;
 pub(super) mod stream_break;
 pub(super) mod stream_watch;
 pub(super) mod thinking_stop;
+pub(super) mod thought_watch;
 pub(super) mod truncated;
 pub(super) mod watch_report;
 
@@ -83,8 +85,8 @@ pub(super) enum StreamStop {
     /// `limit`. The reply is unfinished and is not to be recorded: the run
     /// asks again as [`thinking_stop::ThinkingRecovery`] says.
     ThinkingTooLong { thought: usize, limit: usize },
-    /// The thinking began to repeat itself (the `RepeatWatch` on the
-    /// thinking) after `thought` tokens, `looped` of them the loop. As a
+    /// The thinking began to repeat itself (the `ThoughtWatch`
+    /// on the thinking) after `thought` tokens, `looped` of them the loop. As a
     /// thinking cut, the reply is unfinished and is not to be recorded.
     ThinkingRepeated { thought: usize, looped: usize },
     /// The reply began to repeat itself (`RepeatWatch`): `dropped` tokens (at
@@ -209,9 +211,10 @@ pub(super) struct StreamAsk<'a> {
 /// dropped on the spot and the outcome says so
 /// ([`StreamStop::ThinkingTooLong`]). Whatever the half-reply held (its
 /// text, a tool call it had begun) is the caller's to discard; nothing
-/// here records anything. A `RepeatWatch` reads the thinking whatever the
-/// limit is: a thought that says a block a third time, back to back, is
-/// a loop the limit would otherwise be the only end of (the 2026-11-06
+/// here records anything. A `ThoughtWatch` reads the thinking whatever the
+/// limit is: a thought that says a block a third time, back to back, or
+/// that is mostly words it already said, or says nothing for two kilobytes,
+/// is a loop the limit would otherwise be the only end of (the 2026-11-06
 /// session spent its whole allowance on three sentences coming round, and
 /// a thought with no limit would never end), so the stream is dropped
 /// there instead ([`StreamStop::ThinkingRepeated`]). How the run goes on
@@ -420,7 +423,7 @@ impl<'a> StreamReader<'a> {
     }
 
     /// A delta of the thinking: shown, kept in its block, counted against
-    /// the allowance and watched for a loop until a call begins.
+    /// the allowance and watched for a loop (`ThoughtWatch`).
     async fn thinking(&mut self, events: &Events, delta: String) -> ControlFlow<()> {
         // A delta after the current block's signature
         // closed signals the next thinking block — flush
@@ -439,14 +442,14 @@ impl<'a> StreamReader<'a> {
             self.stop = Some(StreamStop::ThinkingTooLong { thought, limit });
             return ControlFlow::Break(());
         }
-        if self.calls.is_empty() {
-            if let Some(keep) = self.watches.thinking.feed(&delta) {
-                self.watches.thought_looped(keep, &self.thought_after(keep));
-                let looped = (self.thought_bytes - keep.min(self.thought_bytes))
-                    / model::estimate::PROSE_BYTES_PER_TOKEN;
-                self.stop = Some(StreamStop::ThinkingRepeated { thought, looped });
-                return ControlFlow::Break(());
-            }
+        // Read after a call has begun too: a thought that loops there costs
+        // the same, and the stop drops the half-reply as the limit's does.
+        if let Some(keep) = self.watches.thinking.feed(&delta) {
+            self.watches.thought_looped(keep, &self.thought_after(keep));
+            let looped = (self.thought_bytes - keep.min(self.thought_bytes))
+                / model::estimate::PROSE_BYTES_PER_TOKEN;
+            self.stop = Some(StreamStop::ThinkingRepeated { thought, looped });
+            return ControlFlow::Break(());
         }
         ControlFlow::Continue(())
     }

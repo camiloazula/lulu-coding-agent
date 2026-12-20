@@ -233,6 +233,11 @@ page, `ShownSheet` (`clients/app/src/views/shell/sheet.rs`).
 **slot**: a mutually exclusive place in the capability set:
 `CapabilityKind::Slot` (`sdk/capabilities-core/src/capability.rs`).
 
+**stale meter**: the reader of a stream that says how much of it is words
+already said, in the same grams of four: `StaleMeter`
+(`sdk/agent/src/run/stream/stale_meter.rs`). A thought's cuts it; a reply's
+only records.
+
 **step**: one tool call as a turn shows it, `Block::ToolCall`, or several
 folded, `Block::Steps` (`sdk/agent/src/turn/block.rs`).
 Also used for: `EffortStep`, a level of effort.
@@ -241,6 +246,10 @@ Also used for: `EffortStep`, a level of effort.
 selector runs: `Suite` (`clients/app/tests/screenshots/suites.rs`).
 Also used for: the bad-model suite, the tests that pin the weak-model guards
 (`docs/design/weak-model-guards.md`, its opening paragraph).
+
+**thought watch**: what reads a stream's thinking for a loop: the exact rule
+(the reply's watch too, `RepeatWatch`), the stale meter and the wordless run:
+`ThoughtWatch` (`sdk/agent/src/run/stream/thought_watch.rs`).
 
 **tool**: a function the model can call: `ToolDef` declares it
 and `Tool<D>` adds a handler, a `ToolFn` (`sdk/model/src/tool.rs`);

@@ -7,6 +7,10 @@
 //! again elsewhere in a reply (a log line in unfenced output, a shared bullet)
 //! is not one: what stands between the copies must be the same each time.
 //!
+//! A thought is read by the thought watch (`thought_watch.rs`), whose first
+//! layer is this watch, with the reply's exemptions, and whose two others
+//! (the stale meter and the wordless run) read the raw thought.
+//!
 //! Three shapes are read, all as a block coming round:
 //!
 //! - a line of prose of at least [`MIN_LINE_CHARS`] said a third time with the
@@ -60,6 +64,11 @@
 //! `<function=…>`) is not watched at all: its body is the call's argument,
 //! which the tool recovery reads all the same.
 //!
+//! The words of a reply's prose lines (not fenced, not in a call, not a
+//! table row) are also read by a stale meter ([`StaleMeter`], reply policy),
+//! which never cuts: its highest share is in the request's report, so that a
+//! loop of the kind no rule here reads can be seen in the record.
+//!
 //! A watch can be primed with the text a length-limit continuation carries
 //! ([`RepeatWatch::after`]): a loop whose copies straddle the two streams is
 //! one block coming round all the same.
@@ -90,6 +99,7 @@ use repeat_lines::{
     fence_mark, is_substantial, opens_call, size_of, solid_chars, without_containers,
 };
 
+use super::stale_meter::{StaleMeter, StalePolicy};
 use super::watch_report::{
     RepeatRule, RuleHit, TopLine, WatchOff, WatchOffWhy, WatchView, TOP_LINE_CHARS,
 };
@@ -242,7 +252,8 @@ pub(in crate::run) struct RepeatWatch {
 
 /// What a watch notes for the request's report and no rule reads: the longest
 /// run of whitespace seen, where the line that opened the latest tool call
-/// written as text began, and the rule that found a loop.
+/// written as text began, the rule that found a loop, and the stale meter of
+/// a reply.
 #[derive(Default)]
 struct ReportNotes {
     longest_blank: usize,
@@ -252,6 +263,10 @@ struct ReportNotes {
     /// which the rules read and the report does not count.
     carried_bytes: usize,
     carried_lines: usize,
+    /// The stale meter on the finished prose lines of a reply (not fenced,
+    /// not in a call, not a table row), which only records and never cuts;
+    /// the thinking's watch has none (its meter is the thought watch's).
+    prose_meter: Option<StaleMeter>,
 }
 
 impl RepeatWatch {
@@ -259,18 +274,34 @@ impl RepeatWatch {
     /// cut off at the length limit before it: the two are one reply, and what
     /// `feed` returns counts from the start of `prior`.
     pub(in crate::run) fn after(prior: &str) -> Self {
-        let mut watch = Self::default();
+        let mut watch = Self {
+            notes: ReportNotes {
+                prose_meter: Some(StaleMeter::new(StalePolicy::REPLY)),
+                ..ReportNotes::default()
+            },
+            ..Self::default()
+        };
         watch.take(prior, false);
         watch.reopens = watch.fence.is_some();
         watch.completes = !watch.line.trim().is_empty();
         // A loop in the carried text was cut by the stream that wrote it, and
         // what the report says of the stream is the stream's own.
+        let mut prose_meter = watch.notes.prose_meter.take();
+        if let Some(meter) = &mut prose_meter {
+            meter.forget_peak();
+        }
         watch.notes = ReportNotes {
             carried_bytes: watch.seen_bytes,
             carried_lines: watch.lines.len(),
+            prose_meter,
             ..ReportNotes::default()
         };
         watch
+    }
+
+    /// Bytes read so far, the prior text included.
+    pub(in crate::run) fn bytes_read(&self) -> usize {
+        self.seen_bytes
     }
 
     /// Take the next piece of the reply. `Some(keep)` once the reply is a
@@ -380,6 +411,7 @@ impl RepeatWatch {
             in_fence: self.fence.is_some() || self.unsure,
             top_line,
             blank_run: self.notes.longest_blank,
+            stale: self.notes.prose_meter.as_ref().and_then(StaleMeter::peak),
         }
     }
 
@@ -480,6 +512,13 @@ impl RepeatWatch {
         }
         if self.in_call || self.fenced_call {
             return None;
+        }
+        if !at_fence && !was_in_fence && !self.unsure && !line.starts_with('|') {
+            if let Some(meter) = &mut self.notes.prose_meter {
+                meter.skip_to(at);
+                meter.feed(line);
+                meter.feed("\n");
+            }
         }
         let counts = !at_fence
             && !was_in_fence

@@ -12,6 +12,8 @@ use model::{Message, Part, Reasoning};
 use super::*;
 use crate::{IncompleteReason, NudgeKind, ThinkingRecovery, TurnIncomplete};
 
+mod jittery;
+
 /// The sentences the 2026-11-06 session's model said again and again while
 /// it thought, as the live area showed them.
 const BLOCK: &str = "Actually, the context tells me a lot. Let me look at what I actually did.\n\
@@ -51,8 +53,18 @@ async fn run_capped(
     turns: Vec<Vec<StreamEvent>>,
     max_iterations: Option<u32>,
 ) -> Run {
+    run_in_window(profile, turns, max_iterations, WINDOW).await
+}
+
+/// [`run_capped`] on a window of `window` tokens.
+async fn run_in_window(
+    profile: model::EngineProfile,
+    turns: Vec<Vec<StreamEvent>>,
+    max_iterations: Option<u32>,
+    window: usize,
+) -> Run {
     let model = ScriptedModel::new(turns)
-        .with_context_window(WINDOW)
+        .with_context_window(window)
         .with_engine_profile(profile);
     let requests = model.requests.clone();
     let mut builder = Runner::<CapabilityContext, String>::builder();

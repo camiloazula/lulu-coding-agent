@@ -457,11 +457,11 @@ fn turn_with_report(report: crate::WatchReport) -> (Held, Rec) {
 /// start of the loop, each `cut` or not.
 fn report_quoting(line: &str, sample: &str, cut: bool) -> crate::WatchReport {
     use crate::{
-        LoopFound, RepeatRule, TopLine, WatchOff, WatchOffWhy, WatchReport, WatchView,
+        LoopFound, RepeatRule, StalePeak, TopLine, WatchOff, WatchOffWhy, WatchReport, WatchView,
         WatchedStream,
     };
     WatchReport {
-        rules: 1,
+        rules: 2,
         think_limit: Some(512),
         max_tokens: Some(10_240),
         thought_bytes: 5_000,
@@ -478,6 +478,10 @@ fn report_quoting(line: &str, sample: &str, cut: bool) -> crate::WatchReport {
                 cut,
             }),
             blank_run: 3,
+            stale: Some(StalePeak {
+                percent: 41,
+                at: 77,
+            }),
         }),
         text: None,
         fired: Some(LoopFound {
@@ -508,7 +512,7 @@ fn what_the_watches_saw_is_kept_with_the_request_and_redacted() {
     let written = body.to_string();
     assert!(!written.contains("A1b2C3d4"), "no secret: {written}");
     let kept = &body["log"]["requests"][0]["watch"];
-    assert_eq!(kept["rules"], 1);
+    assert_eq!(kept["rules"], 2);
     assert_eq!(kept["fired"]["rule"], "paragraph");
     assert_eq!(kept["thinking"]["off"]["why"], "tool_call_text");
     assert_eq!(kept["thinking"]["top_line"]["copies"], 2);

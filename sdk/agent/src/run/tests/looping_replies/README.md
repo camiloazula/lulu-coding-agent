@@ -1,6 +1,7 @@
 # Looping replies
 
-Fixtures for the repeat watch (`run/stream/repetition.rs`).
+Fixtures for the repeat watches: the reply's (`run/stream/repetition.rs`) and
+the thought's (`run/stream/thought_watch.rs`).
 
 `fenced_block.txt`, `fenced_call.txt`, `short_lines.txt`, `straddle.txt` and
 `unbroken_line.txt` are written by hand, to the shapes of looping replies, in the
@@ -33,11 +34,15 @@ served by oMLX over OpenAI Chat Completions. The prompt was:
   `400.` (`387.` is used twice). Requests 2 to 4 of the same turn were
   not kept: `req1` and `req5` are the two streams of the one reply.
 
-The watch cuts neither, and `recorded_loop.rs` pins that as a known blind spot:
+The reply's watch cuts neither, and `recorded_loop.rs` pins that as a known blind spot:
 the restarts are separated by prose that differs each time (with the same
 prose each time the watch cuts), so no block of lines comes round three times, and the alternating lines
-carry a rising number, so no line is said twice. No rule reads them: one that did
-made false cuts. The words and definitions are the only content (nothing to
+carry a rising number, so no line is said twice. No rule of the reply's reads them: one
+that did made false cuts. (The reply's stale meter, which only records, sees them.)
+Fed as thoughts, where a false cut costs a retry and not the rest of an answer, the
+thought watch's stale meter cuts both: the restarted list in the third pass of it, and
+the two lines counting up once the thought has said 400 words
+(`run/stream/thought_watch/tests/catches.rs`). The words and definitions are the only content (nothing to
 redact); the files are as received, with no trailing newline.
 
 `thinking_paragraph_loop.txt` is written by hand, to the shape of a thought a
@@ -47,3 +52,12 @@ tool files I haven't seen yet: ...") said eight times, each copy ending in a
 blank line. It names only files of this repository. `recorded_loop.rs` feeds it
 to the watch the way the run feeds a thought, and pins that the third copy is
 where the watch fires, however the text is cut into deltas.
+
+Fed to the thought watch, the same fixture is cut by its exact layer, at the
+third copy; with a counter in front of each of forty copies it is the stale meter's
+(`recorded_loop.rs`, `known_blind_spot_the_exact_rule_does_not_cut_copies_that_count_up` and
+`a_thought_whose_copies_count_up_is_cut_by_the_stale_meter`). The other loops of the
+thought watch's tests (each shape the exact rule missed: blank lines that change, a counter,
+a spiral, a paraphrase spiral, text in scripts with no spaces, floods of nothing) are not
+fixtures: `thought_watch/tests/shapes.rs` builds them, so that each is a
+lead of prose that never repeats and then the loop, and the tests say where it began.

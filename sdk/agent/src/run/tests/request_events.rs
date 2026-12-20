@@ -5,6 +5,9 @@
 //! are pinned beside their own guards: `thinking_cutoff`, `thinking_repeat`,
 //! `repeat_cutoff`, `in_turn_compaction`.)
 
+use std::fmt::Write as _;
+
+use super::jittery_thought::{flooding_thought, fresh_prose, jittery_thought};
 use super::*;
 
 fn noop() -> Tool<()> {
@@ -283,4 +286,104 @@ async fn the_report_says_where_a_call_ended_the_reading() {
     };
     assert_eq!(report.thinking.expect("a thought").off, call_began(11));
     assert_eq!(report.text.expect("a text").off, call_began(16));
+}
+
+/// A thought that loops with no exact copy is cut by the stale meter, and the
+/// report names the rule, the stream, how much of the window was stale and
+/// the highest share the thinking's view saw.
+#[tokio::test]
+async fn the_report_names_the_stale_meter_when_it_cuts_a_thought() {
+    let deltas = jittery_thought();
+    let thought: Vec<&str> = deltas.iter().map(String::as_str).collect();
+    let events = events_of(ScriptedModel::new(vec![
+        thinking_turn(&thought, "unused"),
+        text_turn("done"),
+    ]))
+    .await;
+    assert_eq!(
+        endings(&events),
+        [(1, RequestEnding::Stopped), (2, RequestEnding::Answered)]
+    );
+    let report = report_of(&events, 1);
+    assert_eq!(report.rules, REPEAT_RULES);
+    let found = report.fired.expect("the loop was cut");
+    assert_eq!(found.stream, WatchedStream::Thinking);
+    assert_eq!(found.rule, RepeatRule::Stale);
+    assert!(
+        found.copies >= 80,
+        "{found:?}: stale grams of the window's 100"
+    );
+    assert!(found.at > 0 && found.period > 0, "{found:?}");
+    assert!(!found.sample.is_empty());
+    let peak = report
+        .thinking
+        .expect("it thought")
+        .stale
+        .expect("a window was judged");
+    assert!(peak.percent >= 80, "{peak:?}");
+    assert!(
+        peak.at >= found.at,
+        "{peak:?} after the stale stretch began at {}",
+        found.at
+    );
+    assert!(report.thought_bytes < deltas.iter().map(String::len).sum::<usize>());
+}
+
+/// A thought that floods is cut by the wordless run, and the report says so.
+#[tokio::test]
+async fn the_report_names_the_wordless_run_when_it_cuts_a_flood() {
+    let deltas = flooding_thought();
+    let thought: Vec<&str> = deltas.iter().map(String::as_str).collect();
+    let events = events_of(ScriptedModel::new(vec![
+        thinking_turn(&thought, "unused"),
+        text_turn("done"),
+    ]))
+    .await;
+    let found = report_of(&events, 1).fired.expect("the flood was cut");
+    assert_eq!(found.rule, RepeatRule::Wordless);
+    assert_eq!(found.period, 2048);
+    assert!(
+        found.sample.chars().all(|ch| ch == '.' || ch == '\n'),
+        "{:?}",
+        found.sample
+    );
+}
+
+/// The reply's meter only records: a reply that is mostly lines it has said
+/// before, with no block of them coming round, is answered whole, and the
+/// report holds the highest share of stale words it saw.
+#[tokio::test]
+async fn the_reply_meter_records_its_peak_and_never_cuts() {
+    let lines = [
+        "The grounding check says the search found hits for plugins.",
+        "But I counted the plugin crates in the manifest and found some.",
+        "Let me look at the grep output again and work out the pattern.",
+    ];
+    let mut answer = fresh_prose(0, 200);
+    for copy in 0..40usize {
+        // Each round is the three lines in an order that changes, so no block
+        // of lines comes round three times back to back.
+        let order = [
+            [0, 1, 2],
+            [1, 0, 2],
+            [0, 2, 1],
+            [2, 1, 0],
+            [1, 2, 0],
+            [2, 0, 1],
+        ][copy % 6];
+        for at in order {
+            answer.push_str(lines[at]);
+            answer.push('\n');
+        }
+        let _ = writeln!(answer, "(round {copy} of the notes)");
+    }
+    let events = events_of(ScriptedModel::new(vec![text_turn(&answer)])).await;
+    assert_eq!(endings(&events), [(1, RequestEnding::Answered)]);
+    let report = report_of(&events, 1);
+    assert_eq!(report.fired, None, "the reply meter never cuts");
+    let text = report.text.expect("it answered");
+    let peak = text.stale.expect("the reply meter read its lines");
+    assert!(peak.percent >= 90, "{peak:?}");
+    assert!(peak.at > 0 && peak.at < report.text_bytes, "{peak:?}");
+    assert_eq!(report.thinking, None);
 }

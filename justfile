@@ -189,6 +189,16 @@ promptbench:
 request-size:
     cargo test -p lulu --locked --test request_size -- --ignored --nocapture request_size_on_a_live_engine
 
+# Run the thought watch over the whole thoughts of a saved trace record, the
+# thinking policy (which cuts a thought) and the reply policy (which only
+# records), and print for each where it would cut and how stale it was: for
+# tuning the thresholds on real data (docs/design/engines.md, "A thought that
+# repeats itself is stopped before its limit"). Manual: set
+# THOUGHT_WATCH_RECORD to a session's `.trace` file
+# (sdk/agent/src/run/stream/thought_watch/tests/replay.rs).
+thought-watch:
+    cargo test -p agent --locked --lib -- --ignored --nocapture a_saved_record_run_through_the_thought_watch
+
 # Regenerate the README visuals (docs/tour.gif, docs/screenshots/*.png) from a
 # scripted headless session — see clients/cli/src/tui/screenshots/mod.rs.
 # The tests are `#[ignore]`d, so a plain `just test` never writes to docs/.
