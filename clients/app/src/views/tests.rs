@@ -17,6 +17,7 @@ mod ticker;
 mod trace;
 mod trace_flows;
 mod trace_frames;
+mod wheel;
 
 use std::sync::Arc;
 use std::time::Duration;

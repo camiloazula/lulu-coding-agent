@@ -17,6 +17,7 @@ mod button;
 mod cards;
 mod diff;
 mod frame;
+pub(in crate::views) mod glide;
 mod images;
 mod live;
 mod plan;

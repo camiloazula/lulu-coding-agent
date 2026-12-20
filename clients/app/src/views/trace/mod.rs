@@ -412,6 +412,23 @@ impl TraceState {
         self.placing.set_placed(Placed::Moved);
     }
 
+    /// The plane moved on by the part of a wheel's notch due at a frame
+    /// drawn `now`: whether some is left, for a frame after this one. A
+    /// notch the plane cannot follow, held at its edge, stops.
+    pub(super) fn glide_on(&mut self, now: std::time::Instant) -> bool {
+        let ((dx, dy), moving) = self.gestures.glide_step(now);
+        if (dx, dy) == (0., 0.) {
+            return moving;
+        }
+        let before = self.pan;
+        self.pan_by(dx, dy);
+        if self.pan == before {
+            self.gestures.stop_glide();
+            return false;
+        }
+        moving
+    }
+
     /// The plane at `pan`, held in view.
     fn place(&mut self, pan: Pan) {
         let (bounds, view) = (
