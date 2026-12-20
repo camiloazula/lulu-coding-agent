@@ -225,7 +225,13 @@ run waits.
   with (`capabilities_core::shell_program`: `/bin/bash` when it exists, else `$SHELL`, else `/bin/sh`), from the
   folder its shell is in now (`capabilities_core::shell_cwd`, moved by each
   `cd`), the user's home and the workspace folders, spelled as the file system
-  names them. A call with no command to read is risky (`Unreadable`).
+  names them. On WSL the paths also name the drive mount (`/mnt`, or the
+  `root` of `[automount]` in `/etc/wsl.conf`), found once from the kernel's
+  release and that file (`guard_paths::machine_drive_mounts`), so a key under
+  `/mnt/c/Users/me/.ssh` is a key: `scp` of it is `send_secret` and `cat` of
+  it `read_secret`. A mount only adds findings, since a path is judged as
+  spelled too. The Windows home is not named. A call with no command to read
+  is risky (`Unreadable`).
 
 ## What the model reads when a call is denied
 
