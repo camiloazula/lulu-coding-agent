@@ -89,3 +89,36 @@ pub(super) fn size_of<'a>(lines: impl IntoIterator<Item = &'a str>) -> (usize, u
     }
     (chars, words.len())
 }
+
+/// Whether `line` closes a tool call written as text: it ends with the
+/// closing tag (`</function>`, `</tool_call>`). A line that only mentions one
+/// (in code, in a sentence) does not.
+pub(super) fn closes_call(line: &str) -> bool {
+    let lower = line.trim_end().to_ascii_lowercase();
+    lower.ends_with("</function>") || lower.ends_with("</tool_call>")
+}
+
+/// Punctuation at the edge of a word that does not make it another word:
+/// sentence marks, quotes, brackets and the marks of emphasis and code. Not
+/// the signs a number or a path carries (`-`, `+`, `$`, `%`, `/`, `#`).
+const EDGE_PUNCTUATION: &[char] = &[
+    '.', ',', ';', ':', '!', '?', '\'', '"', '`', '*', '_', '~', '(', ')', '[', ']', '{', '}', '<',
+    '>', '…', '‘', '’', '“', '”', '«', '»', '¿', '¡', '。', '、', '，', '！', '？', '：', '；',
+];
+
+/// The words of a trimmed line as lines are compared: lower case, spaced
+/// singly, without the punctuation at the edge of each word. Digits are kept
+/// as they are (a rota's days, an answer key's numbers say something); a word
+/// of nothing but punctuation (`-`, `|`, `}`) stays as it is.
+pub(super) fn folded_words(line: &str) -> String {
+    let mut words = String::with_capacity(line.len());
+    for word in line.split_whitespace() {
+        if !words.is_empty() {
+            words.push(' ');
+        }
+        let lower = word.to_lowercase();
+        let edge = lower.trim_matches(EDGE_PUNCTUATION);
+        words.push_str(if edge.is_empty() { &lower } else { edge });
+    }
+    words
+}

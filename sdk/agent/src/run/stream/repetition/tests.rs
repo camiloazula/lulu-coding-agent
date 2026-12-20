@@ -3,6 +3,7 @@
 use super::*;
 
 mod fences;
+mod holes;
 mod loops;
 mod report;
 

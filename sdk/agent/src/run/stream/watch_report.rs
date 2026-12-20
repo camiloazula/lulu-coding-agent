@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 /// The version of the repeat rules that watched the stream. Bumped when a
 /// rule or a threshold changes, so a report is read against the rules that
 /// made it.
-pub const REPEAT_RULES: u32 = 4;
+pub const REPEAT_RULES: u32 = 5;
 
 /// The characters of the most said line a report keeps.
 pub const TOP_LINE_CHARS: usize = 80;

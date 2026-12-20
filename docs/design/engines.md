@@ -1082,14 +1082,13 @@ character of the raw thought:
    is cut into pieces. A letter, a digit of any script (`１`, `①`, `²`, `٣`) and
    a numeral are in a word, and a word is at most 16 characters or 32 bytes, so a
    flood of `Ⅻ` or `🅰` is words as a flood of `a` is. The meter
-   reads what the exact rule cannot: a counter in each copy, blank lines that
-   change in number, one word swapped per copy, three lines in any order, a
-   spiral of fixed lines with changing lines between them, a few phrasings
+   reads what the exact rule cannot: a counter in each copy, one word swapped
+   per copy, three lines in any order, a spiral of fixed lines with changing lines between them, a few phrasings
    taking turns, a name or a spelled number that is new in each copy, a loop
-   after an unclosed fence or a mention of `<tool_call>`, a block with a table
-   row in it or of more than 24 lines, one unended line of any opening or with
-   an escape in it, one run of letters or digits with no break, and text in a
-   script with no spaces. It has no floor of words to wait for and no condition
+   after an unclosed fence or inside a tool call written as text, a block with a
+   table row in it or of more than 4 KB, one unended line that is JSON so far or
+   has an escape in it, one run of letters or digits with no break, and text in
+   a script with no spaces. It has no floor of words to wait for and no condition
    on new words: a short thought that loops is cut as soon as a hundred of its
    words are the same ones said four times.
 3. **The wordless run** is 2 KB in a row with no letter or digit: whitespace,
@@ -1260,13 +1259,23 @@ shape the watch does not read, also below). The same stream check that counts
 thinking also watches the text
 (`run::stream::repetition::RepeatWatch`). The unit is a block of lines
 coming round, back to back, with the same lines between its copies each time.
-Three shapes of a block coming round are read, and a fourth of blank space
-(below). A line of prose of at least 60 non-space characters,
-outside a fenced code block and not a table row, said a third time. A block of
-lines each too short to count alone (the smallest block that repeats, in at
-least five different words, no table row) three times running when it says 60
+Lines are compared by their words: case is folded, and so is the punctuation
+at the edge of a word (`Done.`, `**done**` and `"done"` are one word), but a
+digit is not (folding digits cut rotas and answer keys). A blank line outside a
+fence is not a line of a block, so copies that differ only in the blank lines
+between them (one, three, none, with no pattern) are one block; the cut does
+not take a heading back over a blank line. Three shapes of a block coming
+round are read, and a fourth of blank space (below). A line of prose of at
+least 60 non-space characters, outside a fenced code block and not a table row,
+said a third time. A block of lines each too short to count alone (the
+smallest block that repeats, of at most 4 KB and 256 lines, in at least five
+different words, no table row) three times running when it says 60
 characters; a lighter block, a log line, or a line and a blank, takes twelve
-copies, since it is also a log, a list or a refrain. A block in fewer than five
+copies, since it is also a log, a list or a refrain. (A block of short lines
+that is more than 4 KB is not read: its lines are not long enough to be a
+paragraph's, and it is a table or a listing more than a thought said again.
+The search runs at each line that ends and costs one comparison for each size
+of block it tries, 256 at most.) A block in fewer than five
 different words (a bullet of one name, a `}`, a rule; not a table row, not
 only blank lines) takes a hundred copies back to back, a thousand in a
 fence (a table of 512 zeros, one to a line, is not cut): on 2026-12-08
@@ -1278,9 +1287,14 @@ deeply nested code, a table of empty rows, a test run's output for many crates
 and a fixture of zeros are its look-alikes. And a line that never
 ends, whose tail is a unit of that size said five times (searched every 16
 bytes in its last 8 KB, a unit of up to a fifth of it (a fiftieth in a fence), so the verdict does not depend on how the stream is cut
-into pieces; a line that is encoded data, one that starts with `{`, `[` or `|`
-or has a `\n` or `\"` escape in it, is not searched, since a tool call written
-as JSON text carries its file as one such line). Inside a fenced block every
+into pieces; a table row is not searched, nor is a line that is encoded data:
+one that is JSON so far (it opens with `{` or `[`, its strings close, every
+bare token is a number or `true`, `false` or `null`, its brackets nest and
+close in order, and nothing follows its value: a minified array of five equal
+objects is not cut, but `[Let me check this again. [Let me check…` has a word
+outside a string and is), or has a `\n` or `\"` escape in it, since a tool call
+written as JSON text carries its file as one such line. A line that opens with
+a backtick or a tilde is searched like any other). Inside a fenced block every
 shape needs fifty copies, and so does a block with a line of fenced code in it
 and no line of prose long enough to count of its own (three identical short
 code blocks in a row are not a loop; a block with such a line is found by it at
@@ -1315,8 +1329,19 @@ the next). A fence that
 holds a tool call written as text is not watched, whatever fences the file it
 writes holds, until the call has closed (`</function>`, `</tool_call>`) and a
 bare fence of the opener's kind closes the block, or the closing tag has a run
-of the fence's character as long as its opener glued to it (a call that never
-closes keeps the watch off for the rest of the stream). The same
+of the fence's character as long as its opener glued to it. A call written as
+text outside a fence is not watched from its opener to the line that ends with
+its closing tag (a tag in the middle of a line, said in passing, does not
+close it): the reply is read again after it, and a line of its own stands
+where the call was, so a paragraph said before a call, between two and after
+is not a block coming round across them. A call, in a fence or not, that has
+gone 8 KB with no closing tag is read as a fence is: every shape takes the
+copies of a fence (fifty, a thousand for a light block, an unended line fifty
+units), and so does a run of whitespace in it, since a file written does not
+run to 8 KB without ending and a loop in its argument is not hurt by being let
+run to fifty copies (the same reading `unsure` gives the rest of a stream after
+an ambiguous marker). Three equal long lines in a file a call writes are not a
+loop, open or closed. The same
 line said again elsewhere in a reply (a log line in unfenced test output, a
 bullet shared by three entries) is not a loop, and nothing between the copies
 is dropped. What the rule cannot tell is a loop from text the person asked to
@@ -1324,7 +1349,7 @@ have repeated, said in full that many times.
 
 A fourth shape is not a block coming round: 2 KB of whitespace back to back
 (blank lines, spaces, tabs), in a fence or out of one, outside a tool call
-written as text. In a Terminal-Bench run Nemotron 3.5 Lightning on oMLX
+written as text (and inside one that has gone 8 KB with no closing tag). In a Terminal-Bench run Nemotron 3.5 Lightning on oMLX
 wrote 163,624 newlines and nothing else, 40,960 tokens over ten minutes of a
 fifteen-minute task, until the length limit; a line of nothing but spaces is
 never searched by the shapes above. The run kept the newlines as text, the

@@ -8,9 +8,9 @@
 //!
 //! 1. **The exact loop** ([`RepeatWatch`], as for a reply): a block of lines
 //!    coming round, back to back, with a precise place to cut. It keeps its
-//!    reply exemptions, so it goes off for the rest of the stream where the
-//!    reply's would (a tool call written as text), and is not fed once the
-//!    model has begun a call.
+//!    reply exemptions, so it is off inside a tool call written as text (from
+//!    its opener to its closing tag, or for 8 KB with none, then it reads the
+//!    call as a fence), and is not fed once the model has begun a call.
 //! 2. **The stale meter** ([`StaleMeter`], [`StalePolicy::THINKING`]): the
 //!    thought has stopped saying anything new, on three bars. Its streak is a
 //!    hundred words in a row, each closing a gram of four said four times

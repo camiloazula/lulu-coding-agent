@@ -405,21 +405,45 @@ fn light_lines_that_repeat_for_good_reasons_are_not_a_loop() {
     }
 }
 
-/// A block that repeats one short line says no more than that line, so
-/// the copies it takes are those of a light block, not of a loop.
+/// A short line said again and again takes the copies of a light block,
+/// whatever the blank lines between its copies: the blank lines are not lines
+/// of a block, so a line said twice and then a blank, twelve times over, is
+/// the line said twelve times (it fired at the twelfth copy, the sixth pair,
+/// and not at the twelfth pair, when a blank line was a line of the block).
 #[test]
-fn a_block_that_repeats_a_short_line_is_sized_by_its_different_lines() {
+fn a_short_line_needs_twelve_copies_however_the_blank_lines_fall_between() {
     let line = "Retrying the connection to the server.\n";
-    let block = format!("{line}{line}\n");
-    let said = |copies: usize| format!("Intro.\n{}", block.repeat(copies));
-    assert_eq!(loops_at(&said(3), 7), None);
-    assert_eq!(loops_at(&said(11), 7), None);
-    assert!(loops_at(&said(12), 7).is_some());
+    // The line `copies` times, a blank line after every `every` of them.
+    let said = |copies: usize, every: usize| {
+        let mut reply = String::from("Intro.\n");
+        for copy in 1..=copies {
+            reply.push_str(line);
+            if copy % every == 0 {
+                reply.push('\n');
+            }
+        }
+        reply
+    };
+    for every in [1, 2, 3] {
+        assert_eq!(
+            loops_at(&said(11, every), 7),
+            None,
+            "11, a blank every {every}"
+        );
+        assert!(
+            loops_at(&said(12, every), 7).is_some(),
+            "12, a blank every {every}"
+        );
+    }
+    // Two lines, and a blank, say the line twice a block: six blocks, not twelve.
+    assert_eq!(loops_at(&said(10, 2), 7), None);
 }
 
 /// The same code block three times running (a snippet shown for three
 /// shells, a command in three steps) is not a loop: the fence's own
-/// lines at the block's edges do not make it prose.
+/// lines at the block's edges do not make it prose. Fifty copies are one, and
+/// what is kept is the first copy with the blank line after it (the blank
+/// line is no line of the block, so the block's second copy begins after it).
 #[test]
 fn identical_short_code_blocks_in_a_row_are_not_a_loop() {
     let block =
@@ -429,9 +453,7 @@ fn identical_short_code_blocks_in_a_row_are_not_a_loop() {
         assert_eq!(loops_at(&said(copies), 7), None, "{copies} copies");
     }
     let fifty = said(50);
-    let kept = kept_of(&fifty);
-    assert_eq!(kept.matches("cargo build").count(), 1, "{kept}");
-    assert!(kept.ends_with("```\n"), "{kept}");
+    assert_eq!(kept_of(&fifty), format!("Run these:\n\n{block}"));
 }
 
 /// A line of nothing but spaces is not even searched for a unit (its unit
