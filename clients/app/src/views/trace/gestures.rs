@@ -12,6 +12,7 @@ use super::geometry::Pan;
 use super::zoom::{self, Gesture, Toward};
 use super::CaptionTarget;
 use crate::views::pane::{Choosing, Showing, StepKey};
+use crate::views::transcript::glide::Glide;
 use crate::views::SessionView;
 
 /// How far a press may move and still be a click, not a pan.
@@ -35,12 +36,15 @@ pub(super) struct Gestures {
     wheel: Gesture,
     pinch: Gesture,
     hold: Option<PlanePress>,
+    /// A mouse wheel's notches on their way (`views::transcript::glide`).
+    glide: Glide,
 }
 
 impl Gestures {
     /// A press at `at` (window pixels) with the plane at `pan`, on a node or
     /// on the ground.
-    pub(super) const fn press(&mut self, at: (f32, f32), pan: Pan, on_node: bool) {
+    pub(super) fn press(&mut self, at: (f32, f32), pan: Pan, on_node: bool) {
+        self.glide.stop();
         self.hold = Some(PlanePress {
             from: at,
             pan,
@@ -106,6 +110,20 @@ impl Gestures {
     /// A pinch began.
     pub(super) fn reset_pinch(&mut self) {
         self.pinch.reset();
+    }
+
+    /// The part of a wheel's notch due at a frame drawn `now`, across and
+    /// down in whole pixels (the plane is held to them), and whether some is
+    /// left after it.
+    pub(super) fn glide_step(&mut self, now: Instant) -> ((f32, f32), bool) {
+        let step = self.glide.step_whole(now);
+        (step, self.glide.is_moving())
+    }
+
+    /// The plane was moved some other way, or could move no further: a
+    /// wheel's notch under way stops.
+    pub(super) fn stop_glide(&mut self) {
+        self.glide.stop();
     }
 }
 
@@ -239,6 +257,7 @@ impl SessionView {
             return;
         }
         if event.modifiers.platform {
+            self.trace.gestures.stop_glide();
             let now = Instant::now();
             if let Some(toward) = self.trace.gestures.wheel(dy, zoom::WHEEL_STEP, now) {
                 let at_y = event.position.y.as_f32() - self.trace.placing.origin().1;
@@ -247,7 +266,14 @@ impl SessionView {
             return;
         }
         self.trace.gestures.reset_wheel();
-        self.trace.pan_by(dx, dy);
+        // A mouse wheel's notch is spread over the next frames (`views::transcript::glide`,
+        // stepped as the plane is drawn); a trackpad's pixels move it at once.
+        if event.delta.precise() {
+            self.trace.gestures.stop_glide();
+            self.trace.pan_by(dx, dy);
+        } else {
+            self.trace.gestures.glide.add((dx, dy));
+        }
         cx.notify();
     }
 
@@ -256,6 +282,7 @@ impl SessionView {
     pub(super) fn trace_pinch(&mut self, event: &PinchEvent, cx: &mut Context<Self>) {
         if event.phase == TouchPhase::Started {
             self.trace.gestures.reset_pinch();
+            self.trace.gestures.stop_glide();
         }
         if let Some(toward) = self.trace.gestures.pinch(event.delta, zoom::PINCH_STEP) {
             let at_y = event.position.y.as_f32() - self.trace.placing.origin().1;

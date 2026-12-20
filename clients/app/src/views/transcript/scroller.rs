@@ -10,19 +10,21 @@
 //! to the new end.
 
 use std::ops::Range;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_kit::base::motion::{transition, Transition};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::scroll::{ScrollableElement as _, ScrollableMask};
+use gpui_kit::component::scroll::{ScrollableElement as _, ScrollableMask, ScrollbarHandle as _};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    div, list, px, rems, AnyElement, App, Axis, Context, ElementId, Entity, FollowMode,
-    InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, ParentElement as _,
-    RenderOnce, Role, StatefulInteractiveElement as _, Styled as _, Window,
+    canvas, div, list, px, rems, AnyElement, App, Axis, Context, ElementId, Entity, FollowMode,
+    HitboxBehavior, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState,
+    ParentElement as _, RenderOnce, Role, ScrollWheelEvent, StatefulInteractiveElement as _,
+    Styled as _, Window,
 };
 
+use super::glide::Glide;
 use crate::icons::Chrome;
 use crate::theme::Tokens;
 
@@ -35,6 +37,8 @@ const SHOW: Duration = Duration::from_millis(200);
 /// it follows the end.
 pub struct ScrollerState {
     list: ListState,
+    /// A wheel's notches on their way (`views::transcript::glide`).
+    glide: Glide,
 }
 
 impl ScrollerState {
@@ -51,7 +55,20 @@ impl ScrollerState {
                 let _ = weak.update(cx, |_, cx| cx.notify());
             });
         });
-        Self { list }
+        Self {
+            list,
+            glide: Glide::default(),
+        }
+    }
+
+    /// How far down the list the reader is, in pixels.
+    pub fn scrolled(&self) -> f32 {
+        -self.list.offset().y.as_f32()
+    }
+
+    /// Whether a wheel's notch is still moving the list.
+    pub fn is_gliding(&self) -> bool {
+        self.glide.is_moving()
     }
 
     /// How many rows the list knows.
@@ -104,6 +121,7 @@ impl ScrollerState {
     /// Put row `index` at the top of the view.
     pub fn scroll_to_item(&mut self, index: usize, cx: &mut Context<Self>) {
         if index < self.list.item_count() {
+            self.glide.stop();
             self.list.scroll_to(ListOffset {
                 item_ix: index,
                 offset_in_item: px(0.),
@@ -142,6 +160,7 @@ impl ScrollerState {
 
     /// Show the end and follow it again.
     pub fn scroll_to_end(&mut self, cx: &mut Context<Self>) {
+        self.glide.stop();
         self.list.set_follow_mode(FollowMode::Tail);
         self.list.scroll_to_end();
         cx.notify();
@@ -204,6 +223,7 @@ impl RenderOnce for Scroller {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let id = self.id;
         let tokens = self.tokens;
+        glide_on(&self.state, window, cx);
         let (state, scrolled_up) = {
             let scroller = self.state.read(cx);
             (scroller.list.clone(), scroller.is_scrolled_up())
@@ -236,6 +256,8 @@ impl RenderOnce for Scroller {
             .size_full()
             .min_h_0()
             .min_w_0()
+            // First, so that it hears the wheel before the mask below does.
+            .child(wheel(self.state.clone()))
             .child(rows)
             // At the end nothing is cut off below, so the fade shows only
             // while the reader is above it.
@@ -289,4 +311,81 @@ impl RenderOnce for Scroller {
                 )
             })
     }
+}
+
+/// The list moved on by the part of a wheel's notch due at this frame, and
+/// a frame asked for after it while some is left. The move ends early at
+/// either end of the list.
+fn glide_on(state: &Entity<ScrollerState>, window: &mut Window, cx: &mut App) {
+    let moving = state.update(cx, |scroller, _| {
+        let (_, down) = scroller.glide.step(Instant::now());
+        if down != 0. && !move_list(&scroller.list, down) {
+            scroller.glide.stop();
+        }
+        scroller.glide.is_moving()
+    });
+    if moving {
+        window.request_animation_frame();
+    }
+}
+
+/// Move `list` by `down` pixels (a wheel's sign: up is positive), held
+/// within its ends, as the list's mask moves it: whether it moved.
+fn move_list(list: &ListState, down: f32) -> bool {
+    let mut offset = list.offset();
+    let most = (list.content_size().height - list.viewport_bounds().size.height).max(px(0.));
+    let now = offset.y.clamp(-most, px(0.));
+    let next = (now + px(down)).clamp(-most, px(0.));
+    if next == now {
+        return false;
+    }
+    offset.y = next;
+    list.set_offset(offset);
+    true
+}
+
+/// What hears the wheel over the list: a mouse wheel's notch (whole lines)
+/// is taken from the list's mask and spread over the next frames
+/// ([`glide_on`]); a trackpad's pixels go on to the mask, and end a glide
+/// under way. A notch at an end the list cannot pass goes on too, so what
+/// holds the list scrolls.
+fn wheel(state: Entity<ScrollerState>) -> impl IntoElement {
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |_, hitbox, window, _| {
+            // A line as the list's mask reads one, so a notch goes as far as
+            // it went before it glided.
+            let line = window.text_style().line_height_in_pixels(window.rem_size());
+            window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
+                if !(phase.capture() && hitbox.id.should_handle_scroll(window)) {
+                    return;
+                }
+                if event.delta.precise() {
+                    state.update(cx, |scroller, _| scroller.glide.stop());
+                    return;
+                }
+                let down = event.delta.pixel_delta(line).y.as_f32();
+                let list = state.read(cx).list.clone();
+                if down == 0. || !can_move(&list, down) {
+                    return;
+                }
+                state.update(cx, |scroller, cx| {
+                    scroller.glide.add((0., down));
+                    cx.notify();
+                });
+                cx.stop_propagation();
+            });
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+/// Whether `list` has room to move `down` pixels that way.
+fn can_move(list: &ListState, down: f32) -> bool {
+    let most = (list.content_size().height - list.viewport_bounds().size.height).max(px(0.));
+    let now = list.offset().y.clamp(-most, px(0.));
+    (now + px(down)).clamp(-most, px(0.)) != now
 }

@@ -65,6 +65,10 @@ impl TraceShown {
             .placing
             .seen()
             .unwrap_or_else(|| session_view.plane_guess(window));
+        // A wheel's notch on its way moves the plane on before it is placed.
+        if session_view.trace.glide_on(std::time::Instant::now()) {
+            window.request_animation_frame();
+        }
         let pan = session_view.trace.settle(view);
         let keys = session_view
             .trace

@@ -31,7 +31,9 @@ places and draws them (`views/trace/`).
   row is mostly cards): past 4 px the press is a pan, and a press let go
   where it began is a click (on the ground it clears the choice, on a node it
   chooses it). The wheel (a two-finger scroll) pans too; a wheel event that
-  moves nothing, the end of a trackpad's gesture, is no pan. The plane is held
+  moves nothing, the end of a trackpad's gesture, is no pan. A mouse wheel's
+  notch (whole lines, 16 px each) glides as the transcript's does (§9.4),
+  in whole pixels; a press, a pinch or `⌘` with the wheel stops it. The plane is held
   so that some of the session (80 px of it, or a quarter of the view when
   that is less) always stays in view.
 - **Frames.** Each turn is a frame, 14 px round, a 1 px dashed border in the
