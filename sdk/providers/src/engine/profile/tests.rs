@@ -127,7 +127,7 @@ fn cost_is_known_only_for_the_checked_engines() {
     assert_eq!(mlx_lm.prompt_count_includes_cache.value(), Some(true));
 }
 
-/// Each engine's thinking row, as its spec states it (`docs/design/engines/`)
+/// Each engine's thinking row, as its docs state it
 /// or as it was measured: oMLX measured on 2026-10-05 and vLLM on
 /// 2026-10-08 and `mlx_lm` on 2026-10-10 and llama.cpp on 2026-10-29; `SGLang`
 /// documented (an off switch, no cap); Ollama only the effort hint; LM Studio and the three clouds
@@ -268,7 +268,8 @@ fn an_off_switch_is_claimed_only_where_the_adapter_writes_it() {
 
 /// Only oMLX, vLLM, `mlx_lm`, `SGLang` and llama.cpp have a measured fact: the
 /// engines checked live. Ollama's run is recorded in its
-/// doc only: its facts were checked over Chat Completions alone, so the profile row stays documented (the promotion rule in docs/design/engines.md, "Engine profiles").
+/// doc only: its facts were checked over Chat Completions alone, so the profile
+/// row stays documented.
 #[test]
 fn only_the_checked_engines_have_measured_facts() {
     for engine in Engine::ALL {
@@ -286,8 +287,8 @@ fn only_the_checked_engines_have_measured_facts() {
     }
 }
 
-/// The facts the window handling rests on agree with the design doc's
-/// table of how engines enforce a window.
+/// The facts the window handling rests on agree with the table below of how
+/// engines enforce a window.
 #[test]
 fn enforcement_matches_the_design_table() {
     let kind = |engine| engine_profile(engine).enforcement.value();

@@ -1,4 +1,4 @@
-//! A shell running in a pseudo-terminal (`app.md` §14, The Terminal tab): the emulator's
+//! A shell running in a pseudo-terminal, for the Terminal tab: the emulator's
 //! state, the PTY and the thread that moves bytes between them, which are
 //! Alacritty's (`alacritty_terminal`: a Unix pty, Windows' `ConPTY`). What the
 //! thread has to tell the window crosses in a [`bridge::channel`]; the window
@@ -118,8 +118,8 @@ impl TerminalShell {
     }
 
     /// A session with no shell: the emulator at `size`, fed `bytes` as a
-    /// shell's output would be. For a scripted window (the Terminal board
-    /// of `app.md` §11), whose grid must not depend on a shell; nothing
+    /// shell's output would be. For a scripted window (the Terminal board),
+    /// whose grid must not depend on a shell; nothing
     /// production starts goes this way.
     pub(super) fn fed(size: GridSize, bytes: &[u8]) -> Self {
         // Nobody hears the emulator's answers, so the receiver is dropped.

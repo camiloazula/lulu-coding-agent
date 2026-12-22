@@ -1,5 +1,4 @@
-//! The engine's own way to write a reasoning instruction
-//! (`docs/design/engines.md`, "The engine writes the thinking setting").
+//! The engine's own way to write a reasoning instruction.
 //!
 //! A request says what it means ([`model::Reasoning`]); the engine's adapter
 //! writes it the way that engine honours, **only from a fact the engine's
@@ -151,7 +150,7 @@ const fn cost_on(protocol: BackendProtocol, engine: Engine, mut cost: TokenCost)
 /// claimed only where the engine's adapter writes the off instruction on that
 /// API (a person's own setting in `extra_body` still wins at the wire), so a
 /// request that asks for `Off` is never reported as switchable when the body
-/// would be today's. (`SGLang` serves Messages too, but its spec states the
+/// would be today's. (`SGLang` serves Messages too, but its docs state the
 /// off control for Chat Completions only; llama.cpp's budget of 0 was
 /// measured on both.) The switch, the `effort` fact ([`effort_on`]) and the
 /// cost facts ([`cost_on`]) are per API; the rest is the engine's.
@@ -193,7 +192,7 @@ fn write_for(
         // Documented, run on one model.
         Engine::Sglang => effort_none(profile, protocol, reasoning, body),
         Engine::Vllm => vllm(profile, protocol, reasoning, body),
-        // Documented, not run row by row (`docs/design/engines/splash.md`): the
+        // Documented, not run row by row: the
         // fields vLLM takes, and over Messages `adaptive` where no cap can be
         // written.
         Engine::Splash => splash(profile, protocol, reasoning, body),
@@ -204,12 +203,11 @@ fn write_for(
         Engine::OpenRouter => openrouter_model(profile, protocol, reasoning, body),
         // Ollama's `/api/show` publishes the control per model too.
         Engine::Ollama => ollama_model(profile, protocol, reasoning, body),
-        // Every other engine keeps today's request: its spec states no
+        // Every other engine keeps today's request: its docs state no
         // control that holds for every model it serves (LM Studio's is on
         // its native API; `OpenAI`'s model list publishes no capability and
         // its `reasoning_effort` values differ by model, and a profile is per
-        // engine), so no fact is recorded. See
-        // `docs/design/engines.md`, "The other engines' thinking rows".
+        // engine), so no fact is recorded.
         _ => Written::default(),
     }
 }
@@ -393,7 +391,7 @@ fn template_flag(
 /// `SGLang`, Chat Completions (documented): `reasoning_effort: "none"` turns
 /// thinking off (it sets `enable_thinking=false`, `protocol.py` 899-911; it
 /// did on one model). vLLM's `Off` writes it too. A person's own
-/// `reasoning_effort` or thinking flag is left as they set it. The specs state
+/// `reasoning_effort` or thinking flag is left as they set it. The docs state
 /// no cap, and nothing is written on Messages.
 fn effort_none(
     profile: &EngineProfile,
@@ -416,17 +414,16 @@ fn effort_none(
     }
 }
 
-/// llama.cpp b11960, measured 2026-10-29 (two chat templates,
-/// `docs/design/engines/llamacpp.md` "Measured"). `reasoning_effort: "none"`
-/// turns thinking off only where the template reads `enable_thinking` (a
-/// Qwen-style one); gpt-oss's harmony template ignores it and thinks. The
-/// server's own reasoning budget is what works on both: a budget of 0 gave no
-/// reasoning in all 66 replies probed, so Chat Completions `Off` writes
-/// it beside `"none"` (the template's own switch where it has one), and
-/// `Capped(n)` writes `thinking_budget_tokens: n`. Messages maps only `thinking:
-/// {type: enabled, budget_tokens}` to that budget (`{type: disabled}` is
-/// dropped), so `Off` there is a budget of 0. A cap under
-/// [`LLAMA_CPP_MIN_BUDGET`] is not written (today's request, bounded by
+/// llama.cpp b11960, measured 2026-10-29 on two chat templates.
+/// `reasoning_effort: "none"` turns thinking off only where the template reads
+/// `enable_thinking` (a Qwen-style one); gpt-oss's harmony template ignores it
+/// and thinks. The server's own reasoning budget is what works on both: a
+/// budget of 0 gave no reasoning in all 66 replies probed, so Chat Completions
+/// `Off` writes it beside `"none"` (the template's own switch where it has
+/// one), and `Capped(n)` writes `thinking_budget_tokens: n`. Messages maps only
+/// `thinking: {type: enabled, budget_tokens}` to that budget
+/// (`{type: disabled}` is dropped), so `Off` there is a budget of 0. A cap
+/// under [`LLAMA_CPP_MIN_BUDGET`] is not written (today's request, bounded by
 /// `max_tokens`). The effort level a `Capped` carries is the backend's
 /// `reasoning_effort`, beside the budget: the two are separate fields, and
 /// gpt-oss's template follows the level within it. A person's own effort,
@@ -498,16 +495,15 @@ fn llama_cpp(
 /// the model closes its own think block, on Nemotron 3.5 Lightning, both
 /// Ornith sizes and Qwen3.8-27B. It is the clean way to bound thinking on a
 /// Nemotron-class template, whose `enable_thinking: false` sometimes writes a
-/// draft answer ahead of the real one (`docs/design/engines/omlx.md`,
-/// "Thinking off"). `Off` stays the template flag: it is right on the other
-/// models, and the draft cannot be cut from a stream without guessing.
-/// A person's own flag, in either form, is left as they set it (a
+/// draft answer ahead of the real one. `Off` stays the template flag: it is
+/// right on the other models, and the draft cannot be cut from a stream without
+/// guessing. A person's own flag, in either form, is left as they set it (a
 /// `thinking_budget` of theirs too), and the template flag joins their
-/// `chat_template_kwargs` rather than replacing it. No budget is written
-/// beside a person's own `enable_thinking: false`: on a model whose output
-/// parser defines a think-end text, oMLX's budget processor starts in
-/// thinking whatever the prompt says and would force the close sequence into
-/// the answer after n tokens.
+/// `chat_template_kwargs` rather than replacing it. No budget is written beside
+/// a person's own `enable_thinking: false`: on a model whose output parser
+/// defines a think-end text, oMLX's budget processor starts in thinking
+/// whatever the prompt says and would force the close sequence into the answer
+/// after n tokens.
 fn omlx(
     profile: &EngineProfile,
     protocol: BackendProtocol,
@@ -542,8 +538,7 @@ fn omlx(
     }
 }
 
-/// vLLM 0.31.0, measured 2026-10-08 on `RedHatAI/Qwen3.8-27B-INT4`
-/// (`docs/design/engines/vllm.md`, "Measured"):
+/// vLLM 0.31.0, measured 2026-10-08 on `RedHatAI/Qwen3.8-27B-INT4`:
 ///
 /// - Chat Completions `Off` is `reasoning_effort: "none"` (no reasoning
 ///   tokens; vLLM sets `enable_thinking` false for it, so a person's own
@@ -562,7 +557,7 @@ fn omlx(
 /// `none`, `low`, `medium` and `xhigh`, and answers 400 to `high` and `max`).
 ///
 /// Splash 1.8.0 takes the same fields, from its source and not run row by
-/// row (`docs/design/engines/splash.md`, "Request quirks"): Chat Completions
+/// row: Chat Completions
 /// `reasoning_effort: "none"` and `thinking_token_budget`, Messages
 /// `thinking: {type: disabled}` and `{type: enabled, budget_tokens}` (from
 /// 1,024 up, and a budget at or over `max_tokens` sets no cap, so nothing is
@@ -617,18 +612,18 @@ fn vllm(
     }
 }
 
-/// Splash 1.8.0, documented from its source (`docs/design/engines/splash.md`,
-/// "Request quirks"): the fields vLLM takes ([`vllm`]), and one more over
-/// Messages. Splash treats an omitted `thinking` as `disabled` and reasons at
-/// `output_config.effort` only under `{type: enabled, budget_tokens >= 1024}`
-/// or `{type: adaptive}` (`server/dialects/anthropic.py`, `_thinking`), so a
-/// request that means to think but has no cap to write (the plan's allowance
-/// is 0, the cap is under 1,024 or not below `max_tokens`, or the request
-/// carries only a level) is `thinking: {type: adaptive}`: Splash then reasons
-/// at the level beside it (`high` when none), bounded by `max_tokens`, which
-/// it clamps to what the prompt leaves. Chat Completions needs nothing: a
-/// request that omits the fields still reasons there. A person's own
-/// `thinking` is left as they set it.
+/// Splash 1.8.0, documented from its source: the fields vLLM takes ([`vllm`]),
+/// and one more over Messages. Splash treats an omitted `thinking` as
+/// `disabled` and reasons at `output_config.effort` only under
+/// `{type: enabled, budget_tokens >= 1024}` or `{type: adaptive}`
+/// (`server/dialects/anthropic.py`, `_thinking`), so a request that means to
+/// think but has no cap to write (the plan's allowance is 0, the cap is under
+/// 1,024 or not below `max_tokens`, or the request carries only a level) is
+/// `thinking: {type: adaptive}`: Splash then reasons at the level beside it
+/// (`high` when none), bounded by `max_tokens`, which it clamps to what the
+/// prompt leaves. Chat Completions needs nothing: a request that omits the
+/// fields still reasons there. A person's own `thinking` is left as they set
+/// it.
 fn splash(
     profile: &EngineProfile,
     protocol: BackendProtocol,

@@ -2,7 +2,7 @@
 
 #![expect(
     clippy::unreadable_literal,
-    reason = "each colour reads as `app.md` §4 writes it, `#rrggbb`"
+    reason = "each colour reads as a designer writes it, `#rrggbb`"
 )]
 use agent::config::ThemePreset;
 
@@ -118,11 +118,10 @@ fn apart(first: f32, second: f32) -> f32 {
     gap.min(360. - gap)
 }
 
-/// What holds of every set derived from an accepted adjustment (`app.md`
-/// §4): text reads at 7:1, text > muted > hint > line in contrast with
-/// the ground, muted reads at 4.5:1 and the accent at 4.5:1 on the ground
-/// and on a card, each status colour at 3:1 on both with its hue kept,
-/// and the grounds rise.
+/// What holds of every set derived from an accepted adjustment: text reads at
+/// 7:1, text > muted > hint > line in contrast with the ground, muted reads at
+/// 4.5:1 and the accent at 4.5:1 on the ground and on a card, each status
+/// colour at 3:1 on both with its hue kept, and the grounds rise.
 fn assert_reads(own: &ModeColours, adjust: &Adjust, dark: bool, what: &str) {
     let out = adjusted(own, adjust, dark);
     let on = |hex: Hex, ground: Hex| contrast(hex.colour(), ground.colour());

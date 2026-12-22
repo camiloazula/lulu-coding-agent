@@ -1,4 +1,4 @@
-//! An edit's diff (`app.md` §9.7): a `surface` block with a 1 px `line`
+//! An edit's diff: a `surface` block with a 1 px `line`
 //! border, each row a line number, a sign and the code in syntax colours
 //! (gpui-component's tree-sitter `SyntaxHighlighter`), added and removed
 //! rows tinted and the words that changed tinted again, a header on each

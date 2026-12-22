@@ -1,5 +1,5 @@
 //! A line typed into the composer that starts with a slash is a command, not
-//! a message (`docs/design/app.md` §10): it is read here and run through one
+//! a message: it is read here and run through one
 //! dispatcher, the builtins by the window and every other verb by the agent
 //! (`AgentOp::Slash`), never sent to the model as chat.
 

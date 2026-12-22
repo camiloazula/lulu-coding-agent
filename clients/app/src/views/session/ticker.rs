@@ -1,4 +1,4 @@
-//! A session's tick (`app.md` §7): once every 80 ms while a turn runs, as the
+//! A session's tick: once every 80 ms while a turn runs, as the
 //! TUI's, on a clock that moves. It turns the ring of a running step, moves
 //! the light on the session's title in the sidebar, and draws the clock of a
 //! turn. Also what the running line shows for the session, by the SDK's rule.
@@ -77,10 +77,10 @@ impl Ticker {
         self.tick
     }
 
-    /// The tick the light on this session's title in the sidebar stands at
-    /// (`app.md` §7), counted from the turn's first: each turn's light starts at
-    /// the first letter. On a held clock none, so a render reads the same on
-    /// every run, unless a scripted window holds one ([`Self::hold_light`]).
+    /// The tick the light on this session's title in the sidebar stands at,
+    /// counted from the turn's first: each turn's light starts at the first
+    /// letter. On a held clock none, so a render reads the same on every run,
+    /// unless a scripted window holds one ([`Self::hold_light`]).
     #[must_use]
     pub fn light(&self) -> Option<u32> {
         if self.clock == Clock::Still {

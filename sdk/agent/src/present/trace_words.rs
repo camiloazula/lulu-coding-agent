@@ -2,7 +2,7 @@
 
 use super::{duration, plural, tokens, FACT_SEPARATOR};
 
-/// The turn footer (§8): `5.4s · 1.8k in · 312 out`, the time alone when
+/// The turn footer: `5.4s · 1.8k in · 312 out`, the time alone when
 /// the turn used no tokens.
 #[must_use]
 pub fn footer(elapsed_ms: u64, input: u64, output: u64) -> String {
@@ -15,7 +15,7 @@ pub fn footer(elapsed_ms: u64, input: u64, output: u64) -> String {
 }
 
 /// The turn footer with what its work came to, for a frontend with no row of
-/// its own for the work (§8; the TUI, ACP): `6 steps · +3 −3 · 24.8s · 6.1k
+/// its own for the work (the TUI, ACP): `6 steps · +3 −3 · 24.8s · 6.1k
 /// in · 412 out`, the work's facts ([`WorkFacts`], its time said once, by
 /// the footer) before [`footer`]'s. A turn that ran no step reads as
 /// [`footer`] alone.
@@ -26,7 +26,7 @@ pub fn work_footer(work: crate::turn::Tally, elapsed_ms: u64, input: u64, output
     facts.join(FACT_SEPARATOR)
 }
 
-/// What a turn's work came to (design spec §15, Folding), each fact apart so
+/// What a turn's work came to, for a folded turn, each fact apart so
 /// a frontend can colour them: `3 steps`, the lines its edits added and
 /// removed, and how long the turn took. A fact the turn has none of is
 /// left out, never said as a count of nothing: `3 steps · 8.1s` for a turn

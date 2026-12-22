@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The shell card (§9.18): `enter` on the empty input saves its runs, and
+/// The shell card: `enter` on the empty input saves its runs, and
 /// `esc` leaves them out, before it closes the aside card or stops the
 /// turn; with the card gone, `esc` goes on down the ladder.
 #[test]
@@ -27,7 +27,7 @@ fn enter_saves_and_esc_leaves_out_the_shell_card_first() {
     assert_eq!(escape_step(&app), Escape::Aside);
 }
 
-/// Rung 2 is one level (§6.2): a sheet's sub-screen goes back to its list,
+/// Rung 2 is one level: a sheet's sub-screen goes back to its list,
 /// editing a field there cancels the edit first, and only then does `esc`
 /// close the sheet. The typed text stays throughout.
 #[test]
@@ -153,7 +153,7 @@ fn esc_walks_the_ladder_in_order() {
     assert!(!cmd_matches(&app).is_empty());
 }
 
-/// `ctrl+o` opens the detail view on the last step (§9.15); `←` `→` move
+/// `ctrl+o` opens the detail view on the last step; `←` `→` move
 /// between steps, `/` searches, `y` copies, and `esc` walks back: the
 /// search field first (rung 1), then the view (rung 2). The typed text
 /// stays throughout.

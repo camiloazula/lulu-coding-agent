@@ -93,7 +93,7 @@ pub(super) fn hidden_paths(input: &PlanInput<'_>) -> (Vec<PathBuf>, Vec<PathBuf>
 /// and file under it that holds no hidden path, as few as cover it, plus the
 /// `readable` files. A folder that holds one is split into its entries, down
 /// to the hidden path, which is skipped. A folder created later beside a
-/// hidden path is not readable; the spec says so.
+/// hidden path is not readable; that is accepted.
 ///
 /// # Errors
 /// When the list would pass [`MAX_READ_RULES`].

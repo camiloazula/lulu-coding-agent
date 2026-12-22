@@ -48,7 +48,7 @@ fn a_theme_survives_copy_and_import() {
     }
 }
 
-/// The line is the one the design writes: six colours as chosen, the
+/// The line is written whole: six colours as chosen, the
 /// font only when it is not Inter, in this order.
 #[test]
 fn the_line_is_the_one_the_design_writes() {

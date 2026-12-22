@@ -1,4 +1,4 @@
-//! The key grammar on the real handler (design spec §6): the esc ladder,
+//! The key grammar on the real handler: the esc ladder,
 //! `esc esc`, `?`, `shift+tab`, `ctrl+c`, and hint rows that show exactly the
 //! keys each context answers to.
 
@@ -368,7 +368,7 @@ fn input_states() -> Vec<Setup> {
             app
         }),
         // After a problem, `enter` on the empty idle input resumes or tries
-        // again (§9.10).
+        // again.
         ("input, empty, resume", || {
             let mut app = test_app();
             app.turn.redo = Some(crate::keymap::Redo::Resume);
@@ -386,7 +386,7 @@ fn input_states() -> Vec<Setup> {
 /// a confirmation.
 fn card_states() -> Vec<Setup> {
     vec![
-        // The shell card (§9.18): `enter save` on the empty input and `esc
+        // The shell card: `enter save` on the empty input and `esc
         // skip`, before the aside's keys and before `esc stop`.
         ("shell, asking", || {
             let mut app = test_app();
@@ -400,7 +400,7 @@ fn card_states() -> Vec<Setup> {
             app.shell_run_finished(shell_run("ls"));
             app
         }),
-        // The aside card (§9.17): `esc dismiss` while it thinks, `enter
+        // The aside card: `esc dismiss` while it thinks, `enter
         // keep` on the empty input once it answered, and typed text sends.
         ("aside, thinking, running", || {
             let mut app = test_app();

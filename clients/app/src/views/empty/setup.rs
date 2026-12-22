@@ -1,4 +1,4 @@
-//! The welcome's setup row (`app.md` §9.16), above the composer while the
+//! The welcome's setup row, above the composer while the
 //! session is drawn empty: where the session begins. At the left the
 //! **workspace** (its folder in `accent`, its name, a chevron; a press opens
 //! the workspace menu, [`crate::tray_popovers::workspaces`]), then its **branch**

@@ -72,7 +72,7 @@ pub(crate) fn drag_edge(
     render(cx, handle);
 }
 
-/// The sidebar's right edge is dragged (§7): the sidebar follows the pointer
+/// The sidebar's right edge is dragged: the sidebar follows the pointer
 /// between 200 and 420 px, the session in front is told the width, an open
 /// pane keeps its own width and the transcript its least beside it, and a
 /// double click puts it back to 260 px, or as near as that room allows. A

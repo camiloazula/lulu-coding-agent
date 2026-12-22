@@ -113,8 +113,7 @@ impl PartialEq for SpawnGuard {
 
 impl Eq for SpawnGuard {}
 
-/// How a plugin's stdio server starts in the OS sandbox
-/// (`docs/design/sandbox.md`, "Plugins"). The plugins capability builds it
+/// How a plugin's stdio server starts in the OS sandbox. The plugins capability builds it
 /// (it applies the sandbox through the io capability's launcher); the MCP
 /// capability asks it as the server spawns, with the command line the server
 /// starts with (the egress proxy's argument included), so neither depends on

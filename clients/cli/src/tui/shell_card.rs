@@ -1,6 +1,6 @@
-//! The shell card (design spec §9.18): the `!cmd` runs that ask to be saved
+//! The shell card: the `!cmd` runs that ask to be saved
 //! into the conversation or skipped, drawn above the input like the aside
-//! card (§9.17) and never printed into scrollback.
+//! card and never printed into scrollback.
 //!
 //! ```text
 //!   ╭─ Shell ──────────────────────────── goes with your next message ─╮
@@ -15,7 +15,7 @@
 //! One row per run asking. A run that ended while a turn ran is not printed
 //! yet, so the card shows the last rows of the latest such run's output; a
 //! run that ended between turns is in scrollback already, and its row is
-//! enough. The input keeps the keyboard, so the border is `line` (§4 Focus).
+//! enough. The input keeps the keyboard, so the border is `line`.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
@@ -51,7 +51,7 @@ pub(crate) fn height(app: &App) -> u16 {
         .map_or(u16::MAX, |rows| rows.saturating_add(FRAME_ROWS))
 }
 
-/// The rows the card keeps on a short screen (§7): its borders, its keys
+/// The rows the card keeps on a short screen: its borders, its keys
 /// row and one row per run. Zero with no run asking.
 pub(crate) fn least_height(app: &App) -> u16 {
     if !app.shell.is_asking() {

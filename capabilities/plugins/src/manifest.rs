@@ -4,7 +4,7 @@
 //! (`sdk/capabilities-core/golden/agent_plugins/1.0.0/`), written as typed
 //! checks, and a test keeps the two equal. The one rule the schema states and
 //! lulu relaxes is the spec's own: an unknown top-level field is reported and
-//! ignored (§5.2), where the schema alone would refuse it.
+//! ignored, where the schema alone would refuse it.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -257,7 +257,7 @@ fn author(value: Option<&Value>) -> Result<Option<Author>, ManifestError> {
     }))
 }
 
-/// `extensions` as the spec (§8.1) wants it, an object of objects. Anything
+/// `extensions` as the spec wants it, an object of objects. Anything
 /// else is reported and ignored whole, not refused.
 fn extensions(value: Option<&Value>) -> (BTreeMap<String, Value>, bool) {
     match value {

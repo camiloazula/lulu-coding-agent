@@ -1,4 +1,4 @@
-//! The transcript as turns (design spec §9.4): the person's message, the
+//! The transcript as turns: the person's message, the
 //! steps and text and problems that followed, what a turn that is done says
 //! of itself, and where its work ends and its answer begins.
 //! [`Transcript::begin`] opens a turn and [`Transcript::finish`] closes it, so
@@ -101,7 +101,7 @@ impl Transcript {
 
     /// Put one turn of a saved session that has no record of what it did
     /// into the conversation, settled: your message and its answer, nothing
-    /// between (`docs/design/sessions.md`). The turn has no steps, no lines
+    /// between. The turn has no steps, no lines
     /// and no time: it is marked ([`TurnView::saved`]) instead of showing a
     /// count of nothing, and the frontend that opens it says so once over
     /// such turns (`present::UNRECORDED`). A turn with a record is read back

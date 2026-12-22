@@ -191,7 +191,7 @@ impl Store {
 /// come back relative to `workspace`, sorted; a file the session put back is
 /// still listed, since the record keeps what the session touched. Lines the
 /// record does not trust (a path outside the workspace) are skipped, as on a
-/// resume. For a frontend's starters (`app.md` §9.16).
+/// resume. For a frontend's starters.
 #[must_use]
 pub fn recorded_paths(workspace: &Path, dir: &Path) -> Vec<PathBuf> {
     let store = Store {

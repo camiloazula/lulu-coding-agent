@@ -1,4 +1,4 @@
-//! Settings › Providers (`app.md` §10, `tui.md` §9.12): the providers lulu
+//! Settings › Providers: the providers lulu
 //! talks to as a list, and the form of the one chosen. Each field saves as you
 //! leave it, through `agent::provider_form::Form` and `agent::provider_ops`;
 //! the key goes to the OS keyring on a thread of its own, bound to the

@@ -75,7 +75,7 @@ async fn one_shot_reports_agent_errors() {
     let error = run_one_shot(&op_tx, &mut event_rx, String::new(), "hello".to_string())
         .await
         .expect_err("agent error must make one-shot fail");
-    // The title every frontend shows (§9.10), then the cause.
+    // The title every frontend shows, then the cause.
     assert_eq!(
         error.to_string(),
         format!("{}: provider unavailable", TurnProblem::Failed.title())

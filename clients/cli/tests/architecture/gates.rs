@@ -4,7 +4,7 @@ use super::*;
 
 /// The recipes `just verify` runs, in order: every gate. `no-sandbox` is the
 /// one that is not whole-workspace: it builds the platform-without-a-sandbox
-/// path of the crates that hold it (`docs/design/sandbox.md`).
+/// path of the crates that hold it.
 const VERIFY: &[&str] = &[
     "format-check",
     "lint",

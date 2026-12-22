@@ -1,8 +1,8 @@
-//! The esc ladder in the spec's order, and the one meaning of enter on an empty input.
+//! The esc ladder in its order, and the one meaning of enter on an empty input.
 
 use super::*;
 
-/// Every rung, in the spec's order: each is reached only when the ones
+/// Every rung, in order: each is reached only when the ones
 /// before it are not on screen.
 #[test]
 fn esc_walks_the_ladder_in_the_specs_order() {

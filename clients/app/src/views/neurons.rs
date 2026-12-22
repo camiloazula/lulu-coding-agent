@@ -1,4 +1,4 @@
-//! The neurons behind an empty session (`app.md` §9.16): [`crate::neuron_field`]'s
+//! The neurons behind an empty session: [`crate::neuron_field`]'s
 //! field painted as a ghost under the welcome, in the theme's own colours: the
 //! cells in `muted` over `sunk` (the ground, the sidebar's colour), the light of a signal in `accent` and `glint`.
 //!

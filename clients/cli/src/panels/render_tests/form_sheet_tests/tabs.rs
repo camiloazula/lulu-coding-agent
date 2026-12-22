@@ -165,7 +165,7 @@ fn the_model_tab_groups_the_models_by_provider() {
         .add_modifier
         .contains(Modifier::BOLD | Modifier::UNDERLINED));
     assert_eq!(style_on(&buffer, y, "Integrations").fg, Some(theme.muted));
-    // §9.12's rhythm: a blank row, the filter and its rule, a blank row,
+    // The sheet's rhythm: a blank row, the filter and its rule, a blank row,
     // then each provider's group, a blank row between them.
     let below = |at: u16| rows[usize::from(y + at)].as_str();
     assert_eq!(below(1), "");

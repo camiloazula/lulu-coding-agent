@@ -1,5 +1,5 @@
 //! The tray's choices as menus over their facts, the model's with a search
-//! field, and `/status` and `/clear`'s ask as a popover (`app.md` §9.12):
+//! field, and `/status` and `/clear`'s ask as a popover:
 //! 540 px, `surface`, a `hint` border (it has the keyboard), centred in the
 //! window on a scrim, a title row with its scope, rows in groups, a detail
 //! line for the focused row and a keys row. What it shows is a
@@ -51,7 +51,7 @@ pub(in crate::views) enum PanelAnchor {
     Margin(f32),
 }
 
-/// The shell every overlay shares (`app.md` §9.12): a scrim over the whole
+/// The shell every overlay shares: a scrim over the whole
 /// window, the sidebar and the strip too, and `panel` on it at `place`,
 /// wherever in the window the overlay is drawn from. The panel is `surface`
 /// with a `hint` border (it has the keyboard), rounded, shadowed; centred it

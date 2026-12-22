@@ -18,7 +18,7 @@ use crate::turn::{ToolStatus, TurnBlock};
 /// Renderable rows for the live blocks: the reads or searches held back for
 /// folding (`scrollback::fold`), the steps still running that streamed text
 /// pushed out of the active block, then the current block: the assistant text
-/// not yet printed (§9.8), the `✻ Thinking…` row and the reasoning's last
+/// not yet printed, the `✻ Thinking…` row and the reasoning's last
 /// rows, or a step; then the call the model is still writing. Viewport sizing
 /// and drawing share this, so the live area is exactly as tall as what it
 /// draws. A running step shows how long it has run (`running 4s`).
@@ -40,7 +40,7 @@ pub(crate) fn active_lines(app: &App, width: usize) -> Vec<Line<'static>> {
         running
     };
     // Steps still running that streamed text pushed out of the active
-    // block (§7: the running step comes first).
+    // block (the running step comes first).
     for step in &app.conversation.transcript.running_steps {
         lines.extend(active_block_to_lines(&running(step), width));
     }
@@ -54,7 +54,7 @@ pub(crate) fn active_lines(app: &App, width: usize) -> Vec<Line<'static>> {
         Some(active) => lines.extend(active_block_to_lines(active, width)),
         None => {}
     }
-    // The call the model is writing, under what it wrote before it (§9.6).
+    // The call the model is writing, under what it wrote before it.
     if let Some((verb, since)) = app.turn.phase.pending_call() {
         lines.extend(pending_call_lines(
             verb,
@@ -62,7 +62,7 @@ pub(crate) fn active_lines(app: &App, width: usize) -> Vec<Line<'static>> {
             width,
         ));
     } else if let Some(since) = app.turn.phase.quiet_since() {
-        // The stream is quiet: a call may be being written whole (§9.6).
+        // The stream is quiet: a call may be being written whole.
         lines.extend(pending_quiet_lines(
             since.elapsed().as_millis() as u64,
             width,
@@ -71,8 +71,8 @@ pub(crate) fn active_lines(app: &App, width: usize) -> Vec<Line<'static>> {
     lines
 }
 
-/// How many of [`active_lines`]' last rows are the reasoning's live tail
-/// (§9.5): the first rows the live area gives up when it is short (§7).
+/// How many of [`active_lines`]' last rows are the reasoning's live tail: the
+/// first rows the live area gives up when it is short.
 pub(crate) fn tail_rows(app: &App, width: usize) -> usize {
     match &app.conversation.transcript.active_block {
         Some(TurnBlock::Thinking { text, .. })

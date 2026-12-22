@@ -1,8 +1,8 @@
-//! The commit dialog (`app.md` §14): a message and the changed files, each
+//! The commit dialog: a message and the changed files, each
 //! checked, over a scrim. Commit runs `git add` and `git commit` on exactly
 //! the files checked through the shell backend (`review::commit_command`);
 //! the transcript shows it as a `Run` step. The one dialog the design allows
-//! beside the platform's own (§12).
+//! beside the platform's own.
 //!
 //! The message is a plain field. A draft from the aside agent would cost a
 //! model call with the diff in it for every dialog opened, so there is none.

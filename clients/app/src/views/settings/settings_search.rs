@@ -1,4 +1,4 @@
-//! The Settings sheet's search (`app.md` §10): a field at the head of the
+//! The Settings sheet's search: a field at the head of the
 //! section list that matches every row the pages draw (`super::index`) with
 //! the palette's rules (`crate::palette_entries::find_settings`). With text in it the
 //! section list gives way to the rows found, grouped by section; `↑ ↓` move

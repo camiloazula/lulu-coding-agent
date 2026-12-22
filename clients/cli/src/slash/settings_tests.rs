@@ -1,4 +1,4 @@
-//! §10: the canonical command names and their aliases, `/settings` and the
+//! The canonical command names and their aliases, `/settings` and the
 //! commands that open one of its tabs, and slash results as notices.
 
 use crate::events::senders::LoopSenders;
@@ -41,7 +41,7 @@ fn focused(app: &App) -> Option<String> {
         .and_then(|sheet| sheet.focused().map(|row| row.id.clone()))
 }
 
-/// Every old name is an alias of its canonical command (§10): one catalog
+/// Every old name is an alias of its canonical command: one catalog
 /// entry, one palette row.
 #[test]
 fn every_alias_names_its_canonical_command() {
@@ -74,7 +74,7 @@ fn every_alias_names_its_canonical_command() {
 }
 
 /// Each command and each of its aliases opens the same sheet, on the same
-/// tab and row (§10), and says nothing in the transcript.
+/// tab and row, and says nothing in the transcript.
 #[tokio::test]
 async fn every_name_and_alias_opens_its_tab_with_its_row_focused() {
     let cases: [(&[&str], Option<SettingsTab>, Option<&str>); 11] = [
@@ -200,7 +200,7 @@ async fn permissions_bypass_switches_and_saves() {
         app.conversation.transcript.pending_blocks.as_slice(),
         [TurnBlock::System { text }] if text == "Saved as default: permission mode bypass"
     ));
-    // Drawn as §9.9's notice: `→` and the one line.
+    // Drawn as a notice: `→` and the one line.
     let lines =
         crate::turn::render::block_to_lines(&app.conversation.transcript.pending_blocks[0], 80);
     let drawn: String = lines[0]
@@ -252,7 +252,7 @@ async fn resume_with_an_id_loads_the_session() {
     ));
 }
 
-/// No slash result renders as a tool row (§9.6): every builtin, bare and
+/// No slash result renders as a tool row: every builtin, bare and
 /// with a wrong argument, with the agent gone, reports through notices and
 /// errors only.
 #[tokio::test]

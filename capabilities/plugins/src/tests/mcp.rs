@@ -3,7 +3,7 @@
 use super::*;
 
 // ---------------------------------------------------------------------------
-// A plugin's mcp.json: the servers it declares (§7.2, §9.2, §4.1).
+// A plugin's mcp.json: the servers it declares.
 // ---------------------------------------------------------------------------
 
 use capabilities_core::{PluginMcpServers as _, PluginMcpTransport};
@@ -140,7 +140,7 @@ fn an_env_that_loads_code_or_speaks_to_lulu_skips_its_server() {
     assert_eq!(skipped, 4, "{:?}", plugin.findings);
 }
 
-/// The spec's own `local-validator` example (§7.2): placeholders in `args`,
+/// The spec's own `local-validator` example: placeholders in `args`,
 /// `env` and `cwd` expand, `command` does not, and the two remote entries are
 /// judged by their transport.
 #[test]

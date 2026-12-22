@@ -1,6 +1,6 @@
 //! Tests of a setting's notices, the aside's notice and the waiting words.
 
-/// A setting's notices read as the TUI's (§9.9).
+/// A setting's notices read as the TUI's.
 #[test]
 fn a_settings_notices_say_where_the_change_goes() {
     use super::{for_this_session_only, saved_as_default, SessionSetting};
@@ -19,7 +19,7 @@ fn a_settings_notices_say_where_the_change_goes() {
     assert_eq!(super::delete_session("3fa2c1"), "Delete session 3fa2c1");
 }
 
-/// The aside's notice is its title and the question (§9.17).
+/// The aside's notice is its title and the question.
 #[test]
 fn an_asides_notice_is_its_title_and_the_question() {
     assert_eq!(super::aside_notice("why?"), "Aside · why?");

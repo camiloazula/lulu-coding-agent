@@ -1,4 +1,4 @@
-//! What a step's diff shows (design spec §9.7), with no colour, glyph, width
+//! What a step's diff shows, with no colour, glyph, width
 //! or key in it: the rows of an edit or a new file, which hunks get a header
 //! (and the definition it names), where the fold falls and how many code rows
 //! it hides, and the words that changed in a pair of lines. A frontend draws
@@ -30,11 +30,11 @@ pub const NEW_FILE_ROWS: usize = 3;
 /// How much of a diff is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Extent {
-    /// Under its step (§9.7): folded after 12 rows, a new file after 3.
+    /// Under its step: folded after 12 rows, a new file after 3.
     Step,
-    /// The question card's preview (§9.11): folded after this many rows.
+    /// The question card's preview: folded after this many rows.
     Preview(usize),
-    /// The detail view (§9.15): every row, with more context.
+    /// The detail view: every row, with more context.
     Whole,
 }
 

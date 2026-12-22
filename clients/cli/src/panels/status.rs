@@ -1,4 +1,4 @@
-//! The status sheet (§10 `/status`, read-only): the workspace, the model,
+//! The status sheet (`/status`, read-only): the workspace, the model,
 //! the capabilities and the checks, each a group of facts, then the
 //! warnings.
 

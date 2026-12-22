@@ -277,7 +277,7 @@ impl CapabilityResources {
     }
 
     /// Whose guide files the session names and requires read: the project's
-    /// `guides:` setting (`docs/design/projects.md`), which only the agent
+    /// `guides:` setting, which only the agent
     /// knows how to find. The primary's alone unless said.
     #[must_use]
     pub fn with_guide_scope(mut self, guide_scope: config::GuideScope) -> Self {

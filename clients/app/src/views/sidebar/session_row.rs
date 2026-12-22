@@ -1,4 +1,4 @@
-//! A session's row in the sidebar (`app.md` §7): its title, the workspace's
+//! A session's row in the sidebar: its title, the workspace's
 //! name where the row is away from its header, the slot at its right end
 //! (the state that needs you, or the folder's git), its tooltip, the clicks
 //! and keys that select it, the field its title is renamed in, and its
@@ -24,7 +24,7 @@ use crate::keymap::{row_key, selection_key, RowKey, SelectionKey};
 use crate::theme::{space, TextRole, Tokens, Type as _};
 use crate::views::shell::{mirror_key, MenuRow, Mirror, Shell};
 
-/// The icon of a session's state, painted in its token (§5); none for a
+/// The icon of a session's state, painted in its token; none for a
 /// session with nothing to say. The rail draws it for every state, a running
 /// session's ring standing still (`Glyph::Running`) there because the rail has
 /// no title to light; a row's slot draws only the states that need you
@@ -201,7 +201,7 @@ impl RowPlace {
     }
 }
 
-/// A click that selects instead of opening (`app.md` §7): `⌘`-click takes the
+/// A click that selects instead of opening: `⌘`-click takes the
 /// row in or out of the selection, `⇧`-click selects from the row last clicked.
 /// Whether it was one; on a row with no id (a session not saved yet) it does
 /// nothing, and is still the selection's.
@@ -308,7 +308,7 @@ pub(super) fn session(
             !renaming && !menu_here && !entry.meta.is_empty(),
             |element| element.tooltip(tooltip(&entry.meta)),
         )
-        // The current row is `raised` alone (§5: no glyph for focus); a
+        // The current row is `raised` alone (no glyph for focus); a
         // selected row is `accent_soft`, current or not.
         .when(selected, |element| element.bg(accent_soft))
         .when(!selected && (entry.current || menu_here), |element| {

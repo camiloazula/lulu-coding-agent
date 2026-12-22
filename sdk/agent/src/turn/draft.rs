@@ -1,4 +1,4 @@
-//! A rejected draft is never the answer (design spec §9.5, [`crate::present`]
+//! A rejected draft is never the answer ([`crate::present`]
 //! for the words): the text a capability's `before_finish` sent back becomes
 //! one [`Block::RejectedDraft`] before the retry streams, and the reply the
 //! person copies holds only what the run keeps.

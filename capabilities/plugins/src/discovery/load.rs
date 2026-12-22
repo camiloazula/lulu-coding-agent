@@ -1,4 +1,4 @@
-//! Loading one plugin by the spec's failure ladder: its manifest, its skills,
+//! Loading one plugin by the failure ladder: its manifest, its skills,
 //! its servers and its hooks, each checked against the others, read into a
 //! [`Plugin`] or a rejection.
 

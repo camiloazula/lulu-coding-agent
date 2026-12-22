@@ -1,4 +1,4 @@
-//! The tray's facts (`app.md` §7): the TUI's status line, exactly. The
+//! The tray's facts: the TUI's status line, exactly. The
 //! permission mode, the model without its provider, the reasoning words, the
 //! profile, and the context meter, each live: a session that chose nothing
 //! runs at the configured default, and every change the agent confirms

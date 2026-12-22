@@ -94,7 +94,7 @@ fn mo_lists_what_the_palette_board_shows() {
     let (rows, focus) = find("mo", PaletteScope::Everything);
     // Both start with `mo`, so the table's order (alphabetical) decides,
     // as it does in the terminal's palette; the board lists `/model`
-    // first (see app.md §9.13).
+    // first.
     assert_eq!(rows[focus].label, "/mode", "the first row has the focus");
     let commands = labels(&rows, PaletteGroup::Commands);
     assert_eq!(&commands[..2], ["/mode", "/model"]);

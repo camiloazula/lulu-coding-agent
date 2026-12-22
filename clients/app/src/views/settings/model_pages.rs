@@ -1,8 +1,8 @@
-//! Settings › Defaults, Effort and thinking, Permissions and Profiles
-//! (`app.md` §10): what a new session starts with, saved to the config. The
-//! tray's popovers choose for the session in front of you (`⌘S` there saves);
-//! these choose the saved default, with the choices and the words the TUI's
-//! sheets use (`agent::choices`, `agent::commands::plan`, `agent::present`).
+//! Settings › Defaults, Effort and thinking, Permissions and Profiles: what a
+//! new session starts with, saved to the config. The tray's popovers choose for
+//! the session in front of you (`⌘S` there saves); these choose the saved
+//! default, with the choices and the words the TUI's sheets use
+//! (`agent::choices`, `agent::commands::plan`, `agent::present`).
 
 mod defaults_shown;
 mod effort_shown;

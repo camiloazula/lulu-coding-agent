@@ -1,4 +1,4 @@
-//! The context meter's card (`app.md` §9.19): a press on the meter, or
+//! The context meter's card: a press on the meter, or
 //! `/context`, opens it over the meter, its right edge on the meter's. A
 //! `surface` card with a `line` border and the menus' shadow: `15% of
 //! context used` and `~39.1K / 262K` on one row, a thin bar of the next
@@ -387,7 +387,7 @@ pub(in crate::views) fn bar(card: &Card, tokens: &Tokens, id: &'static str) -> i
 }
 
 /// The footer: a rule, and `Context details…` behind the gear in `hint`,
-/// `raised` under the pointer, as the provider menu's `Providers…` is (§9.12),
+/// `raised` under the pointer, as the provider menu's `Providers…` is,
 /// inset `FOOT` from the card's sides and foot as a menu item is.
 fn details(card: &Card, tokens: &Tokens, cx: &mut Context<SessionView>) -> impl IntoElement {
     let raised = tokens.raised;

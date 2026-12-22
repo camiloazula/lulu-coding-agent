@@ -1,4 +1,4 @@
-//! The neurons behind an empty session (`app.md` §9.16): a field of nerve
+//! The neurons behind an empty session: a field of nerve
 //! cells at three depths, each a body with tapering, forking dendrites and
 //! one or two long axons to a neighbour, drawn as a ghost under the room.
 //! Now and then one fires: its body lights, a signal runs down its axons to

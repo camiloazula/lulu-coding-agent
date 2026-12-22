@@ -1,6 +1,6 @@
-//! The transcript as the `working`, `done` and `states` mockups draw it
-//! (design spec §9.4–§9.6, §9.9, §9.10): what a flush prints into scrollback,
-//! row for row, blank rows included, and the live area under it.
+//! The transcript as the `working`, `done` and `states` mockups draw it: what a
+//! flush prints into scrollback, row for row, blank rows included, and the live
+//! area under it.
 
 use std::time::{Duration, Instant};
 
@@ -168,7 +168,7 @@ fn the_transcript_matches_the_working_mockup() {
 
 /// A live turn's footer, printed when it ends, says what its work came to
 /// as the reducer counted it: its steps and the lines its edit changed, then
-/// its time and tokens (§8, §9.8).
+/// its time and tokens.
 #[tokio::test]
 async fn a_live_turns_footer_says_its_steps_and_lines() {
     use crate::events::agent_events::apply_agent_event;
@@ -397,7 +397,7 @@ pub(super) fn states_blocks() -> Vec<TurnBlock> {
             failure: crate::turn::Failure::Run,
             message: "model: request: localhost:8000 refused the connection".to_string(),
         },
-        // A step the stop settled (§9.6): failed, saying why.
+        // A step the stop settled: failed, saying why.
         failed(step(
             "bash",
             serde_json::json!({ "command": "cargo test" }),
@@ -406,7 +406,7 @@ pub(super) fn states_blocks() -> Vec<TurnBlock> {
             )),
             11_400,
         )),
-        // A call lulu held back (§9.6): a notice, never a failure, and the
+        // A call lulu held back: a notice, never a failure, and the
         // words are lulu's for the person, not the guard's text for the model.
         held(step(
             "read",
@@ -433,7 +433,7 @@ pub(super) fn states_blocks() -> Vec<TurnBlock> {
 
 /// The status line's slot offers `ctrl+o expand` once there is a step to
 /// open, in place of `? keys`, and not before: with no step the key is
-/// unbound, so the slot does not show it (§9.2).
+/// unbound, so the slot does not show it.
 #[test]
 fn the_status_slot_offers_ctrl_o_expand_once_there_is_a_step() {
     let mut app = status_app();
@@ -455,7 +455,7 @@ fn the_status_slot_offers_ctrl_o_expand_once_there_is_a_step() {
     assert!(!status.contains("? keys"), "{status}");
 }
 
-/// Assistant text streams into the live area (§9.8): the block being written
+/// Assistant text streams into the live area: the block being written
 /// sits over the live line, drawn as it will be printed (inline code in
 /// `accent` on `accent_soft`, a list's `•` in `hint`); a block that closed is
 /// printed once and leaves the live area.
@@ -595,7 +595,7 @@ fn bg_in(lines: &[Line<'static>], row: &str, text: &str) -> Option<Color> {
         .bg
 }
 
-/// The diffs mockup (§9.7) in dark, light and colour-blind: the edit's step
+/// The diffs mockup in dark, light and colour-blind: the edit's step
 /// row with its counts, the hunk header, the number, sign and code columns,
 /// the changed words on their stronger tint, and the new file folded after
 /// 3 rows, each diff a block of its own.

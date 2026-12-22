@@ -262,7 +262,7 @@ pub(super) fn the_windows_chords_are_not_heard_under_a_sheet(mut cx: HeadlessApp
     cx.update(|cx| assert!(rig.session_view.read(cx).palette().is_some(), "⌘K is heard"));
 }
 
-/// Overlays show one at a time (§9.12): a sheet that opens over the palette or
+/// Overlays show one at a time: a sheet that opens over the palette or
 /// a tray popover closes it first, as `esc` would, and when the sheet closes
 /// the keyboard is in the composer, not stranded behind a scrim.
 pub(super) fn a_sheet_closes_the_overlays_of_the_session_first(mut cx: HeadlessAppContext) {
@@ -537,7 +537,7 @@ pub(super) fn a_narrow_window_is_filled_by_the_sheet(mut cx: HeadlessAppContext)
     .unwrap();
 }
 
-/// The window's corner holds Settings and Help (§7), named for a screen
+/// The window's corner holds Settings and Help, named for a screen
 /// reader as the menu bar names them, with the sidebar shown and hidden:
 /// Settings and Help open their sheets, and the sidebar has no foot of its
 /// own. Open workspace is the sidebar's, on its search row, beside the list

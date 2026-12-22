@@ -1,4 +1,4 @@
-//! The images a conversation shows (`app.md` §9.4, §14): a sent message's
+//! The images a conversation shows: a sent message's
 //! image parts as thumbnails in its turn, and one opened whole in the pane.
 //!
 //! A [`Picture`] is an image part as the model got it (its media type and

@@ -1,4 +1,4 @@
-//! The skills sheet (§10 `/skills`): the Agent Skills the session's
+//! The skills sheet (`/skills`): the Agent Skills the session's
 //! profile finds, by folder. Every skill is a toggle, on or off, a global one
 //! too: `enter` flips it in the config, and an off skill is offered nowhere
 //! else. The row's note says its trust and its folder; trust is changed by

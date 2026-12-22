@@ -1,8 +1,8 @@
-//! The Steps tab's sections over what a step or a page holds (`app.md`
-//! §16, "Reading a node"): its details, each long list of a fact, where a
-//! turn's time went and what a request was sent, each under a header that
-//! folds it and copies it. They sit in one box that scrolls and never takes
-//! more than half the pane, so what the step holds keeps its room.
+//! The Steps tab's sections over what a step or a page holds: its details, each
+//! long list of a fact, where a turn's time went and what a request was sent,
+//! each under a header that folds it and copies it. They sit in one box that
+//! scrolls and never takes more than half the pane, so what the step holds
+//! keeps its room.
 //!
 //! What is folded is the pane's, kept from one step to the next (a reader
 //! who folds what a request was sent wants it folded on the next request),

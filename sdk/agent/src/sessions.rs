@@ -10,8 +10,7 @@
 //!
 //! The agent loads and saves a session by id on every turn, so a session whose
 //! turn runs is never deleted (its save would bring it back) or archived (a
-//! session in use is not put away under the person using it)
-//! (`docs/design/sessions.md`).
+//! session in use is not put away under the person using it).
 //!
 //! The group also holds where a saved session runs (`session_folder`), naming
 //! it (`title`) and a session in a worktree of its own (`worktree`).

@@ -51,11 +51,10 @@ const CACHE_VARS: &[(&str, &str)] = &[
 ];
 
 /// A program a plugin runs, started in the OS sandbox: the launcher, handed a
-/// plan it applies before it becomes the program (`docs/design/sandbox.md`,
-/// "Plugins"). The caller starts [`Self::launcher`] with no arguments (the
-/// plan names the program and its arguments), sets the working directory,
-/// the pipes and the environment as for the program itself, and calls
-/// [`Self::arm`] last.
+/// plan it applies before it becomes the program. The caller starts
+/// [`Self::launcher`] with no arguments (the plan names the program and its
+/// arguments), sets the working directory, the pipes and the environment as for
+/// the program itself, and calls [`Self::arm`] last.
 #[derive(Debug, Clone)]
 pub struct Launch {
     launcher: PathBuf,

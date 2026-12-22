@@ -107,7 +107,7 @@ fn about_carries_the_mark_the_version_and_the_tagline() {
     assert_eq!(about.tagline, "coding agent for local LLMs");
 }
 
-/// `app.md` §6: every chord of the keymap is an item of the menu bar,
+/// Every chord of the keymap is an item of the menu bar,
 /// where the system shows its key. (Every row of the keymap is a row of
 /// the drawn Help sheet: `tests/screenshots/palette_help.rs`.)
 #[test]

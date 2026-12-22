@@ -30,7 +30,7 @@ fn arrows_move_the_focus_past_locked_rows_and_stop_at_the_ends() {
     assert_eq!(focus(&sheet), "delete", "stops at the bottom");
 }
 
-/// §6.1: letters filter the list, and no bare letter is ever an action.
+/// Letters filter the list, and no bare letter is ever an action.
 #[test]
 fn letters_filter_the_list_and_a_bare_letter_is_never_an_action() {
     let mut sheet = every_kind();
@@ -73,7 +73,7 @@ fn letters_filter_the_list_and_a_bare_letter_is_never_an_action() {
     }
 }
 
-/// §9.12: `enter` turns a toggle on or off in place, like it acts on every
+/// `enter` turns a toggle on or off in place, like it acts on every
 /// other row; `space` toggles nothing, it is filter text like a letter.
 #[test]
 fn enter_toggles_in_place_and_space_is_filter_text() {
@@ -131,7 +131,7 @@ fn groups_get_a_heading_and_lose_it_when_filtered_out() {
     );
 }
 
-/// §9.12's rhythm: one blank row between groups (the ungrouped rows after
+/// The sheet's rhythm: one blank row between groups (the ungrouped rows after
 /// a group too) and above a destructive action that follows other rows;
 /// none before the first row, and none without `gaps` (a short sheet).
 #[test]
@@ -158,7 +158,7 @@ fn groups_and_a_destructive_action_are_set_apart_by_one_blank_row() {
     );
 }
 
-/// Each kind answers to its one key (§9.12).
+/// Each kind answers to its one key.
 #[test]
 fn each_row_kind_answers_to_its_key() {
     let mut sheet = every_kind();

@@ -1,6 +1,6 @@
 //! The words for deleting, archiving, pinning and titling a saved session.
 
-/// The question before a session is deleted (§9.11), without its `?`:
+/// The question before a session is deleted, without its `?`:
 /// `Delete session 3fa2c1`.
 #[must_use]
 pub fn delete_session(id: &str) -> String {
@@ -8,7 +8,7 @@ pub fn delete_session(id: &str) -> String {
 }
 
 /// A session cannot be deleted while a turn of it runs: its save would bring
-/// it back (`docs/design/sessions.md`).
+/// it back.
 #[must_use]
 pub fn session_in_use(id: &str) -> String {
     format!("Session {id} is in use; finish or cancel the turn first.")
@@ -16,8 +16,7 @@ pub fn session_in_use(id: &str) -> String {
 
 /// Another lulu process holds the session's writer lock
 /// (`capabilities_core::MemoryError::Busy`): it cannot be opened, saved,
-/// cleared or deleted here (`docs/design/sessions.md`, "One agent writes a
-/// session").
+/// cleared or deleted here (one agent writes a session).
 #[must_use]
 pub const fn session_open_elsewhere() -> &'static str {
     "This session is open in another lulu window or editor."

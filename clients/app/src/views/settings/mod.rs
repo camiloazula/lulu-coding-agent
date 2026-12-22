@@ -1,4 +1,4 @@
-//! The Settings sheet (`app.md` §10): fifteen sections on the left in four
+//! The Settings sheet: fifteen sections on the left in four
 //! groups and the section's content on the right, drawn inside the sheet the
 //! window hosts (`views::shell`'s `sheet`), with a search field over the
 //! section list (`search`). Every field saves as you leave it,
@@ -246,7 +246,7 @@ impl SettingsSheet {
     }
 
     /// Refuse to start an edit while a key is being written: nothing else
-    /// changes until the keyring answers (§9.12).
+    /// changes until the keyring answers.
     fn refuse_while_busy(&mut self, cx: &mut Context<Self>) -> bool {
         if self.backend.saver.key_busy().is_none() {
             return false;
@@ -484,7 +484,7 @@ impl SettingsSheet {
         self.leave_dirty(Some(at), window, cx);
     }
 
-    /// `esc`, the sheet's ladder (§6): the search, then an open list, then an
+    /// `esc`, the sheet's ladder: the search, then an open list, then an
     /// open delete question, then a field that has the keyboard (left, and
     /// saved as any leaving saves it), then the sheet. A widget with an `esc`
     /// of its own has taken it before this.

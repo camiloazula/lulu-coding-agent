@@ -312,7 +312,7 @@ fn the_mcp_panel_lists_servers_or_says_there_are_none() {
     );
 }
 
-/// Settings labels read the one way (spec §8): sentence case, no colon, no
+/// Settings labels read the one way: sentence case, no colon, no
 /// snake case; an unset value says `not set` or `default`, never `(unset)`.
 #[test]
 fn settings_rows_use_the_label_style_and_the_empty_value_words() {
@@ -347,7 +347,7 @@ fn settings_rows_use_the_label_style_and_the_empty_value_words() {
 }
 
 /// A choose-one list marks the chosen option `●`, the others `○`, and the
-/// focused row `›`: one glyph, one meaning (spec §5).
+/// focused row `›`: one glyph, one meaning.
 #[test]
 fn a_choose_one_list_marks_chosen_other_and_focused_rows() {
     let panel = super::super::PermissionsSheet::new(capability_permission::Mode::Auto);

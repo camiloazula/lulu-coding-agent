@@ -2,7 +2,7 @@
 
 use super::{TurnProblem, Way};
 
-/// The problem titles and their commands (§9.10), pinned: every frontend
+/// The problem titles and their commands, pinned: every frontend
 /// says these words.
 #[test]
 fn each_problem_has_its_title_and_commands() {
@@ -68,7 +68,7 @@ fn an_incomplete_turn_is_its_strike() {
     }
 }
 
-/// A problem as plain text (§9.10): glyph and title, the cause as a
+/// A problem as plain text: glyph and title, the cause as a
 /// sentence, the way forward in commands; no resume on a second strike.
 #[test]
 fn a_problem_reads_as_glyph_title_cause_and_the_way_forward() {

@@ -1,4 +1,4 @@
-//! The transcript (`app.md` §9.4): a virtual list of rows over the turn
+//! The transcript: a virtual list of rows over the turn
 //! reducer's turns (`agent::turn::Transcript::turns`). A turn is your message
 //! in a bubble at the column's right, its work, its answer as Markdown and its
 //! footer, each its own row, so that two thousand steps cost the few rows in
@@ -8,7 +8,7 @@
 //! live area (`live`).
 //!
 //! Content starts where the composer's box does, and is held to the same
-//! centred measure (`super::column::column_side`, `app.md` §15 "The column"): the
+//! centred measure (`super::column::column_side`): the
 //! composer's side margin (`COLUMN_MARGIN`) in a narrow column, and ends at
 //! the turn rail's gutter (`rail::RailMetrics::gutter`) at the most, so no dot of
 //! the rail lands on a row's words, at every window width.
@@ -499,7 +499,7 @@ fn row_view(paint: &RowPaint, row_index: usize, row: &PlanRow, cx: &mut App) -> 
         }
     };
     // Inside an opened work the rows stand behind a 1 px `line` rule, which
-    // runs through the space above each row so that it is one line (§15).
+    // runs through the space above each row so that it is one line.
     if row.inside {
         div()
             .ml(px(WORK_RULE_AT))

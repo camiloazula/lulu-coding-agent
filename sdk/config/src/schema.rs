@@ -149,7 +149,7 @@ pub struct Config {
     #[serde(default)]
     pub system_prompt: Option<String>,
     /// The user's projects: each a name and the folders a session may work in,
-    /// the first its primary (`docs/design/projects.md`; `agent::project` reads
+    /// the first its primary (`agent::project` reads
     /// them). The user's alone: the folders widen what the agent may write,
     /// which is a permission, and a repository's file names no permission, so
     /// the project merge drops a project file's `projects`. Omitted from the file
@@ -507,7 +507,7 @@ impl Config {
     }
 
     /// The provider section's `engine`: detect it (`auto`, also when unset) or
-    /// the one named (`docs/design/engines.md`).
+    /// the one named.
     pub fn provider_engine(&self, provider: &ProviderName) -> model::EngineChoice {
         self.providers
             .get(provider)

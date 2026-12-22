@@ -1,4 +1,4 @@
-//! A session's row in the sidebar (`app.md` §7, §13): its title edited in
+//! A session's row in the sidebar: its title edited in
 //! place (`rows/renaming.rs`), and the delete that asks first
 //! (`rows/selecting.rs`). The menu that opens on its `…` and
 //! on a right click is `row_menu.rs`'s.
@@ -7,16 +7,15 @@
 //! goes through `/title`'s own code (`agent::title`), so the TUI and an
 //! editor read the same name; Delete asks once, with the TUI's words
 //! (`agent::present::delete_session`, Delete / Keep), and is refused while a
-//! turn of the session runs, because its save would bring it back
-//! (`docs/design/sessions.md`). Close stops the agent of an open session and
-//! leaves it saved; it is not delete. Archive puts a session away through
-//! `agent::sessions::archive` and Restore takes it back through
-//! `agent::sessions::restore` (`archiving.rs`), and the same menu code serves
-//! the Archived view's row (Restore) and the view menu at the search. Pin and
-//! Unpin are the memory capability's pin through `agent::sessions::pin`
-//! (`lists/pinning.rs`). On a
-//! row that is one of several selected (`rows/selecting.rs`) the menu is the
-//! selection's: the same sheet, whose items name how many sessions they act on.
+//! turn of the session runs, because its save would bring it back. Close stops
+//! the agent of an open session and leaves it saved; it is not delete. Archive
+//! puts a session away through `agent::sessions::archive` and Restore takes it
+//! back through `agent::sessions::restore` (`archiving.rs`), and the same menu
+//! code serves the Archived view's row (Restore) and the view menu at the
+//! search. Pin and Unpin are the memory capability's pin through
+//! `agent::sessions::pin` (`lists/pinning.rs`). On a row that is one of several
+//! selected (`rows/selecting.rs`) the menu is the selection's: the same sheet,
+//! whose items name how many sessions they act on.
 
 mod renaming;
 pub(super) mod selecting;
@@ -46,7 +45,7 @@ pub(in crate::views) struct RowFocus {
     _out: Subscription,
 }
 
-/// The sidebar's rows (`app.md` §7): which are selected, the title edited in
+/// The sidebar's rows: which are selected, the title edited in
 /// one, the handle each row's keys act on, the order the keyboard moves
 /// along, where each was laid out, and the one under the pointer.
 #[derive(Default)]
@@ -210,7 +209,7 @@ pub(in crate::views) fn row_key(entry: &DirectoryEntry) -> String {
         .unwrap_or_else(|| format!("open-{}", entry.slot.unwrap_or_default()))
 }
 
-/// A section over the workspaces whose rows mirror theirs (`app.md` §7): each
+/// A section over the workspaces whose rows mirror theirs: each
 /// of its rows is a session that is also drawn where it lives (its workspace,
 /// or Pinned). Pinned is not one: a pinned session moves there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -2,7 +2,7 @@
 
 use super::FACT_SEPARATOR;
 
-/// A session setting a command changes (§9.9): the permission mode, the
+/// A session setting a command changes: the permission mode, the
 /// reasoning effort or the convention profile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SessionSetting {
@@ -108,7 +108,7 @@ pub fn applies_when_thinking_is_on(notice: &str) -> String {
 }
 
 /// The notice for a change the session took that could not be saved yet,
-/// because the agent is rebuilding for `waiting` (§9.9): `Permission mode is
+/// because the agent is rebuilding for `waiting`: `Permission mode is
 /// bypass for this session; not saved while waiting for model change`.
 /// A change is saved as the default otherwise ([`saved_as_default`]).
 #[must_use]
@@ -119,7 +119,7 @@ pub fn for_this_session_only(setting: SessionSetting, value: &str, waiting: &str
     )
 }
 
-/// The notice for a change saved as the default (§9.9): `Saved as default:
+/// The notice for a change saved as the default: `Saved as default:
 /// effort high for openai`; `for` names the provider an effort is saved
 /// for.
 #[must_use]
@@ -132,7 +132,7 @@ pub fn saved_as_default(setting: SessionSetting, value: &str, provider: Option<&
     notice
 }
 
-/// What a convention profile reads, after its notice (§9.9): `it reads
+/// What a convention profile reads, after its notice: `it reads
 /// AGENTS.md and the skills in .agents/skills`.
 #[must_use]
 pub fn profile_reads(profile: config::Profile) -> String {
@@ -146,13 +146,13 @@ pub fn profile_reads(profile: config::Profile) -> String {
     )
 }
 
-/// The aside card's title (§9.17).
+/// The aside card's title.
 pub const ASIDE: &str = "Aside";
 
-/// What `/aside` with no question says (§9.17).
+/// What `/aside` with no question says.
 pub const ASIDE_NEEDS_QUESTION: &str = "Ask a question after /aside.";
 
-/// The notice an aside's answer follows (§9.17): `Aside · <question>`.
+/// The notice an aside's answer follows: `Aside · <question>`.
 #[must_use]
 pub fn aside_notice(question: &str) -> String {
     format!("{ASIDE}{FACT_SEPARATOR}{question}")

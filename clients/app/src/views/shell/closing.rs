@@ -1,6 +1,5 @@
 //! Closing a session or a workspace, and the questions before a session is
-//! deleted and before a workspace's idle sessions are archived (`app.md`
-//! §13).
+//! deleted and before a workspace's idle sessions are archived.
 //!
 //! A session closes from `⌘W` (once the palette, the meter's card, a popover and
 //! the pane have nothing open), the `×` on its row, or the menu; a workspace

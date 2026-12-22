@@ -1,4 +1,4 @@
-//! The app's views (`app.md` §7). `SessionView` is one open session's: its
+//! The app's views. `SessionView` is one open session's: its
 //! transcript, and the composer with its tray. The window's root,
 //! `shell::Shell`, draws the sidebar running to the top with the window
 //! controls, beside the session in front. No header, no status line, no hint

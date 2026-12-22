@@ -1,4 +1,4 @@
-//! The sessions open in the window (`app.md` §7): each with the workspace it
+//! The sessions open in the window: each with the workspace it
 //! is listed under and what the window last saw of it, which is in front,
 //! the agents on their way, and what closes left to settle.
 

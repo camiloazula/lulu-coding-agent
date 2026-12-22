@@ -1,9 +1,9 @@
-//! The poll guard (`docs/design/weak-model-guards.md`, "Polling a job"): a
-//! model that started a background job and then reads the same log, file or
-//! status again and again, each time with a different `sleep`, `-n` or `tail`
-//! window, is sent to `wait`, which blocks until the job ends and returns its
-//! output. The repeat guard cannot see it (every call differs) and the
-//! gathering guard cannot either (a log that grows is new each time).
+//! The poll guard: a model that started a background job and then reads the
+//! same log, file or status again and again, each time with a different
+//! `sleep`, `-n` or `tail` window, is sent to `wait`, which blocks until the
+//! job ends and returns its output. The repeat guard cannot see it (every call
+//! differs) and the gathering guard cannot either (a log that grows is new each
+//! time).
 //!
 //! A call counts when a job runs, and it reads a path (`tail`, `cat`, `head`,
 //! `less`, `more`, `wc`, `stat`, `ls`, or `grep` with a file, through `bash`;

@@ -20,8 +20,8 @@ fn drawn(setup: fn() -> App) -> App {
 
 /// In each of `states`, every key a hint row shows does something in that
 /// context, and every key that does something is on the row, unless it types
-/// into a field or is an app key (quit, stop, clear the screen), which the
-/// spec's rows leave out.
+/// into a field or is an app key (quit, stop, clear the screen), which hint
+/// rows leave out.
 fn shown_keys_are_accepted_and_accepted_keys_shown(states: Vec<Setup>) {
     let events = universe();
     for (name, setup) in states {
@@ -105,7 +105,7 @@ async fn the_palettes_hint_rows_show_the_keys_it_accepts() {
     shown_keys_are_accepted_and_accepted_keys_shown(palette_states());
 }
 
-/// An approval's choices (§9.11): each letter picks its choice, `↑↓` move
+/// An approval's choices: each letter picks its choice, `↑↓` move
 /// the focus (stopping at the ends) and `enter` picks the focused one; `a`
 /// works only when a session rule is offered.
 #[test]
@@ -227,7 +227,7 @@ fn the_question_row_and_the_live_line_follow_the_ladder() {
     assert_eq!(keymap(&app).binding(Action::Stop), None);
 }
 
-/// The aside card closes before the turn stops (§6.2 step 4): `esc` then
+/// The aside card closes before the turn stops: `esc` then
 /// dismisses it, the turn goes on, and the live line stops offering `esc
 /// stop` while `esc` would not stop it. The next `esc` stops the turn.
 #[test]

@@ -1,4 +1,4 @@
-//! The images a message carried (`app.md` §9.4): a thumbnail each, in a row
+//! The images a message carried: a thumbnail each, in a row
 //! under the words, and a click opens the image whole in the pane.
 //!
 //! Every box is the same size whatever the image or its state, so the row the

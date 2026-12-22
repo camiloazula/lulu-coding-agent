@@ -3,7 +3,7 @@
 Thanks for your interest in contributing. This page is how to build, test and
 submit a change. The rules the code follows are in
 [GUIDELINES.md](GUIDELINES.md), and how it is organised in
-[docs/design/architecture.md](docs/design/architecture.md).
+[docs/architecture.md](docs/architecture.md).
 
 ## Building
 
@@ -50,12 +50,9 @@ included:
 
 It compiles twice: clippy's check pass, and the one instrumented build every
 test runs from. The tests include the desktop app's: its unit tests and the
-headless screenshot test (macOS), which renders each board of
-[app.md](docs/design/app.md) §11 from a scripted session, dark and light, into
-`target/screenshots/` and fails when one differs from its reference in
-`docs/design/app-screens/`, runs a live turn against a loopback fake model, and
-scrolls a 2,000-step session. `just test` runs every test without coverage,
-quicker while working.
+headless screenshot test (macOS, [below](#golden-files-and-screenshots)), which
+also runs a live turn against a loopback fake model and scrolls a 2,000-step
+session. `just test` runs every test without coverage, quicker while working.
 
 Clippy reads `rust-version` and its `incompatible_msrv` lint fails on an API
 newer than it, so no gate needs a second compiler.
@@ -63,7 +60,7 @@ newer than it, so no gate needs a second compiler.
 clippy or coverage leaves a package out, when a recipe picks another
 compiler, or when a library (a package outside `clients/` and `examples/`)
 depends on `anyhow` (`architecture/program_edge.rs`): a library returns a
-typed error ([Architecture](docs/design/architecture.md#errors)).
+typed error ([Architecture](docs/architecture.md#errors)).
 The `code_standard` test (`clients/cli/tests/code_standard/`) holds the code
 standard (GUIDELINES.md, "Code standard"). Every rule it counts but
 `word-collision` is a limit (`ratchet::LIMITS`): any count of it fails, and
@@ -80,9 +77,7 @@ when an entry cites a path that is gone or an item its file does not
 declare. Clippy's `disallowed-names` in `clippy.toml` is the list of short
 forms, so an editor flags one as it is typed.
 `clients/cli/tests/doc_links.rs` fails when a relative Markdown link or
-`#anchor` lands nowhere, when an `app.md` §N citation names a section that
-is not in `docs/design/app/`, or when a page under `docs/` carries a status
-line.
+`#anchor` lands nowhere, or when a page under `docs/` carries a status line.
 
 `just verify` needs three tools beyond Rust. Install them once:
 
@@ -110,6 +105,30 @@ written, a process gone. A limit a test must run past is followed only by what
 is certain once it has passed, and a limit it must stay inside is 30 s or more,
 so that a slow machine makes a test slow and never red.
 
+## Golden files and screenshots
+
+What a person or a model reads is pinned by files in the repository. A change to
+it rewrites them in the same pull request, and the diff is read in review.
+
+| What changed | Rewrite with |
+|---|---|
+| What the TUI draws (`clients/cli/src/panels/render_tests/screens/`) | `cargo test -p lulu --all-features -- --ignored bless_the_golden_screens` |
+| A tool's model-facing schema | `UPDATE_GOLDEN=1 cargo test -p <crate> golden` |
+| What the app draws (`clients/app/tests/screens/`) | `just bless-from-ci <run>` (below) |
+
+A change to what ACP sends is pinned by the protocol tests
+(`clients/acp/src/protocol_tests.rs`).
+
+Each app board is a headless render, dark and light, of a scripted session on a
+held clock, compared with its reference and written to `target/screenshots/`,
+with a `-diff.png` beside a board that differs. The references are the renders
+of CI's macOS runner (`macos-26`, pinned in `.github/workflows/ci.yml`), since
+each macOS version smooths glyph edges its own way; off CI the comparison is
+looser. `just bless-from-ci <run>` copies the boards CI rendered in a failed
+`verify` run over the references (it needs `gh`; the run keeps them for a week).
+While you work on a board, `bless` below writes this machine's renders, which CI
+may find different.
+
 The app's screenshot test lists what it runs in one table,
 `clients/app/tests/screenshots/suites.rs`: each suite names its checks, each a
 board (drawn dark and light and compared with its reference) or a flow (it
@@ -132,8 +151,7 @@ boards and flows run on macOS only (below).
 hoc; a release goes on with `just bundle-sign <identity>` (the hardened
 runtime and a secure timestamp), `just bundle-notarize <profile>` (Apple's
 notarization, its ticket stapled) and `just bundle-archive` (the zip, below).
-No Developer ID identity exists, so only the ad hoc seal and the archive
-have run. macOS only: the recipes need Xcode's command line tools.
+macOS only: the recipes need Xcode's command line tools.
 
 gpui delivers a system notification only to a process that has a bundle id, so
 a build run with `cargo run` shows the in-window card and nothing else. From
@@ -197,34 +215,21 @@ lulu's own log when `logger.enabled` is on in the config
 |---|---|---|---|
 | macOS (`aarch64-apple-darwin`; `x86_64-apple-darwin` is audited only) | everything, `lulu` and the app | everything: `just verify`, the screenshot boards, the bundle | yes |
 | Linux (`x86_64-unknown-linux-gnu`) | everything, `lulu` and the app | clippy and every test (`just lint`, `just test`); the screenshot test checks its table and `-- list` prints it, and its boards and flows are built and checked by clippy, not run (below) | yes |
-| Windows (`x86_64-pc-windows-msvc`) | everything, `lulu` and the app, and every test | clippy only: the tests are built, not run ([#924](https://github.com/camiloazula/lulu-coding-agent/issues/924)) | yes |
+| Windows (`x86_64-pc-windows-msvc`) | everything, `lulu` and the app, and every test | clippy only: the tests are built, not run | yes |
 
 CI (`.github/workflows/ci.yml`) checks every pull request on all three, and
 the first job to fail cancels the rest. Its `verify` job runs `just verify`
-on a macOS runner (`macos-26`, pinned: the screenshot references are its
-renders, [docs/design/app/screens.md](docs/design/app/screens.md)). Its
-`linux` and `windows` jobs run the commands of `just lint` and `just test`;
-Linux needs the libraries GPUI links (the job's `apt-get install` line names
-them). On Windows lulu's commands have no shell yet (the bash tool, `!cmd`
-and jobs spawn `sh`) and there is no OS sandbox, so its tests are built but
-not run until lulu is ported (#924). `just no-sandbox` builds the
-platform-without-a-sandbox path on a Mac or Linux with `--cfg
-lulu_no_sandbox` ([docs/design/sandbox.md](docs/design/sandbox.md)). What
-the app asks of the system (opening an address, a folder or a file, the
-alert sound, the icon's count) has an answer for each of the three platforms
-in `clients/app/src/platform.rs`; the app has been opened on macOS only.
-
-The screenshot test's flows (the checks that assert and compare no picture)
-run on macOS only, like its boards. On Linux, with a software Vulkan (Mesa's
-`mesa-vulkan-drivers`) for gpui's headless renderer, these ten fail:
-`theme::a_look_reaches_the_window`, `appearance::run`, `cards::run`,
-`sidebar::the_strip_is_the_windows_handle`,
-`sidebar::back_and_forward_walk_the_sessions_that_were_in_front`,
-`worktrees::opening_a_saved_session_in_a_worktree`,
-`viewer::clicks_open_the_viewer`,
-`welcome::choosing_another_workspace_moves_the_empty_session`,
-`welcome::a_session_used_while_the_start_is_pending_is_left_as_it_is` and
-`live::turn`. So no flow runs on Linux.
+on a macOS runner. Its `linux` and `windows` jobs run the commands of
+`just lint` and `just test`; Linux needs the libraries GPUI links (the job's
+`apt-get install` line names them). On Windows lulu's commands have no shell
+(the bash tool, `!cmd` and jobs spawn `sh`) and there is no OS sandbox, so its
+tests are built and not run. `just no-sandbox` builds the
+platform-without-a-sandbox path on a Mac or Linux with `--cfg lulu_no_sandbox`
+([Architecture](docs/architecture.md#the-sandbox)). What the app asks of the
+system (opening an address, a folder or a file, the alert sound, the icon's
+count) has an answer for each of the three platforms in
+`clients/app/src/platform.rs`; the app is exercised on macOS only. The
+screenshot test's boards and flows run on macOS only.
 
 ## Submitting a change
 
@@ -232,9 +237,9 @@ run on macOS only, like its boards. On Linux, with a software Vulkan (Mesa's
 - Commit messages describe the change and why. No tool trailers (no
   `Co-Authored-By` or "Generated with" lines) on commits or pull request
   descriptions.
-- Nothing is released. When there is a release, it is a version bump pull
-  request, a tag that is never moved, release notes on GitHub, and a Homebrew
-  formula bump. Each release archive holds the binary it ships with
+- A release is a version bump pull request, a tag that is never moved, release
+  notes on GitHub, and a Homebrew formula bump. Each release archive holds the
+  binary it ships with
   `LICENSE-MIT`, `LICENSE-APACHE` and that binary's notices file
   (`THIRD-PARTY-NOTICES-lulu.md` for `lulu`, `THIRD-PARTY-NOTICES-lulu-app.md`
   for `lulu-app`), generated at the release commit: run `just notices-check`
@@ -245,7 +250,6 @@ run on macOS only, like its boards. On Linux, with a software Vulkan (Mesa's
   `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE` and
   `THIRD-PARTY-NOTICES-lulu-app.md` beside it, and the same four files inside
   its `Resources`. It refuses to run while the notices are behind `Cargo.lock`.
-  The zip is not published while README's Install says source builds only.
 
 ## Reporting issues
 

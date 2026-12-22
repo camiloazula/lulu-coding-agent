@@ -1,6 +1,6 @@
-//! Step rows (design spec §9.6): `✓ Read    path   112 lines · 12ms`, the
+//! Step rows: `✓ Read    path   112 lines · 12ms`, the
 //! folded `✓ Read    3 files  ▸   31ms`, the `└` rows a failure adds, and
-//! the `✓ Edit … +2 −1 · 22ms` row over a diff (§9.7).
+//! the `✓ Edit … +2 −1 · 22ms` row over a diff.
 
 use agent::capabilities_core::ToolIdentity;
 use agent::ToolLabel;
@@ -18,7 +18,7 @@ use crate::turn::step;
 use crate::turn::{ToolStatus, TurnBlock};
 use crate::ui_text::display_width;
 
-/// The verb column: a verb is padded to this many cells (§9.6).
+/// The verb column: a verb is padded to this many cells.
 const VERB_CELLS: usize = 8;
 /// The verb of the quiet row: no tool is known yet.
 const QUIET_VERB: &str = "Call";
@@ -53,7 +53,7 @@ pub(super) fn render_tool_call_block(
         ToolStatus::Done => Glyph::Done.span(),
         ToolStatus::Running => Glyph::StepRunning.span(),
         ToolStatus::Error => Glyph::Failed.span(),
-        // Held by lulu: the notice glyph, never the cross (§5).
+        // Held by lulu: the notice glyph, never the cross.
         ToolStatus::Held(_) => Glyph::Notice.span(),
     };
     let meta = if matches!(status, ToolStatus::Running) {
@@ -97,7 +97,7 @@ pub(super) fn render_tool_call_block(
     out
 }
 
-/// The call the model is writing, while its arguments stream (§9.6): the
+/// The call the model is writing, while its arguments stream: the
 /// verb its tool declares, `…` where the target will be, and how long it has
 /// been written (`writing 4s`). Short of room the meta goes, as a step's does.
 pub(super) fn render_pending_call(verb: &str, elapsed_ms: u64, width: usize) -> Line<'static> {
@@ -111,7 +111,7 @@ pub(super) fn render_pending_call(verb: &str, elapsed_ms: u64, width: usize) -> 
     )
 }
 
-/// The stream gone quiet, while the model may be writing a call (§9.6): `Call`,
+/// The stream gone quiet, while the model may be writing a call: `Call`,
 /// the words of [`agent::present::QUIET_CALL`] where a target would be, and how
 /// long the request has delivered nothing (`14s`). Short of room the words are
 /// cut with `…`, and the time goes when even a stub of them does not fit (as a
@@ -178,7 +178,7 @@ pub(super) fn render_folded_steps(steps: &[TurnBlock], width: usize) -> Vec<Line
     )]
 }
 
-/// An edit or write drawn as its diff (§9.7): the step row in the tool's own
+/// An edit or write drawn as its diff: the step row in the tool's own
 /// words (its `ToolStart` label) with the `+N −M` counts in `ok` and `err`
 /// before the time, then the diff's rows. A `write` that replaced a file
 /// reads `Edit`, as `edit` declares it, so the row says what the card asked

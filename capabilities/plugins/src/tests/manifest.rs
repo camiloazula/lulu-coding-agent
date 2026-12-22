@@ -38,7 +38,7 @@ fn the_typed_manifest_rules_are_the_vendored_schemas() {
     assert_eq!(plugin["properties"]["$schema"]["const"], SCHEMA_ID);
     assert_eq!(keys(&plugin["properties"]), owned(&KNOWN_FIELDS));
     assert_eq!(strings(&plugin["required"]), owned(&REQUIRED_FIELDS));
-    // The schema refuses an unknown field; the spec (§5.2) and lulu report it
+    // The schema refuses an unknown field; the spec and lulu report it
     // and load the plugin. That is the one rule lulu relaxes, on purpose.
     assert_eq!(plugin["additionalProperties"], false);
 

@@ -10,13 +10,12 @@ use serde_json::{json, Value};
 /// part, so replaying it meant text the model never writes, and each step of
 /// a turn re-sent every earlier chain of thought: stale once its call had a
 /// result, and 8 to 15% of a turn's last request on the reasoning models
-/// benched, with no pass lost by leaving it out (`docs/design/engines.md`,
-/// "Thinking is not replayed"). Dropping all of it, the newest step's too,
-/// sends every assistant message the same way from its first request on, so
-/// the server's prompt cache keeps its prefix. A step that was only thinking
-/// is sent as [`model::NO_OUTPUT`]. The Anthropic transport keeps its signed
-/// blocks (the API requires them) and sends a step of unsigned thinking only
-/// the same way.
+/// benched, with no pass lost by leaving it out. Dropping all of it, the newest
+/// step's too, sends every assistant message the same way from its first
+/// request on, so the server's prompt cache keeps its prefix. A step that was
+/// only thinking is sent as [`model::NO_OUTPUT`]. The Anthropic transport keeps
+/// its signed blocks (the API requires them) and sends a step of unsigned
+/// thinking only the same way.
 pub(crate) fn encode_messages(messages: &[Message]) -> Vec<Value> {
     let mut out = Vec::new();
     for message in messages {

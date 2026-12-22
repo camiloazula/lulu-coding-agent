@@ -1,4 +1,4 @@
-//! What the detail view shows of a step (design spec §9.15): its row, and
+//! What the detail view shows of a step: its row, and
 //! its whole content under it: a diff unfolded, what a command printed, what
 //! a read returned, the reasoning, a rejected draft.
 //!

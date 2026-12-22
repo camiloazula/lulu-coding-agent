@@ -1,4 +1,4 @@
-//! `/sandbox` (§10): Settings › Security on the sandbox's switches, or one of
+//! `/sandbox`: Settings › Security on the sandbox's switches, or one of
 //! the forms that set a switch without the sheet (`on`, `off`, `network off`, …). What each does and says is
 //! `agent::commands::sandbox`'s, the same in every frontend; this module
 //! writes the change through the TUI's writer and reloads the agent, as the

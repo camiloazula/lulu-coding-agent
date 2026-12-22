@@ -1,5 +1,5 @@
-//! The messages a composer sent, walked back with `↑` and forward with `↓`
-//! (tui.md §9.1, app.md §9.1), and the attachments each brings back.
+//! The messages a composer sent, walked back with `↑` and forward with `↓`, and
+//! the attachments each brings back.
 //!
 //! The history decides which entry a key lands on; a client decides what
 //! its input shows then: which of the attachments it does not hold already

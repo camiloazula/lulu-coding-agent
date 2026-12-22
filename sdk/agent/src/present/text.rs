@@ -105,7 +105,7 @@ pub fn path_text(path: &std::path::Path) -> String {
     capabilities_core::mark_hostile(&path.display().to_string()).into_owned()
 }
 
-/// A label in the one style the design spec (§8) allows: sentence case, words
+/// A label in the one style every frontend uses: sentence case, words
 /// apart, no trailing colon. `context_window` and `Max results:` become
 /// `Context window` and `Max results`; an acronym keeps its capitals (`MCP
 /// server`).

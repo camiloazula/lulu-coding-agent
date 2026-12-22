@@ -1,4 +1,4 @@
-//! The colours of the neurons behind an empty session (`app.md` §9.16), from
+//! The colours of the neurons behind an empty session, from
 //! the tokens: the cells in `muted` mixed into `sunk`, the ground the welcome
 //! has (the sidebar's colour), a signal's glow in
 //! `accent` with a `glint` heart (the other way round in a light set, where

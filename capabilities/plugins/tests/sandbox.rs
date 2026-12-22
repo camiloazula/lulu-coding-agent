@@ -1,5 +1,4 @@
-//! What a plugin's programs can and cannot do in the OS sandbox, run for real
-//! (`docs/design/sandbox.md`, "Plugins").
+//! What a plugin's programs can and cannot do in the OS sandbox, run for real.
 //!
 //! This binary has no test harness (`harness = false` in Cargo.toml): it is
 //! its own sandbox launcher, as lulu's programs are, so `main` calls

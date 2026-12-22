@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// `└` rows only say why a step failed (§9.6): a failed run's last three
+/// `└` rows only say why a step failed: a failed run's last three
 /// lines of output, any other failed step its error.
 #[test]
 fn only_a_failed_step_has_output_rows() {
@@ -56,7 +56,7 @@ fn only_a_failed_step_has_output_rows() {
 }
 
 /// Three or more reads in a row fold into one row: the count, the fold
-/// arrow, and the time they took together (§9.6).
+/// arrow, and the time they took together.
 #[test]
 fn folded_reads_are_one_row_with_their_count_and_time() {
     let read = |path: &str, ms| TurnBlock::ToolCall {
@@ -148,8 +148,8 @@ fn system_rows_share_turn_gutter() {
     assert_eq!(lines[2].spans[2].content, "Instruction files: CLAUDE.md");
 }
 
-/// A notice is `→` and one line, all in `muted` (§9.9); a command's error is
-/// `✗` and a title in `err`, bold (§8's problem shape).
+/// A notice is `→` and one line, all in `muted`; a command's error is
+/// `✗` and a title in `err`, bold (the problem shape).
 #[test]
 fn errors_are_red_and_notices_muted() {
     let ordinary = block_to_lines(
@@ -183,7 +183,7 @@ fn errors_are_red_and_notices_muted() {
 }
 
 /// Your message is marked `▌` in accent, in the content column, on the
-/// terminal's own background (§9.4, §4: `bg` is never painted).
+/// terminal's own background (`bg` is never painted).
 #[test]
 fn user_bar_is_marked_as_your_message() {
     let line = render_user_bar("hi", None, 10).remove(0);
@@ -228,7 +228,7 @@ fn a_multi_line_message_is_shown_in_full() {
     );
 }
 
-/// Six rows show whole; seven show five, then `… 2 more lines` (§9.4).
+/// Six rows show whole; seven show five, then `… 2 more lines`.
 #[test]
 fn a_message_over_six_rows_folds_after_five() {
     let six = "1\n2\n3\n4\n5\n6";

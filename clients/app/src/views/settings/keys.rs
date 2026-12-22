@@ -1,4 +1,4 @@
-//! The keys an MCP server is owed, as fields (`app.md` §10, Integrations and
+//! The keys an MCP server is owed, as fields (in Integrations and
 //! Plugins): `agent::server_keys` is the row model and the one write; this
 //! draws a key as a masked box under its label, with the key's state in a
 //! word and the address to get it at under the box, and **Forget** beside a

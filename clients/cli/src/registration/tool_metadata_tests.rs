@@ -2,8 +2,7 @@
 //!
 //! The model is sent a tool's argument schema and its description and nothing
 //! else about it, and a small model reads every word. The kinds of defect that
-//! reviews of that text found by hand, and a test can find, are pinned here
-//! (`docs/design/tool-metadata.md`, "What a test pins"):
+//! reviews of that text found by hand, and a test can find, are pinned here:
 //!
 //! 1. a description over [`MAX_DESCRIPTION_BYTES`];
 //! 2. what the discovery note shows of a deferred tool, too long or cut: the

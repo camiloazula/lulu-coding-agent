@@ -1,4 +1,4 @@
-//! The overlays of `app.md` §9.12, headless: the model popover with its
+//! The overlays, headless: the model popover with its
 //! lists, the meter's card and the `@` list over the composer, each inside the window, over the sidebar
 //! and the strip, at the window's sizes and at one shorter than the app allows, where the cap
 //! bites and the list is what scrolls; with the review pane open beside the
@@ -245,7 +245,7 @@ fn overlays_stay_in_the_window(
         window.render_frame(cx);
         let card = window.find("meter-card").bounds();
         // Inside the window, over the meter or under it: the composer is in
-        // the middle of the column (§9.16), and in a window this short neither
+        // the middle of the column, and in a window this short neither
         // side has the room for the whole card, so it is placed where the
         // window's edge leaves it (`anchored`'s own fit).
         assert!(
@@ -279,7 +279,7 @@ fn overlays_stay_in_the_window(
             list.bottom().as_f32() <= window.viewport_size().height.as_f32(),
             "{what}: inside the window"
         );
-        // The composer is in the middle of the column (the welcome, §9.16): the
+        // The composer is in the middle of the column (the welcome): the
         // list rises over it, or, where there is more room under it, drops
         // under it. It never covers the composer.
         assert!(

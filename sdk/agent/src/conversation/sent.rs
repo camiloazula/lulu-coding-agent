@@ -1,9 +1,9 @@
-//! What a request was sent (`docs/design/system-prompt.md`, "What the trace
-//! shows of a request"): the system prompt as the run composed it, the blocks
-//! the capabilities added to it, the tools it offered, the context added at
-//! its end for it alone, and how it asked to be answered. The run says it
-//! with each request's start ([`crate::AgentEvent::RequestStart`]), after
-//! redaction: nothing here is a text the model was not sent.
+//! What a request was sent, as the trace shows it: the system prompt as the run
+//! composed it, the blocks the capabilities added to it, the tools it offered,
+//! the context added at its end for it alone, and how it asked to be answered.
+//! The run says it with each request's start
+//! ([`crate::AgentEvent::RequestStart`]), after redaction: nothing here is a
+//! text the model was not sent.
 //!
 //! Each piece has a [`Version`], a hash of what was sent, so "changed since
 //! the last request" is a comparison of two keys. A piece's text rides with

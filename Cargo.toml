@@ -145,7 +145,7 @@ rust-version = "1.99"
 # The guards, from crates.io, in their own repository: what each one judges is
 # theirs, what lulu does with a finding is capability-permission's. A guard
 # change reaches lulu by a release of the crate and a pull request here that
-# bumps the version (docs/design/architecture.md, "Dependencies and licences").
+# bumps the version.
 #
 # The guards lulu reads are named, not left to the crate's defaults: `shell`
 # (a `bash` line), `url` (the address of a fetch), `file` (the path of a
@@ -155,7 +155,7 @@ rust-version = "1.99"
 # a line hands an interpreter with `-c` or `-e`, and its default `ruby` and
 # `perl` features, alongside it, read the Ruby and Perl.
 milo-guards = { version = "0.4.1", default-features = false, features = ["shell", "url", "file", "secrets"] }
-# The OS sandbox under the model's commands (docs/design/sandbox.md): Seatbelt
+# The OS sandbox under the model's commands: Seatbelt
 # on macOS, Landlock on Linux. Pinned exact: it moves fast (0.5 to 0.81 in nine
 # months) and a bump is a pull request that reruns the sandbox tests. No
 # default features: its keyring is nono's, lulu has its own credential store.
@@ -220,8 +220,8 @@ crossterm     = { version = "0.29" }
 # The desktop app (clients/app only: nothing else may depend on these, and
 # the gates other than the app's own `-p lulu-app` recipes never build them).
 # With gpui-kit's `tree-sitter` feature and the grammars a diff or a fenced
-# block most often shows (the syntax colours of §9.7 and §9.8): gpui-component
-# 0.7.3 asks for `tree-sitter ^0.26.13`, and tree-sitter's `links` key allows
+# block most often shows: gpui-component 0.7.3
+# asks for `tree-sitter ^0.26.13`, and tree-sitter's `links` key allows
 # one version in the whole lockfile, so capability-io's ast-grep is pinned
 # `=0.45.2`, the last release asking for tree-sitter ^0.26.3: ast-grep-core and
 # ast-grep-language 0.45.3 and every later release ask for tree-sitter ^0.27.0
@@ -248,7 +248,7 @@ gpui-scheduler = { package = "gpui-pre-scheduler", version = "=0.3.9", default-f
 # Used only to hold that pin.
 gpui-component-macros = { version = "=0.7.3" }
 
-# The desktop app's terminal tab (`docs/design/app.md` §14): the emulator, the
+# The desktop app's terminal tab: the emulator, the
 # PTY (a Unix pty, Windows' ConPTY) and the event loop that feeds the one from
 # the other, from Alacritty, Apache-2.0. The app draws the grid itself; nothing
 # else in the workspace may depend on this.
@@ -272,8 +272,7 @@ sha2          = { version = "0.11" }
 # matcher. The `ignore` walker (gitignore-respecting tree) lives in capability-io.
 grep-searcher = { version = "0.1" }
 grep-regex    = { version = "0.1" }
-# The session index (`sessions`, docs/design/sessions.md "The index"), with
-# SQLite compiled in (`bundled`), so no system library is asked for. Only
+# The session index (`sessions`), with SQLite compiled in (`bundled`), so no system library is asked for. Only
 # `bundled`: never `bundled-sqlcipher` (it pulls in OpenSSL, which deny.toml
 # bans) nor `buildtime_bindgen`; the default `cache` is not used.
 rusqlite      = { version = "0.43", default-features = false, features = ["bundled"] }

@@ -311,7 +311,7 @@ async fn ask_user(
 /// A `bash` call the user allowed writes the paths its findings name (a
 /// write or a delete beyond the workspace): the OS sandbox lets that one run
 /// write them, or the approval would mean nothing and the kernel would refuse
-/// what the user just allowed (`docs/design/sandbox.md`).
+/// what the user just allowed.
 fn grant_approved(ctx: &CapabilityContext, tool_name: &str, args: &Value, risks: &[RiskFinding]) {
     if tool_name != "bash" {
         return;

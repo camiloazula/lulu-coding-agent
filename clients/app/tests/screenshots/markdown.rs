@@ -1,6 +1,6 @@
-//! The Markdown board (`docs/design/app.md` §9.8, §11): one answer with every
+//! The Markdown board: one answer with every
 //! element once, drawn in the app's own scale, and the check that the
-//! transcript's column and the composer share one measure (§7).
+//! transcript's column and the composer share one measure.
 
 use crate::Settle as _;
 use std::path::Path;
@@ -94,10 +94,10 @@ pub(crate) fn board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 }
 
 /// The answer, a step, the live area and the composer's box start on the
-/// same line, at every width of the window (§7); the live area and the
+/// same line, at every width of the window; the live area and the
 /// composer end on the same line, and the transcript's rows at the turn
 /// rail's gutter before it, if that is further in. The column is held to
-/// 760 px and centred, with nothing capped below that (§15, "The column").
+/// 760 px and centred, with nothing capped below that.
 pub(crate) fn the_column_and_the_composer_share_a_measure(mut cx: HeadlessAppContext) {
     let mut answers = Vec::new();
     for width in [1100., 1800.] {

@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// One-shot shows no steps (§9.6 is the TUI's and the editor's): a tool
+/// One-shot shows no steps (they are the TUI's and the editor's): a tool
 /// call's raw id reaches neither stdout, which a script takes as the
 /// answer, nor stderr; the steps' words stay off both too.
 #[tokio::test]

@@ -129,7 +129,7 @@ fn a_new_sessions_status_line_offers_the_keys_and_nothing_is_under_the_box() {
 
 /// A sheet shows its keymap: the way out on the title row, every key on
 /// its hint row, the last row inside the box; a form editing a field shows
-/// the field editor's keys (§9.12).
+/// the field editor's keys.
 #[test]
 fn a_panels_hint_row_is_its_keymap() {
     let cfg = Config::default();

@@ -1,5 +1,4 @@
-//! What lulu knows about an engine (`docs/design/engines.md`, "Engine
-//! profiles"), and where each fact came from.
+//! What lulu knows about an engine, and where each fact came from.
 //!
 //! A profile is a table of facts, one per engine, each tagged [`FactSource`]:
 //! measured live, documented (read from the engine's docs or source), or
@@ -12,10 +11,10 @@ use std::fmt;
 /// Where a fact about an engine came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FactSource {
-    /// Seen on a running server, recorded in a `live` fixture or the design
-    /// doc's measurements.
+    /// Seen on a running server, recorded in a `live` fixture or in the
+    /// measurements.
     Measured,
-    /// Read from the engine's docs or source (`docs/design/engines/`), never
+    /// Read from the engine's docs or source, never
     /// run.
     Documented,
     /// Not recorded: lulu behaves as it does for a server it does not know.
@@ -81,8 +80,7 @@ impl<T> Fact<T> {
     }
 }
 
-/// What an engine does with a request that does not fit its window (the
-/// kinds in `docs/design/engines.md`, "How engines enforce a window").
+/// What an engine does with a request that does not fit its window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Enforcement {
     /// Rejects a prompt that alone exceeds the window, up front; the reply
@@ -152,8 +150,8 @@ impl ThinkingControl {
 pub struct TokenCost {
     /// The reply reports a cached prefix (`prompt_tokens_details.cached_tokens`).
     pub reports_cached_tokens: Fact<bool>,
-    /// The reported prompt count includes a cached prefix (the cut rules in
-    /// `docs/design/engines.md` assume it does).
+    /// The reported prompt count includes a cached prefix (the cut rules assume
+    /// it does).
     pub prompt_count_includes_cache: Fact<bool>,
 }
 

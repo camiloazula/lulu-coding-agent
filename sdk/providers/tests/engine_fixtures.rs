@@ -1,7 +1,7 @@
 //! The engine fixtures (`tests/fixtures/engines/<engine>/`) are recorded
 //! answers the engine adapters are tested against. Each one says where it
 //! came from, so a fixture built from an engine's docs or source can later be
-//! swapped for a live recording (`docs/design/engines.md`, "Fixtures").
+//! swapped for a live recording.
 
 #![expect(
     clippy::expect_used,

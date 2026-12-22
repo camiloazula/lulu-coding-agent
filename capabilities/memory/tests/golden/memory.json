@@ -100,7 +100,7 @@
   "trace_record": {
     "line": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "description": "One line of a session's trace record (`docs/design/sessions.md`, \"What\na turn did is kept beside the transcript\"): the record of what each turn\nran, kept by the memory capability beside the transcript so a saved\nsession shows its steps. Memory owns this envelope; what a turn's `body`\nholds is the agent's, and memory never reads it.",
+      "description": "One line of a session's trace record: the record of what each turn\nran, kept by the memory capability beside the transcript so a saved\nsession shows its steps. Memory owns this envelope; what a turn's `body`\nholds is the agent's, and memory never reads it.",
       "oneOf": [
         {
           "description": "A text or a tool a request was sent, once, by its version (32 hex\ndigits): the turns refer to it by `key`.",

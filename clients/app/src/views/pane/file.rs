@@ -1,4 +1,4 @@
-//! The files of the workspace open in the pane (`app.md` §14): what a click
+//! The files of the workspace open in the pane: what a click
 //! on a path in the transcript opens, in the Files tab, a sub-tab each. A head with the path as a breadcrumb and Open in editor, and under
 //! it the file, read-only, in syntax colours with line numbers:
 //! gpui-component's code editor, set read-only, so it scrolls, wraps, selects

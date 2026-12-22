@@ -1,4 +1,4 @@
-//! The `@` file picker (tui.md §9.14, app.md §9.14), the same in every
+//! The `@` file picker, the same in every
 //! frontend: which workspace files it lists, which `@…` fragment the caret is
 //! in, which rows a query leaves (each with the folder it sits in and the
 //! letters the query matched) and what choosing one writes into the text.
@@ -11,7 +11,7 @@
 //! workspace's files are traversed; a frontend keeps the result for as long
 //! as it likes and scans again when it wants fresh files.
 //!
-//! A project with sources (`docs/design/projects.md`) is scanned in every
+//! A project with sources is scanned in every
 //! folder ([`scan_project`]): the primary's entries are relative to it, as
 //! always, and a file in a source is listed under the source's name and
 //! written into the text by its absolute path, which the loader and the read

@@ -1,4 +1,4 @@
-//! The choices the session settings offer (tui.md §9.12, app.md §9.12), as
+//! The choices the session settings offer, as
 //! plain data: which rows the Effort sheet has, in which group, and the words
 //! of a row that is locked. A frontend draws them in its own sheet.
 //!

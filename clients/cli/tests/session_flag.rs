@@ -1,6 +1,6 @@
 //! `lulu --session <id>` end to end: a saved session runs in the folder it was
 //! saved in, whatever folder `lulu` is started from
-//! (`agent::session_folder`, `docs/design/sessions.md`).
+//! (`agent::session_folder`).
 //!
 //! The real binary runs one-shot against a loopback fake whose tool call reads
 //! `where.txt`, a relative path: it resolves in the folder the session runs

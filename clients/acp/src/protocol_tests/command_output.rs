@@ -542,7 +542,7 @@ async fn resume_list_puts_pinned_sessions_first_and_marks_them() {
     assert!(!other_row.contains("pinned"), "{other_row}");
 }
 
-/// `/resume delete <id>` asks first (§9.11): a permission request titled
+/// `/resume delete <id>` asks first: a permission request titled
 /// `Delete session <id>?` with `Delete` and `Keep`; only `Delete` deletes,
 /// and a question closed unanswered keeps the session, over the wire.
 #[tokio::test]

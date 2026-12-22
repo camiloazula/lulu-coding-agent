@@ -1,7 +1,7 @@
-//! The docs keep their promises: a link lands, a citation names a section, and
-//! a design page describes what is built.
+//! The docs keep their promises: a link lands, and
+//! a page describes what is built.
 //!
-//! Three checks, over the files as they sit on disk (no `git`, no network):
+//! Two checks, over the files as they sit on disk (no `git`, no network):
 //!
 //! 1. Every relative link, reference definition and `<img>`/`<a>` target in the
 //!    root `*.md`, `docs/**/*.md` and every `README.md` points at a file or
@@ -11,15 +11,8 @@
 //!    `<a id>` / `<a name>`. `http(s)`, `mailto` and every other scheme is
 //!    skipped, so are fenced code and inline code, and so are the generated
 //!    `THIRD-PARTY-NOTICES-*.md`.
-//! 2. Every citation of a section of the app's design, in any `.rs`, `.md`,
-//!    `.toml`, `.yml` or `.sh` file of the repository, names a heading in `docs/design/app/*.md`: a
-//!    `## N. Title` for a whole section, a `### N.M Title` for a subsection.
-//!    The citation is the file name `app.md`, then the section sign and a
-//!    number, and may continue as `§A, §B`, `§A and §B` or `§A/§B`; a comment
-//!    marker or a line break between the file name and the number is read
-//!    through.
-//! 3. No page under `docs/` opens a line with a status (`Status:` or
-//!    `**Status**`): a design page describes what is built, and what is not yet
+//! 2. No page under `docs/` opens a line with a status (`Status:` or
+//!    `**Status**`): a page describes what is built, and what is not yet
 //!    built is an issue, not a page.
 //!
 //! Every offender is listed as `file:line`, so one run shows all of them.
@@ -28,7 +21,7 @@
     clippy::expect_used,
     reason = "test harness: a missing file or folder should fail the test loudly"
 )]
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -36,27 +29,17 @@ use std::path::{Component, Path, PathBuf};
 mod markdown;
 
 use markdown::{
-    citations, has_scheme, heading_text, is_line_anchor, is_status_line, link_targets, page,
-    percent_decoded, prose_lines, slug, Page,
+    has_scheme, heading_text, is_line_anchor, is_status_line, link_targets, page, percent_decoded,
+    prose_lines, slug, Page,
 };
 
 /// Folders that are never the repository's own text.
 const SKIP_DIRS: &[&str] = &[".git", "target", "node_modules", ".claude"];
 
-/// The extensions of the files that may cite the app's design: Rust, Markdown
-/// and the manifests and scripts whose comments point at it. (`justfile` has no
-/// extension; its one mention is no citation.)
-const CITING: &[&str] = &["rs", "md", "toml", "yml", "yaml", "sh"];
-
 /// The repository root, resolved.
 fn root() -> PathBuf {
     let path: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", ".."].iter().collect();
     fs::canonicalize(path).expect("the repository root")
-}
-
-/// This file: its examples cite and link on purpose.
-fn this_file() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/doc_links.rs")
 }
 
 /// Every file under `dir` with one of `extensions`, sorted, skipping
@@ -178,62 +161,6 @@ fn broken_links(root: &Path, docs: &[PathBuf]) -> Vec<String> {
     broken
 }
 
-/// The sections `docs/design/app/*.md` has: `## N. Title` (a whole section) and
-/// `### N.M Title` (a subsection), as `N` and `N.M`.
-fn app_sections(root: &Path) -> BTreeSet<String> {
-    let mut files = Vec::new();
-    let dir = root.join("docs/design/app");
-    if dir.is_dir() {
-        files_under(&dir, &["md"], &mut files);
-    }
-    let mut sections = BTreeSet::new();
-    for file in files {
-        for heading in page(&file).headings {
-            let number: String = heading
-                .chars()
-                .take_while(|ch| ch.is_ascii_digit() || *ch == '.')
-                .collect();
-            let rest = &heading[number.len()..];
-            let dots = number.matches('.').count();
-            let whole = dots == 1 && number.ends_with('.') && rest.starts_with(' ');
-            let sub = dots == 1
-                && !number.ends_with('.')
-                && !number.starts_with('.')
-                && rest.starts_with(' ');
-            if whole {
-                sections.insert(number.trim_end_matches('.').to_string());
-            } else if sub {
-                sections.insert(number);
-            }
-        }
-    }
-    sections
-}
-
-/// Each citation of a section that has no heading, as `file:line: why`.
-fn missing_sections(root: &Path) -> Vec<String> {
-    let sections = app_sections(root);
-    let mut files = Vec::new();
-    files_under(root, CITING, &mut files);
-    let mut missing = Vec::new();
-    for file in files {
-        if file == this_file() || generated_notice(&file) {
-            continue;
-        }
-        let text = read(&file);
-        for (offset, number) in citations(&text) {
-            if !sections.contains(&number) {
-                let line = text[..offset].matches('\n').count() + 1;
-                missing.push(format!(
-                    "{}:{line}: `app.md` §{number} has no heading in docs/design/app/",
-                    shown(root, &file)
-                ));
-            }
-        }
-    }
-    missing
-}
-
 /// Each status line of a page under `docs/`, as `file:line: the line`.
 fn status_lines(root: &Path) -> Vec<String> {
     let mut pages = Vec::new();
@@ -268,27 +195,11 @@ fn every_relative_link_lands() {
 }
 
 #[test]
-fn every_cited_app_section_exists() {
-    let root = root();
-    assert!(
-        app_sections(&root).len() > 10,
-        "docs/design/app/ has too few numbered headings; has the app's design moved?"
-    );
-    let missing = missing_sections(&root);
-    assert!(
-        missing.is_empty(),
-        "{} citation(s) name a section of the app's design that is not there:\n  {}",
-        missing.len(),
-        missing.join("\n  ")
-    );
-}
-
-#[test]
 fn no_page_under_docs_carries_a_status() {
     let found = status_lines(&root());
     assert!(
         found.is_empty(),
-        "{} status line(s): a design page describes what is built, so say what is built and \
+        "{} status line(s): a page describes what is built, so say what is built and \
          drop the status:\n  {}",
         found.len(),
         found.join("\n  ")
@@ -358,27 +269,6 @@ fn a_target_is_a_file_unless_it_has_a_scheme() {
 }
 
 #[test]
-fn citations_are_read_through_comments_and_lists() {
-    let one = |text: &str| {
-        citations(text)
-            .into_iter()
-            .map(|(_, n)| n)
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(one("(`app.md` §9.16)"), ["9.16"]);
-    assert_eq!(one("[app.md](docs/design/app.md) §11 boards"), ["11"]);
-    assert_eq!(
-        one("//! the `app.md`\n//! §5, §6.2 and §7/§8."),
-        ["5", "6.2", "7", "8"]
-    );
-    assert_eq!(one("app.md §4, and the rest"), ["4"]);
-    assert_eq!(one("app.md § 12 and §3"), ["12", "3"]);
-    assert!(one("the app.md page, a § sign, §5 alone").is_empty());
-    let (offset, _) = citations("one\ntwo app.md §1").remove(0);
-    assert_eq!(offset, 8);
-}
-
-#[test]
 fn a_status_opens_a_line() {
     assert!(is_status_line("Status: planned"));
     assert!(is_status_line("**Status**: built"));
@@ -388,24 +278,20 @@ fn a_status_opens_a_line() {
 }
 
 #[test]
-fn a_broken_link_and_a_missing_section_are_reported() {
+fn a_broken_link_is_reported() {
     let dir = tempfile::tempdir().expect("a scratch folder");
     let root = fs::canonicalize(dir.path()).expect("its path");
-    fs::create_dir_all(root.join("docs/design/app")).expect("folders");
+    fs::create_dir_all(root.join("docs/guide")).expect("folders");
     let write = |file: &str, text: &str| fs::write(root.join(file), text).expect("a file");
     write(
-        "docs/design/app/a.md",
+        "docs/guide/a.md",
         "# App\n\n## 1. One\n\n### 1.2 Two\n\n## Same\n\n## Same\n\n<a id=\"Named\"></a>\n",
     );
     write(
         "README.md",
-        "[ok](docs/design/app/a.md#same-1) [id](docs/design/app/a.md#named) [dir](docs/)\n\
-         [no file](docs/gone.md) [no anchor](docs/design/app/a.md#nope)\n\
+        "[ok](docs/guide/a.md#same-1) [id](docs/guide/a.md#named) [dir](docs/)\n\
+         [no file](docs/gone.md) [no anchor](docs/guide/a.md#nope)\n\
          ```\n[fenced](gone.md)\n```\n[web](https://example.com/x.md) [self](#top)\n\n# Top\n",
-    );
-    write(
-        "lib.rs",
-        "//! `app.md` §1.2 and §1, §9.\n//! see `app.md` §3\n",
     );
     let mut docs = Vec::new();
     files_under(&root, &["md"], &mut docs);
@@ -413,8 +299,4 @@ fn a_broken_link_and_a_missing_section_are_reported() {
     assert_eq!(broken.len(), 2, "{broken:#?}");
     assert!(broken[0].starts_with("README.md:2: `docs/gone.md` names no file"));
     assert!(broken[1].contains("README.md:2") && broken[1].contains("#nope"));
-    let missing = missing_sections(&root);
-    assert_eq!(missing.len(), 2, "{missing:#?}");
-    assert!(missing[0].starts_with("lib.rs:1: `app.md` §9 "));
-    assert!(missing[1].starts_with("lib.rs:2: `app.md` §3 "));
 }

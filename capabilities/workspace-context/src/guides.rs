@@ -1,6 +1,6 @@
 //! Finding guide files: a folder's root guide when the capability is
 //! configured, and the guides between a changed file and its folder's root
-//! when the file is changed (`docs/design/projects.md`, "Guide files").
+//! when the file is changed.
 //!
 //! Nothing here walks a tree. A folder's root guide is a handful of `stat`s
 //! (the names of the profile and its fallback), and the nested ones are the

@@ -1,4 +1,4 @@
-//! `/settings` (§10): one sheet whose tabs are every setting, Model ·
+//! `/settings`: one sheet whose tabs are every setting, Model ·
 //! Permissions · Security · Effort · Profile · Capabilities · Integrations · Logs.
 //!
 //! Each tab is a page: the sheet of the command that opens it (`/model`,
@@ -23,7 +23,7 @@ use agent::config_writer::ConfigWriter;
 
 use super::{EffortSheet, LogsSheet, PermissionsSheet, ProfileSheet};
 
-/// The settings sheet's tabs, in order (§10).
+/// The settings sheet's tabs, in order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum SettingsTab {
     #[default]
@@ -257,7 +257,7 @@ impl Page {
     }
 }
 
-/// Every settings row, tab by tab, as the palette lists them (§9.13): each
+/// Every settings row, tab by tab, as the palette lists them: each
 /// page's rows as it opens, for the Model tab the rows that need no model
 /// list (every provider's details and the model in use's settings), since
 /// its list is fetched live, and on the Integrations tab each web search

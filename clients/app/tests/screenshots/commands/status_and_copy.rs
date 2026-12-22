@@ -144,7 +144,7 @@ pub(super) fn copy(mut cx: HeadlessAppContext) {
     );
 }
 
-/// Every part of a turn copies on its own (`app.md` §15): your message, the
+/// Every part of a turn copies on its own: your message, the
 /// answer and a fenced block of it each from its own control, which then
 /// says it copied; `/copy 2` reaches the answer before the last from the
 /// keyboard.

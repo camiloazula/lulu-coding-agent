@@ -64,7 +64,7 @@ fn a_command_error_puts_its_detail_under_the_title() {
     );
 }
 
-/// The agent gone (§9.10): `✗` and its title in `err`, bold; what to do in
+/// The agent gone: `✗` and its title in `err`, bold; what to do in
 /// `muted`; `/exit` as the key, in the hint style.
 #[test]
 fn the_agent_gone_is_a_problem_with_the_exit_key() {
@@ -83,7 +83,7 @@ fn the_agent_gone_is_a_problem_with_the_exit_key() {
     assert_eq!(lines.len(), 3);
 }
 
-/// A server out of memory (§9.10): `✗ The server ran out of memory`, the
+/// A server out of memory: `✗ The server ran out of memory`, the
 /// server's words as the cause, then `enter try again`, `/compact` and
 /// `/model` to cap the window.
 #[test]

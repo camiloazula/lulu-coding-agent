@@ -1,4 +1,4 @@
-//! The Terminal tab (`docs/design/app.md` §14): the pane open on it, its grid
+//! The Terminal tab: the pane open on it, its grid
 //! a `Term` fed a fixed byte fixture in place of a shell
 //! (`SessionView::feed_terminal`), so the board is the same on every run: a
 //! prompt, `ls` and `git log` in colour, the sixteen colours as text and as

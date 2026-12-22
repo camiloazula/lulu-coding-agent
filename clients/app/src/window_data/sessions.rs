@@ -1,4 +1,4 @@
-//! The sidebar's sessions (`app.md` §7): this workspace's saved sessions,
+//! The sidebar's sessions: this workspace's saved sessions,
 //! newest first, from the memory capability that owns them, each with the
 //! group of days it falls in. The app adds nothing to what is saved.
 
@@ -16,7 +16,7 @@ pub const LIST_LIMIT: usize = 50;
 /// palette's reach (`SEARCH_SCOPE`); search finds the rest.
 pub const ARCHIVED_LIMIT: usize = 200;
 
-/// The group of days a saved session was last used in (`app.md` §7): the
+/// The group of days a saved session was last used in: the
 /// sidebar lists a workspace's saved sessions under these headings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Age {
@@ -67,7 +67,7 @@ impl Age {
     }
 }
 
-/// The worktree a session ran in (`app.md` §7): its own checkout and branch
+/// The worktree a session ran in: its own checkout and branch
 /// under `<workspace>/.lulu/worktrees/`, which the session is listed with its
 /// workspace for.
 #[derive(Debug, Clone, PartialEq, Eq)]

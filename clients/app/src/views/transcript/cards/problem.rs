@@ -1,4 +1,4 @@
-//! The buttons after a problem (`app.md` §9.10): the ways forward the TUI
+//! The buttons after a problem: the ways forward the TUI
 //! offers as `enter` and as commands (`agent::present::TurnProblem::ways`), the
 //! first one primary. They are on the last problem of the conversation while
 //! nothing runs; an older one has been answered by what came after it.

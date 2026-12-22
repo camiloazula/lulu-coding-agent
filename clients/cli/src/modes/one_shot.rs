@@ -334,7 +334,7 @@ impl<'a, O: Write, E: Write> OneShotRelay<'a, O, E> {
             Some(agent::AgentEvent::ApprovalRequest { approval_id, .. }) => {
                 self.on_approval(op_tx, approval_id).await;
             }
-            // The problem's title every frontend shows (§9.10), then its
+            // The problem's title every frontend shows, then its
             // cause.
             Some(agent::AgentEvent::Error { message, source }) => {
                 return ControlFlow::Break(self.on_error(&message, source));
@@ -404,7 +404,7 @@ impl<'a, O: Write, E: Write> OneShotRelay<'a, O, E> {
         let mut blocks = self.turn.release();
         self.turn.take_narration(&mut blocks);
         self.wrote_text |= print_segment(self.out, &mut answer_of(&blocks), self.wrote_text);
-        // The problem every frontend shows (§9.10): its title and its
+        // The problem every frontend shows: its title and its
         // cause, on one line as one-shot's other errors.
         self.incomplete = blocks.iter().find_map(|block| match block {
             agent::turn::Block::Incomplete { ending } => Some(format!(

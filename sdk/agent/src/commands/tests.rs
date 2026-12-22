@@ -118,7 +118,7 @@ fn for_verb_finds_a_name_or_an_alias() {
     assert_eq!(Builtin::for_verb(""), None);
 }
 
-/// §10: `/expand` is the terminal's alone; `/mcp`, `/retry` and `/sandbox`
+/// `/expand` is the terminal's alone; `/mcp`, `/retry` and `/sandbox`
 /// wait for the turn in flight; every other runs at once, offered to every
 /// frontend.
 #[test]

@@ -23,7 +23,7 @@ fn plain_rows(count: usize) -> Vec<Row> {
         .collect()
 }
 
-/// A scrolled page says what it hides (§9.12): `… N above` takes its first
+/// A scrolled page says what it hides: `… N above` takes its first
 /// row and `… N more` its last, each counting rows, so a twelve-row page
 /// holds eleven rows at either end of the list (the page less the one cue an
 /// end needs) and ten in the middle. The
@@ -172,7 +172,7 @@ fn a_page_scrolled_past_only_a_heading_starts_at_the_top() {
 }
 
 /// A list squeezed to one row (a very short terminal) shows the focused row
-/// and no cue: below three rows the cues go first (§7, §9.12).
+/// and no cue: below three rows the cues go first.
 #[test]
 fn a_one_row_page_shows_the_focused_row_alone() {
     use super::list_page::ListPage;
@@ -312,7 +312,7 @@ fn a_secret_edit_starts_empty_whatever_the_row_holds() {
     assert!(matches!(&sheet.step, SheetActivity::Editing { field, .. } if field.is_empty()));
 }
 
-/// The filter is edited around its caret like every field (§6.1): `←` `→`
+/// The filter is edited around its caret like every field: `←` `→`
 /// move it, typing inserts at it, `delete` and `backspace` remove around
 /// it, a paste lands at it, and the list follows the text. In a sheet with
 /// sections, `←` `→` switch the section only from the ends of the text.
