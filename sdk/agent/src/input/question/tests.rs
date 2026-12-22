@@ -121,7 +121,8 @@ fn a_command_previews_its_lines_and_folder() {
     match &one.preview {
         Preview::Command { lines, dir } => {
             assert_eq!(lines, &["cargo test"]);
-            assert_eq!(dir, "/w");
+            // Windows spells a folder with `\` throughout.
+            assert_eq!(dir, if cfg!(windows) { r"\w" } else { "/w" });
         }
         other => panic!("{other:?}"),
     }
