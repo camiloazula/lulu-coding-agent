@@ -95,6 +95,19 @@ impl model::Model for ScriptedModel {
     }
 }
 
+/// A file of a temporary folder, as a file tool is given it: the guard's on
+/// Windows is the user's, where `/tmp` is a folder of the drive.
+pub(crate) fn scratch_file() -> String {
+    if cfg!(windows) {
+        std::env::temp_dir()
+            .join("scratch.json")
+            .display()
+            .to_string()
+    } else {
+        "/tmp/scratch.json".to_string()
+    }
+}
+
 /// Real folders the guard does not count as temporary (it judges a path
 /// under the system's temporary folder harmless, workspace or not): `app`
 /// and `lib`, made, and `other`, a path beside them that is not made.

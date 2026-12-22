@@ -2,6 +2,7 @@
 
 use super::file_access::is_env_file;
 use super::*;
+use capabilities_core::workspace_fs::slash_spelled;
 use milo_guards::shell::Shell;
 use milo_guards::Paths;
 use std::path::{Path, PathBuf};
@@ -307,7 +308,17 @@ fn judge_places_a_read_only_in_manual() {
     assert_eq!(read(Mode::Auto, spelled), None);
     assert_eq!(read(Mode::Bypass, spelled), None);
     assert_eq!(read(Mode::Manual, "src/main.rs"), None);
-    assert_eq!(read(Mode::Manual, "/tmp/scratch.json"), None);
+    // Windows' temporary folder is the user's: `/tmp` there is a folder of the
+    // drive.
+    let scratch = if cfg!(windows) {
+        std::env::temp_dir()
+            .join("scratch.json")
+            .display()
+            .to_string()
+    } else {
+        "/tmp/scratch.json".to_string()
+    };
+    assert_eq!(read(Mode::Manual, &scratch), None);
 }
 
 fn secret_finding(rule: secrets::Rule) -> Finding<secrets::Rule> {
@@ -683,7 +694,7 @@ fn the_shell_guard_calls_lulus_folders_its_settings() {
         "{delete:?}"
     );
     let overwrite = reasons("echo x > ~/.lulu/config.yaml");
-    let spelled = reasons(&format!("echo x > {}/config.yaml", lulu.display()));
+    let spelled = reasons(&format!("echo x > {}/config.yaml", slash_spelled(&lulu)));
     assert_eq!(overwrite, spelled, "~ and the path are one place");
     assert!(
         overwrite.iter().any(|(rule, _)| *rule == Rule::Overwrite),

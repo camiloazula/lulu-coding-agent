@@ -282,7 +282,13 @@ async fn a_key_written_to_anything_but_a_dot_env_in_the_workspace_asks() {
     std::fs::write(workspace.path().join("src/main.rs"), "fn main() {}\n").expect("a source file");
 
     let outside = tempfile::tempdir().expect("a folder beyond the workspace");
-    let beyond = outside.path().join(".env").display().to_string();
+    // By its long name: the guard reads a Windows short one as outside the
+    // temporary folder.
+    let beyond = dunce::canonicalize(outside.path())
+        .expect("a real folder")
+        .join(".env")
+        .display()
+        .to_string();
     for (path, expected) in [
         (".envrc", vec!["write_sensitive", "cloud_key"]),
         ("env", vec!["cloud_key"]),

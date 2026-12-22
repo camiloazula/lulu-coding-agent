@@ -508,7 +508,7 @@ async fn manual_asks_before_a_read_beyond_the_workspace() {
         let (ctx, _workspace, classifier) = context(provider, mode);
         assert!(matches!(touch(&ctx, READ, &notes).await, ToolGate::Allow));
         assert!(matches!(
-            touch(&ctx, READ, "/tmp/scratch.json").await,
+            touch(&ctx, READ, &scratch_file()).await,
             ToolGate::Allow
         ));
         let search = PermissionCapability::default()
