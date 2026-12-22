@@ -103,6 +103,7 @@ pub fn reading_rows(command: &str, workspace: &std::path::Path) -> Vec<String> {
         std::env::home_dir(),
         &[workspace.to_path_buf()],
         config::StorageDirs::lulu_home().root(),
+        capabilities_core::guard_paths::machine_drive_mounts(),
     );
     explain(command, shell, &paths)
         .to_string()
