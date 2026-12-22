@@ -119,7 +119,7 @@ impl Screen {
         let pending = scrollback::pending_lines(app, COLS as usize);
         self.history.extend(scrollback::wrap_rows(pending, COLS));
         // The run loop's sizing records the screen's rows: a sheet takes its
-        // share of them (§9.12).
+        // share of them.
         app.screen_rows = Some(ROWS);
 
         let active_rows = u16::try_from(tui::active_rows::active_lines(app, COLS as usize).len())

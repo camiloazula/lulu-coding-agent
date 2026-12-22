@@ -1,4 +1,4 @@
-//! The search's results (`app.md` §7): a row for each session whose title or
+//! The search's results: a row for each session whose title or
 //! transcript holds the words, in place of the lists while a search is up.
 
 use gpui_kit::component::{h_flex, v_flex};

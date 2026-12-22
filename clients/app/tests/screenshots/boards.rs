@@ -1,4 +1,4 @@
-//! The Working and Done boards (`docs/design/app.md` §11), rendered
+//! The Working and Done boards, rendered
 //! headlessly from scripted sessions with the clock held still (a step takes
 //! the time the script lets pass), written to `target/screenshots/`, compared
 //! with their references (`golden`) and asserted on their key elements; and the 2,000-step session the list has
@@ -161,7 +161,7 @@ pub(crate) fn earlier_turns() -> Vec<(&'static str, Vec<Beat>)> {
                 wait(30),
                 Beat::Events(vec![read_end("a1", 212)]),
                 // A line of narration between reads: the work is more than
-                // two rows, so it folds once the turn is not the last (§15).
+                // two rows, so it folds once the turn is not the last.
                 Beat::Events(vec![text("Now the state it keeps.\n\n")]),
                 Beat::Events(vec![read("a2", "clients/cli/src/app/shell.rs")]),
                 wait(40),

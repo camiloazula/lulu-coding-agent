@@ -25,7 +25,7 @@ Also used for: a wire protocol, `BackendProtocol`
 (`sdk/model/src/provider.rs`).
 
 **board**: a picture the app's screenshot test draws, dark and light, and
-compares with its reference in `docs/design/app-screens/`: `Run::Board`
+compares with its reference in `clients/app/tests/screens/`: `Run::Board`
 (`clients/app/tests/screenshots/suites.rs`).
 Also used for: a session's jobs, `JobBoard` (`sdk/shell-jobs/src/jobs.rs`).
 
@@ -75,39 +75,38 @@ doc); `Engine::Anthropic` and `Engine::OpenAi`, also provider names.
 **event**: a value the agent sends a frontend: `AgentEvent`
 (`sdk/agent/src/op_loop/events.rs`).
 Also used for: `RunEvent` (`sdk/agent/src/run/event.rs`); `StreamEvent`
-(`sdk/model/src/stream.rs`); a line of `events.jsonl` (`docs/design/sessions.md`
-"What a turn did is kept beside the transcript"); a plugin hook point, as in
+(`sdk/model/src/stream.rs`); a line of `events.jsonl`
+(`sdk/context-store/src/memory.rs`); a plugin hook point, as in
 `HookMode`.
 
 **fixture**: what a test is set up with, named, beside the tests that share
 it: a value, a folder, or a long scenario's type with a method for each part,
 `TwoWorkspaces` (`clients/app/tests/screenshots/sessions/two_workspaces.rs`).
 Also used for: a recorded answer of a server, a `live` fixture
-(`docs/design/engines.md`, "Engine profiles").
+(`sdk/providers/tests/fixtures/engines/`).
 
 **flow**: a check of the app's screenshot test that drives the window and
 asserts, comparing no picture: `Run::Flow`
 (`clients/app/tests/screenshots/suites.rs`).
 Also used for: the one path every client takes for an operation,
-`capability_skills::ops::run` (`docs/design/architecture.md`, "The crates");
+`capability_skills::ops::run` (`capabilities/skills/src/ops.rs`);
 in the app, what changes two parts of a view: a method of the view in a file
-of flows, as `clients/app/src/views/shell/closing.rs` (the same section).
+of flows, as `clients/app/src/views/shell/closing.rs`.
 
 **frontend**: a way a person or editor uses lulu: the TUI, ACP, one-shot and
-the app (`docs/design/frontends.md` "Every frontend shows a turn the same
-way"), all four reading one reducer, `agent::turn::Transcript`.
+the app (`docs/architecture.md` "Frontends"), all four reading one reducer, `agent::turn::Transcript`.
 
 **gate**: the check a tool call passes before it runs: a `ToolGates` hook
 (`sdk/capabilities-core/src/hooks/hook_traits.rs`), which answers a `ToolGate`
 (`sdk/capabilities-core/src/hooks/hook_values.rs`).
 Also used for: grounding as a draft gate on answer text
-(`docs/design/acp.md`, its opening section); `just verify` (`CONTRIBUTING.md`
+(`capabilities/grounding/src/rules.rs`); `just verify` (`CONTRIBUTING.md`
 "The gates").
 
 **guard**: a check of one kind of argument, from `milo-guards`: `Guard`, shell,
 file, secrets or url (`capabilities/permission/src/policy/summary.rs`).
 Also used for: a structural fix in the harness for a weak model
-(`docs/design/weak-model-guards.md`); a drop guard, `HookStatusGuard`
+(`docs/architecture.md`, "Weak-model guards"); a drop guard, `HookStatusGuard`
 (`sdk/capabilities-core/src/hooks/hook_status.rs`).
 
 **hook**: a point where a capability acts on the run (`before_turn`,
@@ -208,8 +207,7 @@ keys live").
 **script**: what the ACP tests' fake agent plays for one test, the turn
 each prompt is answered with: `Script`
 (`clients/acp/src/protocol_tests/script.rs`).
-Also used for: a program a shell line runs (`docs/design/approvals.md`,
-"Project scripts").
+Also used for: a program a shell line runs (`capabilities/permission/src/policy/scripts.rs`).
 
 **session**: a saved conversation with an id, owned by the memory capability
 (`mint_session_id`, `capabilities/memory/src/identity.rs`).
@@ -239,7 +237,7 @@ Also used for: `EffortStep`, a level of effort.
 **suite**: a named list of the screenshot test's boards and flows that one
 selector runs: `Suite` (`clients/app/tests/screenshots/suites.rs`).
 Also used for: the bad-model suite, the tests that pin the weak-model guards
-(`docs/design/weak-model-guards.md`, its opening paragraph).
+(`sdk/agent/src/run/tests/bad_model.rs`).
 
 **tool**: a function the model can call: `ToolDef` declares it
 and `Tool<D>` adds a handler, a `ToolFn` (`sdk/model/src/tool.rs`);
@@ -269,13 +267,12 @@ session's, `SessionView` (`clients/app/src/views/session/mod.rs`).
 
 **window**: the model's context window: `WindowPlan::window`
 (`sdk/context-store/src/budget.rs`).
-Also used for: the app's OS window (`docs/design/app/foundations.md` "2. What
-the terminal decided, and the window undoes").
+Also used for: the app's OS window (`clients/app/src/window_data/window_state.rs`).
 
 **workspace**: the folder a session works in, `SessionScope::workspace_dirs`
 (`sdk/capabilities-core/src/context.rs`), which the capability that anchors
 them offers as the `WorkspaceDirs` resource
 (`sdk/capabilities-core/src/resources.rs`).
-Also used for: the Cargo workspace (`docs/design/architecture.md` "The
+Also used for: the Cargo workspace (`docs/architecture.md` "The
 layers"); a sidebar group, `WorkspaceGroup`
 (`clients/app/src/window_data/directory.rs`).

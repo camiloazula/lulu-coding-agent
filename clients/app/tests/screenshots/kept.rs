@@ -1,4 +1,4 @@
-//! What the app keeps between launches (`app.md` §6, §7), through the state
+//! What the app keeps between launches, through the state
 //! file: the review pane's width, whether it was open and on which tab. A
 //! first launch leaves the state in a file of a temporary home; a second app,
 //! a fresh context over the same file, comes up as it was left. The Settings

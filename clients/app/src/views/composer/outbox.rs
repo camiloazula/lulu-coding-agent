@@ -1,4 +1,4 @@
-//! The messages that wait behind a turn (`app.md` §9): what is written while
+//! The messages that wait behind a turn: what is written while
 //! a turn runs, or while a `/clear` waits for the agent, queues, and one
 //! leaves at each end of a turn that no question holds. Also the session id
 //! being reserved for the first message, which every send before the first

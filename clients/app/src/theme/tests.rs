@@ -1,7 +1,7 @@
 //! The theme's tests: the tokens, each set's roles, the config, sizes and colours read.
 #![expect(
     clippy::unreadable_literal,
-    reason = "each colour reads as `app.md` §4 writes it, `#rrggbb`"
+    reason = "each colour reads as a designer writes it, `#rrggbb`"
 )]
 use std::path::Path;
 
@@ -65,7 +65,7 @@ fn mode(tokens: &Tokens) -> &'static str {
     }
 }
 
-/// `app.md` §4: a role is one thing in every set. Each colour role keeps
+/// A role is one thing in every set. Each colour role keeps
 /// its hue band (what it means: green is done, red failed, amber
 /// attention, blue auto, violet ahead; the accent is orange in Lulu's own
 /// and the preset's identity in the others), the text roles keep their
@@ -161,8 +161,8 @@ fn every_set_reads() {
 }
 
 /// Lulu untouched is the look the app has always had: the default look
-/// draws `Tokens::dark()` and `Tokens::light()`, whose values are the
-/// spec's (`the_tokens_are_the_spec_values`), in Inter.
+/// draws `Tokens::dark()` and `Tokens::light()`, whose values are
+/// Lulu's own (`the_tokens_are_the_spec_values`), in Inter.
 #[test]
 fn lulu_untouched_is_todays_tokens() {
     let look = AppearanceLook::default();

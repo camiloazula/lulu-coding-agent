@@ -1,4 +1,4 @@
-//! What a session asks of your attention (`app.md` §5, §13): whether you are
+//! What a session asks of your attention: whether you are
 //! looking at it, how many turns ended while you were not, and when its agent
 //! last did something that is yours to see. The sidebar orders and marks the
 //! session by them.

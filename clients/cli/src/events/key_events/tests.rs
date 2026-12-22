@@ -117,7 +117,7 @@ fn pending_reply_blocks_changes_but_not_moving_about_the_sheet() {
     ));
     assert!(app.panel.edits_mcp());
 
-    // `esc` goes back one level to the integrations page (§6.2), not out of
+    // `esc` goes back one level to the integrations page, not out of
     // the whole sheet.
     let action = press_key(&mut app, KeyEvent::from(KeyCode::Esc));
 
@@ -161,7 +161,7 @@ fn active_turn_blocks_mcp_panel_before_it_can_touch_connections() {
     assert!(app.panel.edits_mcp());
 
     // The guard blocks only what edits MCP state: `esc` still goes back one
-    // level to the integrations page (§6.2), not out of the whole sheet.
+    // level to the integrations page, not out of the whole sheet.
     let action = press_key(&mut app, KeyEvent::from(KeyCode::Esc));
 
     assert!(matches!(action, KeyAction::None));
@@ -179,7 +179,7 @@ fn active_turn_blocks_mcp_panel_before_it_can_touch_connections() {
     assert_eq!(app.panel.settings_tab(), Some(SettingsTab::Logs));
 }
 
-/// `ctrl+l` clears the screen and nothing else (§6.1): the typed text, its
+/// `ctrl+l` clears the screen and nothing else: the typed text, its
 /// caret and its attachments stay, so `enter send` is still on offer.
 #[test]
 fn ctrl_l_clears_the_screen_and_keeps_the_input() {

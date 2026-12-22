@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use model::{DeferredCall, Usage};
 
-use super::{RunError, StreamBreak, ThinkingRecovery, TurnIncomplete};
+use super::{RunError, StreamBreak, ThinkingRecovery, TurnIncomplete, WatchReport};
 
 pub(super) mod sink;
 
@@ -18,7 +18,7 @@ pub enum RunEvent<O> {
     ToolStart {
         name: String,
         /// What a person sees of the call: the verb and target its tool
-        /// declares (design spec §9.6), never its raw id.
+        /// declares, never its raw id.
         label: model::ToolLabel,
         args: serde_json::Value,
         call_id: String,
@@ -35,7 +35,7 @@ pub enum RunEvent<O> {
     /// The model began writing a call to `name`: its arguments are still
     /// streaming, and `ToolStart` follows only once they are whole and the
     /// call is dispatched (never, when the run discards it). `verb` is the
-    /// verb the tool declares (design spec §9.6) when the name is one of the
+    /// verb the tool declares when the name is one of the
     /// run's own tools; `None` for an MCP tool, a tool that does not exist or
     /// a name the stream split. Sent once per call; any later event but a
     /// `UsageUpdate` ends it, the reply's `RequestCounted` at the latest.
@@ -139,6 +139,8 @@ pub enum RunEvent<O> {
         stop: Option<model::StopReason>,
         /// What the stream held when it broke during a tool call.
         broke: Option<StreamBreak>,
+        /// What the repeat watches saw of the stream.
+        watch: Option<Box<WatchReport>>,
     },
     /// Mid-stream usage update — forwarded from the provider so the UI
     /// can display live token counts in the "Working" indicator. Not
@@ -276,7 +278,7 @@ impl<O> RunEvent<O> {
             Deferred(value),
             RequestStart { n, model, sent },
             RequestEnd {
-                n, ending, usage, cache_reported, usage_reported, first_token_ms, stop, broke
+                n, ending, usage, cache_reported, usage_reported, first_token_ms, stop, broke, watch
             },
             UsageUpdate { input, output },
             RequestCounted { tokens, window, split },

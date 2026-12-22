@@ -1,4 +1,4 @@
-//! The answer and what stands around it (`app.md` §9.8, §9.9, §9.10): the
+//! The answer and what stands around it: the
 //! answer as Markdown in the app's own scale (`theme::text_view_style`),
 //! inline code on `raised`, fenced code in `surface` with syntax colours, the
 //! paths in it links; the footer; a notice; a problem.
@@ -88,7 +88,7 @@ pub(super) fn answer(
                 }),
             ),
         )
-        // The answer alone, at its end (§15).
+        // The answer alone, at its end.
         .child(div().flex_none().pb(px(1.)).child(copier.control(
             group,
             format!("copy-answer-{turn}-{at}").into(),
@@ -287,7 +287,7 @@ pub(super) fn files_changed(count: usize) -> String {
     format!("{count} file{} changed", if count == 1 { "" } else { "s" })
 }
 
-/// A line in `colour` after its icon (§9.9).
+/// A line in `colour` after its icon.
 pub(super) fn notice(glyph: Glyph, tokens: &Tokens, words: String, row_index: usize) -> AnyElement {
     h_flex()
         .id(("notice", row_index))
@@ -301,7 +301,7 @@ pub(super) fn notice(glyph: Glyph, tokens: &Tokens, words: String, row_index: us
         .into_any_element()
 }
 
-/// A problem block (§9.10): its icon and bold title in its colour, the
+/// A problem block: its icon and bold title in its colour, the
 /// cause under it.
 pub(super) fn problem(
     paint: &RowPaint,
@@ -365,7 +365,7 @@ pub(super) fn aside(
             ),
             row_index,
         ),
-        // The work's steps and lines are its work row's to say (§15), so the
+        // The work's steps and lines are its work row's to say, so the
         // footer keeps to its time and tokens.
         Block::Stats {
             in_tok,

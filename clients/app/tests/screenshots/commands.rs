@@ -1,4 +1,4 @@
-//! `/status`, `/clear`, `/copy` and `/skills` (`app.md` §10), headless: each
+//! `/status`, `/clear`, `/copy` and `/skills`, headless: each
 //! one runs from the composer, the palette and the menu bar, which all go
 //! through the one dispatcher, and says what the terminal says. The live flow
 //! (`live.rs`) runs them against a started agent too.

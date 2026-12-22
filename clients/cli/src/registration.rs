@@ -281,8 +281,8 @@ mod tests {
         }
     }
 
-    /// Every capability says how frontends show it (design spec §9.12, the
-    /// settings mockup): a short name in words, lower case, never its crate id (`io-local`); a
+    /// Every capability says how frontends show it (the settings
+    /// mockup): a short name in words, lower case, never its crate id (`io-local`); a
     /// one-line description in sentence case with no full stop; and a group.
     /// Every group but `Tools`, the default, is chosen by some capability.
     #[test]
@@ -316,10 +316,10 @@ mod tests {
         }
     }
 
-    /// Every tool the binary registers reads as proper English (design spec
-    /// §9.6): it declares a one-word verb in sentence case and a target its
-    /// schema can fill, and its step row, labelled as the agent labels a
-    /// call, never shows its raw id, whatever arguments it gets.
+    /// Every tool the binary registers reads as proper English: it declares a
+    /// one-word verb in sentence case and a target its schema can fill, and its
+    /// step row, labelled as the agent labels a call, never shows its raw id,
+    /// whatever arguments it gets.
     #[test]
     fn every_registered_tool_reads_as_a_verb_and_its_target() {
         use crate::turn::{render::block_to_lines, ToolStatus, TurnBlock};

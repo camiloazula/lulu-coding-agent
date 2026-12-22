@@ -2,7 +2,7 @@
 
 use super::{glyph, FACT_SEPARATOR};
 
-/// A problem a turn ends in (§9.10), for its title and the commands that
+/// A problem a turn ends in, for its title and the commands that
 /// fix it. Each frontend adds the cause and its own way to redo the turn
 /// (the TUI's `enter`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,7 +123,7 @@ impl TurnProblem {
     }
 
     /// What a frontend with buttons offers after this problem, first the one
-    /// to press (§9.10): the way to redo the turn where there is one
+    /// to press: the way to redo the turn where there is one
     /// ([`Self::redo`]), then one for each command of [`Self::hints`] that is
     /// an action (`/exit` is not).
     #[must_use]
@@ -163,7 +163,7 @@ impl TurnProblem {
         }
     }
 
-    /// The problem as plain text (§8: glyph and title, one line of cause,
+    /// The problem as plain text (glyph and title, one line of cause,
     /// then the way forward), for a frontend that draws no rows:
     ///
     /// ```text
@@ -199,7 +199,7 @@ impl TurnProblem {
     }
 }
 
-/// One thing a button after a problem does (§9.10): the same ways the TUI
+/// One thing a button after a problem does: the same ways the TUI
 /// offers as `enter` and as commands, worded for a button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
@@ -248,7 +248,7 @@ impl Way {
     }
 }
 
-/// `text` as a sentence (§8's one line of cause): its whitespace folded,
+/// `text` as a sentence (the one line of cause): its whitespace folded,
 /// its first letter upper case (a mixed-case first word, a name like `oMLX`,
 /// keeps its spelling), a full stop at the end.
 #[must_use]

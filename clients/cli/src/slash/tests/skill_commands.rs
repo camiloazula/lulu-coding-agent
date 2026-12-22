@@ -196,7 +196,7 @@ fn copy_hands_the_clipboard_a_scrubbed_last_response() {
 
 /// `/skills` runs the builtin even when the skills capability offers an
 /// agent command of the same name and an argument follows: the sheet opens
-/// at once and nothing waits on the agent (§10).
+/// at once and nothing waits on the agent.
 #[tokio::test]
 async fn skills_with_an_argument_opens_the_sheet_and_asks_the_agent_nothing() {
     let mut app = App::new(

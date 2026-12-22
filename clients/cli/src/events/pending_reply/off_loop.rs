@@ -1,4 +1,4 @@
-//! Blocking work on a thread of its own, answered as a message (§9.12).
+//! Blocking work on a thread of its own, answered as a message.
 //!
 //! The OS keyring can wait as long as the person does (a Keychain prompt), and
 //! the TUI's own reads of it (a key write, a config reload that hydrates keys)

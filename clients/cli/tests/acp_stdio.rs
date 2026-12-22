@@ -125,7 +125,7 @@ async fn a_session_that_cannot_run_a_command_says_so_before_the_first_reply() {
     }
 }
 
-/// A reject is the question card's `Deny, and tell Lulu why` (§9.11): the
+/// A reject is the question card's `Deny, and tell Lulu why`: the
 /// call fails and the turn stops, so the user says why next.
 #[tokio::test]
 async fn a_rejected_tool_call_fails_and_stops_the_turn() {
@@ -188,7 +188,7 @@ fn saved_sessions(home: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// `/aside <question>` (§9.17) is answered by the side agent: one message,
+/// `/aside <question>` is answered by the side agent: one message,
 /// the TUI's notice then the answer, from a request with no tools; it saves
 /// nothing. A turn first proves where sessions are saved; afterwards no
 /// saved session holds the question.

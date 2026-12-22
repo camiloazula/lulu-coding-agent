@@ -274,7 +274,7 @@ pub(super) fn approval() -> App {
 
 /// The shell card over the aside mockup's running turn: `!cargo test` ended
 /// while it ran, so it waits in the card with its output's last rows rather
-/// than landing between the agent's steps (§9.18).
+/// than landing between the agent's steps.
 pub(super) fn shell() -> App {
     let mut app = aside();
     app.dismiss_aside();
@@ -294,7 +294,7 @@ pub(super) fn shell() -> App {
     app
 }
 
-/// The typed screen (§9.1): your message as the input drew it, with a path, a
+/// The typed screen: your message as the input drew it, with a path, a
 /// paste chip and an image chip; an aside asked with a chip; and a `!cmd`
 /// being typed, in red.
 pub(super) fn typed() -> App {
@@ -316,7 +316,7 @@ pub(super) fn typed() -> App {
 }
 
 /// The aside mockup: a turn running, and a side question answered above the
-/// input without touching it (§9.17).
+/// input without touching it.
 pub(super) fn aside() -> App {
     let mut app = on_model(42);
     app.start_stream();

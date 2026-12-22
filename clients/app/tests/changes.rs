@@ -1,6 +1,6 @@
 //! The Changes tab keeps its list by the changes the agent tells
 //! (`AgentEvent::WorkingSetChanged`), not by asking `AgentOp::WorkingSet` each
-//! time it might have moved (`app.md` §14). A stand-in agent counts the ops
+//! time it might have moved. A stand-in agent counts the ops
 //! the window sends it.
 
 #![expect(clippy::unwrap_used, reason = "a test fails by panicking")]

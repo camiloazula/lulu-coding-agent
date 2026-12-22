@@ -34,14 +34,15 @@ around those facts.
 - **Small requests.** LULU's own instructions and its core tools come to about
   10 KB of every request. Other tools are listed by name and load when the
   model calls one, so the window goes to your code.
-- **A stable start.** What changes during a turn goes at the end of a request,
-  not the start, so your server can reuse its prompt cache.
+- **A stable start.** LULU keeps the start of each request the same where it
+  can and puts what changes at the end, so your server can reuse its prompt
+  cache.
 - **Knows your server.** LULU recognises Ollama, llama.cpp, LM Studio, vLLM,
   SGLang, oMLX, mlx_lm and Splash from their own answers. It reads the window
   the server enforces, or takes the one you set, and uses the engine's own
   setting for thinking where it has one.
-- **Fits the window.** Every request is sized to that window, with room for
-  the reply set aside first. A long tool result goes to a file, with an
+- **Fits the window.** Once the window is known, every request is sized to it,
+  with room for the reply set aside first. A long tool result goes to a file, with an
   excerpt left in its place, and a long session is summarised before the
   window fills.
 - **Answers from evidence.** LULU records what each turn read, changed and
@@ -55,9 +56,9 @@ or local.
 
 The same agent, three ways to use it.
 
-- **Desktop app (macOS).** Several sessions at once, grouped by project. Each
-  file the agent edits is listed for you to review, revert or commit. It is
-  the picture at the top, and you [build it](#the-desktop-app-macos) from source.
+- **Desktop app.** Several sessions at once, grouped by project. Each
+  file changed with the edit tools is listed for you to review, revert or
+  commit. Run `lulu-app`: it is the picture at the top.
 - **Terminal UI.** Run `lulu` in any project folder. `lulu -1 "explain src/main.rs"`
   answers once and exits.
 - **Editor, over ACP.** `lulu acp` serves any editor that speaks the Agent
@@ -78,7 +79,7 @@ LULU's tools and safeguards are capabilities, built in and listed under
 | --- | --- |
 | `io` | Reads, writes and edits files, searches text, and runs commands. |
 | `code` | Maps the symbols of a repository and searches code by its structure. |
-| `workspace-context` | Tells the model the folder, the branch, the languages and which guide to read (`AGENTS.md` or `CLAUDE.md`). |
+| `workspace-context` | Tells the model the date, the folder, the branch and which guide to read (`AGENTS.md` or `CLAUDE.md`). |
 | `memory` | Saves sessions and recalls earlier turns. |
 | `compaction` | Summarises older turns as the window fills. |
 | `tool-search` | Loads a tool when the model needs it. |
@@ -112,6 +113,7 @@ refused.
 ### Plugins
 
 Install one with `lulu plugin add <name>`, or [write your own](docs/plugins.md).
+These need Node.js.
 
 | Plugin | What it adds |
 | --- | --- |
@@ -133,31 +135,41 @@ repository, under MIT or Apache-2.0.
 
 ## Install
 
-LULU is built from source; there are no prebuilt binaries. With
-[Rust](https://rustup.rs) 1.99 or newer, on macOS or Linux:
+One command builds each from source, with [Rust](https://rustup.rs) 1.99 or
+newer. There are no ready-made downloads.
+
+The terminal UI and the editor server:
 
 ```bash
 cargo install --locked --git https://github.com/camiloazula/lulu-coding-agent lulu
 ```
 
-Then run `lulu` in a project:
+The desktop app:
+
+```bash
+cargo install --locked --git https://github.com/camiloazula/lulu-coding-agent lulu-app
+```
+
+Then run `lulu` or `lulu-app` in a project:
 
 1. `/provider` adds your model server. A local one needs no key.
 2. `/model` picks the model.
 3. `/mode` chooses how much it asks. It starts at `auto`, which runs what the
    guards find safe and asks about the rest.
-4. Type a request. `?` lists every key and command.
+4. Type a request. In the terminal, `?` lists every key and command.
 
-### The desktop app (macOS)
+On Linux the app needs the system libraries that the `apt-get install` line in
+[`ci.yml`](.github/workflows/ci.yml) names. On a Mac,
+[`just bundle`](CONTRIBUTING.md#the-app-bundle) builds `Lulu.app` from a clone,
+for the Dock and for notifications.
 
-It also needs [`just`](https://github.com/casey/just) and Xcode's command line
-tools:
+### Platforms
 
-```bash
-git clone https://github.com/camiloazula/lulu-coding-agent && cd lulu-coding-agent
-just bundle
-open target/bundle/Lulu.app
-```
+| | Terminal and editor | Desktop app |
+| --- | --- | --- |
+| macOS | yes | yes |
+| Linux | yes | builds and opens, tested mostly on macOS |
+| Windows | builds, but cannot run commands ([#924](https://github.com/camiloazula/lulu-coding-agent/issues/924)) | builds, not tested |
 
 ## Learn more
 
@@ -166,6 +178,7 @@ open target/bundle/Lulu.app
 - [Plugins](docs/plugins.md): add web search or a browser, or write your own.
 - [SDK](sdk/lulu-sdk/README.md): build your own agent on the same core,
   from a clone of this repository.
+- [Architecture](docs/architecture.md): how the pieces fit together.
 - [Security](SECURITY.md): what LULU guarantees, and how to report a problem.
 - [Contributing](CONTRIBUTING.md): build it, test it, send a change.
 

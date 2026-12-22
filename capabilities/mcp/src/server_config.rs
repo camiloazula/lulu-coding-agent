@@ -628,7 +628,7 @@ impl PluginFolders {
     }
 
     /// `Ok` when `command` and `cwd` stay where they belong, and the data
-    /// folder exists (§9.1: it exists before the server spawns); else what
+    /// folder exists (it must exist before the server spawns); else what
     /// the server's status says.
     pub(super) async fn check(&self, command: &str, cwd: Option<&Path>) -> Result<(), McpError> {
         if let Some(guard) = self.guard.clone() {

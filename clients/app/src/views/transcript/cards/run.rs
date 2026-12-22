@@ -1,4 +1,4 @@
-//! The shell card (`app.md` §9.18): the `!cmd` runs that ask whether to be
+//! The shell card: the `!cmd` runs that ask whether to be
 //! saved into the conversation. A row for each run with its size and `open
 //! in the pane`, the tail of the output of the latest one, and Save into the
 //! conversation (primary) or Skip. The tail is shown whether or not the run's

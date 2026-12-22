@@ -1,4 +1,4 @@
-//! The terminal's grid as one frame of drawing (`app.md` §14, The Terminal tab): what the
+//! The terminal's grid as one frame of drawing: what the
 //! emulator holds in cells, read once under its lock into rows of text, the
 //! styles that run along them, the fills behind them and where the cursor is,
 //! with every colour already resolved through the theme's palette. The view

@@ -1,4 +1,4 @@
-//! The composer (`app.md` §9.1): the text, one to eight rows, typed text in
+//! The composer: the text, one to eight rows, typed text in
 //! its colours (the TUI's rules, `agent::typed`), with the round send button
 //! at its right, which is a square Stop while a turn runs and grey under a
 //! question; the attachments on a row above the text; and under a `line`
@@ -51,7 +51,7 @@ pub(super) type Reserved = futures::future::Shared<
     futures::future::BoxFuture<'static, Result<String, Arc<AskError<SessionOpError>>>>,
 >;
 
-/// How long the first `esc` stays armed (tui.md §6.2).
+/// How long the first `esc` stays armed.
 const ESC_WINDOW: Duration = Duration::from_secs(2);
 /// How long the words of a saying stay in the tray.
 const SAY_FOR: Duration = Duration::from_secs(4);
@@ -461,7 +461,7 @@ impl SessionView {
         true
     }
 
-    /// `esc`, the ladder (tui.md §6.2, `agent::ladder`, the one the TUI walks):
+    /// `esc`, the ladder (`agent::ladder`, the one the TUI walks):
     /// close the palette, the meter's card, the file dialog, the lightbox or the
     /// popover; answer an open question with its safe choice, a
     /// deny; leave the shell card's runs out, then close the aside card; stop

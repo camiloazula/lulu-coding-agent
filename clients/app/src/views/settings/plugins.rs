@@ -1,4 +1,4 @@
-//! Settings › Plugins (`app.md` §10, `plugins.md`): the Agent Plugins the
+//! Settings › Plugins: the Agent Plugins the
 //! session in front finds, and the ones the registry offers, managed where
 //! the other settings are.
 //!

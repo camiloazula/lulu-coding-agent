@@ -4,7 +4,6 @@
 //! the guard against the loop they feed: edit after edit of one file, each
 //! failing, with no fresh read between. Every rule keys on the tool's
 //! identity and the path it names, never on a frontend.
-//! See `docs/design/weak-model-guards.md`, "Results a later step made wrong".
 
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};

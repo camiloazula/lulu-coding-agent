@@ -121,7 +121,7 @@ impl Capability for LocalIo {
 
     /// The variable a provider's `api_key_env` names is a credential too, and
     /// the sandbox's settings apply to every session's next command: a safety
-    /// boundary is the user's, not one session's (`docs/design/sandbox.md`).
+    /// boundary is the user's, not one session's.
     fn configure(&self, cfg: &config::Config) {
         self.inner.set_secret_env(cfg.secret_env_vars());
         self.inner.set_sandbox(sandbox::Settings::from_config(cfg));

@@ -1,9 +1,8 @@
-//! The Approval and States boards (`app.md` §11, §9.10, §9.11, §9.17,
-//! §9.18), headless, from scripted sessions; and what the cards do: a
-//! question answered through the permission capability's op, a denied edit
-//! settled as `Denied by you`, a saved `!cmd` going with the next message as
-//! the TUI sends it, an aside kept or dismissed, the esc ladder in the spec's
-//! order, and the buttons after a problem.
+//! The Approval and States boards, headless, from scripted sessions; and what
+//! the cards do: a question answered through the permission capability's op, a
+//! denied edit settled as `Denied by you`, a saved `!cmd` going with the next
+//! message as the TUI sends it, an aside kept or dismissed, the esc ladder in
+//! its order, and the buttons after a problem.
 use crate::Settle as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

@@ -1,5 +1,5 @@
 //! The colour picker's colour model: a colour as a hue, a saturation and a
-//! value (`docs/design/app.md` §4, Adjustments), and what a place on the
+//! value, and what a place on the
 //! picker's two surfaces means. The picker's view (`views/settings/picker.rs`)
 //! names no colour; it asks for one here.
 //!

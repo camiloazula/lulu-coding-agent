@@ -1,4 +1,4 @@
-//! The colour presets of the desktop app (`docs/design/app.md` §4): for each,
+//! The colour presets of the desktop app: for each,
 //! the nineteen colours of a dark set and of a light set, the accents it
 //! offers, its name, and the swatch that stands for it in a list.
 //!
@@ -7,7 +7,7 @@
 //! nothing else: every list and every test goes over [`ThemePreset::ALL`].
 #![expect(
     clippy::unreadable_literal,
-    reason = "each colour reads as `app.md` §4 writes it, `#rrggbb`"
+    reason = "each colour reads as a designer writes it, `#rrggbb`"
 )]
 
 use agent::config::ThemePreset;
@@ -49,12 +49,12 @@ pub struct Swatch {
     pub accent: Colour,
 }
 
-/// `value` as `#rrggbb`, so a table reads as `app.md` §4 writes it.
+/// `value` as `#rrggbb`, so a table reads as a designer writes it.
 const fn hex(value: u32) -> Hex {
     Hex::new(value)
 }
 
-/// Lulu's own colours: `app.md` §4's table, the Dark and Light columns.
+/// Lulu's own colours, dark and light.
 const LULU: PresetEntry = PresetEntry {
     name: "Lulu",
     dark: ModeColours {
@@ -123,8 +123,8 @@ const LULU: PresetEntry = PresetEntry {
     ],
 };
 
-/// Tokyo Night's colours (`app.md` §4): the Tokyo Night and Tokyo Night Light
-/// themes, the mapping of §1.3.
+/// Tokyo Night's colours: the Tokyo Night and Tokyo Night Light
+/// themes, mapped onto the roles.
 const TOKYO_NIGHT: PresetEntry = PresetEntry {
     name: "Tokyo Night",
     dark: ModeColours {
@@ -203,9 +203,8 @@ const TOKYO_NIGHT: PresetEntry = PresetEntry {
     ],
 };
 
-/// Catppuccin's colours (`app.md` §4): Mocha and Latte, the mapping of §1.3.
-/// Latte's green, yellow and peach are stepped to 3:1 on `base`, as the plan
-/// marks them.
+/// Catppuccin's colours: Mocha and Latte, mapped onto the roles.
+/// Latte's green, yellow and peach are stepped to 3:1 on `base`.
 const CATPPUCCIN: PresetEntry = PresetEntry {
     name: "Catppuccin",
     dark: ModeColours {
@@ -284,7 +283,7 @@ const CATPPUCCIN: PresetEntry = PresetEntry {
     ],
 };
 
-/// Flexoki's colours (`app.md` §4): Dark and Light, the mapping of §1.3.
+/// Flexoki's colours: Dark and Light, mapped onto the roles.
 /// Magenta is the accent because no role uses it.
 const FLEXOKI: PresetEntry = PresetEntry {
     name: "Flexoki",

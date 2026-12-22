@@ -1,4 +1,4 @@
-//! The Palette and Help sheet boards (`app.md` §11), headless: `⌘K` over
+//! The Palette and Help sheet boards, headless: `⌘K` over
 //! `mo`, the keys that reach the palette and Help, and the Help sheet's
 //! four sections. Each render goes to `target/screenshots/` for review.
 use std::path::Path;

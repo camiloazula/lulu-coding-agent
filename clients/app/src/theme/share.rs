@@ -1,4 +1,4 @@
-//! A look as one line of text (`docs/design/app.md` §4): what Settings ›
+//! A look as one line of text: what Settings ›
 //! Appearance copies to the clipboard and imports from it, so a theme can be
 //! sent to someone, kept in a note or checked into a dotfiles repository.
 //!

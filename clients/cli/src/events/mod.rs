@@ -52,10 +52,10 @@ pub(crate) async fn agent_reply<T>(rx: tokio::sync::oneshot::Receiver<T>) -> Res
 
 /// The user's typed prompts, chronological, pulled from a loaded session's
 /// messages for seeding the input history: the words of each turn as
-/// `agent::turn::saved_turn` reads them, never an image or a saved `!cmd` run
-/// (§9.18), and no tool result, assistant or system message. Note a prompt
-/// that used `@file` mentions is stored post-expansion, so its recalled form
-/// is what was actually sent, not the raw `@` shorthand.
+/// `agent::turn::saved_turn` reads them, never an image or a saved `!cmd` run,
+/// and no tool result, assistant or system message. Note a prompt that used
+/// `@file` mentions is stored post-expansion, so its recalled form is what was
+/// actually sent, not the raw `@` shorthand.
 fn session_user_prompts(messages: &[Message]) -> Vec<String> {
     agent::turn::saved_turn::turns(messages)
         .into_iter()
@@ -264,7 +264,7 @@ fn on_paste(app: &mut App, pasted: String) -> ControlFlow<()> {
         //
         // A pure image-file drop becomes a structured attachment +
         // an `[Image #N]` chip rather than a raw path, and a long text
-        // a `[Pasted text #N · …]` chip (§9.1); anything else (short
+        // a `[Pasted text #N · …]` chip; anything else (short
         // text, mixed text+path, multi-file) inserts verbatim and, for
         // paths, is still picked up by `@`/bare-path expansion.
         app.paste_into_input(&pasted);
@@ -298,7 +298,7 @@ where
 
 /// A spawned `!cmd` shell escape ended: printed now between turns,
 /// held in the shell card during one, and asking either way to be
-/// saved into the conversation or skipped (§9.18). Draining
+/// saved into the conversation or skipped. Draining
 /// extras coalesces a burst.
 fn on_shell_end(
     app: &mut App,
@@ -388,13 +388,13 @@ fn on_tick(app: &mut App, senders: &LoopSenders) -> ControlFlow<()> {
 /// viewport is sized to the live area as the flush leaves it BEFORE anything
 /// is printed: chrome that grew (the live line appearing) claims its rows
 /// first, so nothing printed lands in rows it would then wipe; a block that
-/// left the live area (streamed text whose block closed, §9.8) gives its rows
+/// left the live area (streamed text whose block closed) gives its rows
 /// back first, so it is printed where it was drawn. The sizing reads an open
 /// sheet's rows first: a model list that came in makes it taller.
 ///
-/// While the detail view is open it is drawn on the alternate screen instead
-/// (§2, §9.15), and nothing is printed: what settles meanwhile waits, and is
-/// printed into scrollback once the view closes and the main screen is back.
+/// While the detail view is open it is drawn on the alternate screen instead,
+/// and nothing is printed: what settles meanwhile waits, and is printed into
+/// scrollback once the view closes and the main screen is back.
 fn flush_and_draw<B>(terminal: &mut InlineTerminal<B>, app: &mut App) -> Result<()>
 where
     B: ratatui::backend::Backend<Error = io::Error> + io::Write,

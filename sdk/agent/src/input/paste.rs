@@ -1,4 +1,4 @@
-//! Long pastes in the input (tui.md §9.1, app.md §9.1), the same in every
+//! Long pastes in the input, the same in every
 //! frontend. A paste over the threshold is held apart and the buffer shows a
 //! chip, `[Pasted text #3 · 212 lines]`, in its place; the chip is swapped
 //! back for the text when the message is sent. The chip is plain buffer text,

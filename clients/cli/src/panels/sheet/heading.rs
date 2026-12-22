@@ -16,7 +16,7 @@ use crate::ui_text::display_width;
 /// Between tabs.
 const TAB_GAP: &str = "   ";
 
-/// Where a sheet's changes go, stated on its title row (§8).
+/// Where a sheet's changes go, stated on its title row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Scope {
     /// The user-global config file.
@@ -26,12 +26,12 @@ pub(crate) enum Scope {
     SavedWithKeys,
     /// The saved sessions (`StorageDirs::sessions` under `lulu_home`).
     Sessions,
-    /// Nothing: the sheet shows what is, or runs a command (§10's
+    /// Nothing: the sheet shows what is, or runs a command (the
     /// read-only sheets).
     ReadOnly,
-    /// What a picker lists from: the file picker's workspace (§9.14).
+    /// What a picker lists from: the file picker's workspace.
     Folder(String),
-    /// No words beside the title: the `/` palette (§9.13), titled after
+    /// No words beside the title: the `/` palette, titled after
     /// the group it lists first.
     Unnamed,
 }
@@ -69,7 +69,7 @@ pub(super) struct Heading {
     pub(super) trail: Vec<String>,
     pub(super) tabs: Vec<String>,
     pub(super) tab: usize,
-    /// No title row (nor the gap under it): the palette (§9.13).
+    /// No title row (nor the gap under it): the palette.
     pub(super) untitled: bool,
 }
 
@@ -88,7 +88,7 @@ impl Heading {
             } else {
                 Span::styled(above.clone(), Style::default().fg(theme.hint))
             });
-            // §9.13 and the form mockup separate a trail with the focus
+            // The palette and the form mockup separate a trail with the focus
             // mark's symbol: `Settings  ›  Integrations`.
             title.push(Span::styled(
                 format!("  {}  ", Glyph::Focus.as_str()),
@@ -122,7 +122,7 @@ impl Heading {
     }
 
     /// The tab names apart; the active one in accent, bold and underlined
-    /// (the one underline §4 allows). Too narrow for every tab (§7), the row
+    /// (the one underline the design allows). Too narrow for every tab, the row
     /// shows the tabs around the active one, and `…` where others are left
     /// out.
     pub(super) fn tabs_line(&self, width: usize) -> Line<'static> {
@@ -194,7 +194,7 @@ impl Heading {
 }
 
 impl Sheet {
-    /// Without the title row and its gap (the palette, §9.13).
+    /// Without the title row and its gap (the palette).
     pub(crate) fn untitled(mut self) -> Self {
         self.heading.untitled = true;
         self

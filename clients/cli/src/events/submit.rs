@@ -59,10 +59,10 @@ pub(crate) async fn submit_input(
     images: Vec<Part>,
 ) -> SlashAction {
     let trimmed = text.trim();
-    // What the model and a `!cmd` get: each paste chip swapped for its text
-    // (§9.1); a slash command gets its arguments back in `run_slash`. What
-    // kind of message it is, and what the transcript shows, stay with the
-    // chips, so a pasted `/etc/hosts` is never taken for a command.
+    // What the model and a `!cmd` get: each paste chip swapped for its text; a
+    // slash command gets its arguments back in `run_slash`. What kind of
+    // message it is, and what the transcript shows, stay with the chips, so a
+    // pasted `/etc/hosts` is never taken for a command.
     let expanded = app.expand_pastes(&text);
     // A leading '/' is a slash command when its verb is one lulu dispatches
     // (`slash::is_known_verb`, the same set as `run_slash`), or when it is a
@@ -85,7 +85,7 @@ pub(crate) async fn submit_input(
     // start with a slash: fall through to chat.
 
     // Attachment-free !cmd: run the shell command locally. Its output asks
-    // to be saved into the conversation or skipped (`app::shell`, §9.18);
+    // to be saved into the conversation or skipped (`app::shell`);
     // with an attachment, the full submission falls through
     // to chat so content is never discarded silently. We do NOT round-trip
     // an attachment-free command through the model. The user typed the command

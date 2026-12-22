@@ -1,4 +1,4 @@
-//! `/sandbox` (§10, `docs/design/sandbox.md`): the OS sandbox the model's
+//! `/sandbox`: the OS sandbox the model's
 //! commands run in, on or off, and each of its switches. What it takes, does
 //! and says is here, once; a frontend opens its own Settings page (Security,
 //! `commands::security`) for the bare command and saves through its own

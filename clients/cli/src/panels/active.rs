@@ -27,7 +27,7 @@ pub(crate) enum ActivePanel {
     Session(SessionsSheet),
     Skills(SkillsSheet),
     Plugins(PluginsSheet),
-    /// The `ctrl+k` palette (§9.13).
+    /// The `ctrl+k` palette.
     Palette(PaletteSheet),
 }
 

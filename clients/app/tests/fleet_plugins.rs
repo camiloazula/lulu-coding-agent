@@ -38,7 +38,7 @@ const ARGV: &str = "mcp__pages__argv";
 const LIMIT: Duration = Duration::from_mins(2);
 
 fn main() {
-    // First, as in the app's own `main` (`docs/design/sandbox.md`).
+    // First, as in the app's own `main`.
     lulu_sdk::capabilities::io::sandbox::enter();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("serve") {

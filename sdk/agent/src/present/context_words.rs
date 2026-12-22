@@ -139,7 +139,7 @@ pub fn model_fact_summary(facts: &crate::bundle::model_facts::ModelFacts) -> Str
     format!("{engine}{FACT_SEPARATOR}{window}")
 }
 
-/// The row under the context meter's card (§9.19) that opens the context
+/// The row under the context meter's card that opens the context
 /// page of the settings.
 pub const CONTEXT_DETAILS: &str = "Context details…";
 

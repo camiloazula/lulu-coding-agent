@@ -13,8 +13,8 @@ use crate::ui_text::display_width;
 
 /// Between the label column and a row's description.
 pub(super) const LABEL_GAP: usize = 2;
-/// The widest the label column grows; a longer label overflows it (design
-/// spec §9.12). The one 32: the sessions sheet cuts its titles to it.
+/// The widest the label column grows; a longer label overflows it. The one 32:
+/// the sessions sheet cuts its titles to it.
 pub(crate) const MAX_LABEL: usize = 32;
 /// The widths every row lines up on.
 #[derive(Clone, Copy, Debug)]
@@ -72,7 +72,7 @@ pub(super) fn label_spans(row: &Row, width: usize, style: Style) -> Vec<Span<'st
     spans
 }
 
-/// A row's value column (§9.12).
+/// A row's value column.
 pub(super) fn value_spans(row: &Row) -> Vec<Span<'static>> {
     let theme = theme();
     let text = Style::default().fg(theme.text);

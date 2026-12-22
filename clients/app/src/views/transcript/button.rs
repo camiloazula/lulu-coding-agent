@@ -1,5 +1,5 @@
 //! The small controls of the transcript: an icon-only button with its
-//! accessible label (`app.md` §5), and a path that opens in the editor.
+//! accessible label, and a path that opens in the editor.
 
 use std::path::{Path, PathBuf};
 
@@ -50,7 +50,7 @@ pub(in crate::views) fn icon_button(
 /// How long a copy control shows its tick.
 const COPIED_FOR: std::time::Duration = std::time::Duration::from_millis(1500);
 
-/// What draws a part's copy control (`app.md` §15): every part of a turn you
+/// What draws a part's copy control: every part of a turn you
 /// can see (your message, an answer, its fenced code, a step's target, a
 /// thought) copies on its own, from a control at its end that shows under
 /// the pointer. It holds what the control needs and nothing that cannot

@@ -1,4 +1,4 @@
-//! The sidebar (`app.md` §7): 260 px of `sunk`, or as wide as its right edge
+//! The sidebar: 260 px of `sunk`, or as wide as its right edge
 //! was dragged (200 to 420 px, [`edge`]), running to the window's top edge,
 //! the window controls in its top row with the sidebar's toggle, Back and
 //! Forward after them, a search over every session's title and transcript,
@@ -129,7 +129,7 @@ fn top_row(
         .child(TopRow::moves_window(row, cx).test_support().child(content))
 }
 
-/// The sidebar floating over the window (§7), where the window is too narrow
+/// The sidebar floating over the window, where the window is too narrow
 /// for it beside the session: the same sidebar, as wide as its edge was
 /// dragged, over a layer that closes it on a press outside it. `esc` closes
 /// it too, unless the search holds words (the field clears them first).
@@ -325,7 +325,7 @@ fn gap(at: usize) -> impl IntoElement {
         .h(px(10.))
 }
 
-/// The sidebar's right edge (§7): a 6 px zone over the rule between it and the
+/// The sidebar's right edge: a 6 px zone over the rule between it and the
 /// centre column, under the title row so it never takes a press that moves the
 /// window. Held and dragged it sets the sidebar's width; a double click puts
 /// it back to [`WIDTH`]. The shell draws it over both columns, so the half

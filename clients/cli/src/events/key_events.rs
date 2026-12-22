@@ -2,7 +2,7 @@
 //!
 //! Every key is resolved through the [`Keymap`] of the context that has the
 //! keyboard ([`keymap`]), the same value the hint rows are drawn from, and
-//! `esc` walks the esc ladder ([`escape_step`], design spec §6.2).
+//! `esc` walks the esc ladder ([`escape_step`]).
 
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -12,7 +12,7 @@ use crate::keymap::{Action, Context, InputState, Key, Keymap};
 use crate::panels::{ActivePanel, PanelAction};
 use crate::slash::{cmd_focus, cmd_matches};
 
-/// What `enter resume` sends after a turn stopped before finishing (§9.10):
+/// What `enter resume` sends after a turn stopped before finishing:
 /// the next message resumes the turn whatever its words.
 pub(crate) use agent::ladder::RESUME_MESSAGE;
 
@@ -24,7 +24,7 @@ pub(crate) enum KeyAction {
     Submit(String),
     CyclePermissions,
     /// A panel raised a notice (a guard), or, `failed`, an error (a
-    /// validation failure): §9.9's `→` row, or `✗`.
+    /// validation failure): a notice's `→` row, or `✗`.
     Notice {
         text: String,
         failed: bool,
@@ -35,10 +35,10 @@ pub(crate) enum KeyAction {
     /// inner [`PanelAction`] once. Replaces the old panel-parallel variants.
     Panel(PanelAction),
     /// Wipe the entire terminal screen and rebuild the inline TUI from
-    /// scratch at row 0. `ctrl+l` (§6.1), the conventional "clear screen" of
+    /// scratch at row 0. `ctrl+l`, the conventional "clear screen" of
     /// bash/zsh/readline; the input is untouched.
     ClearScreen,
-    /// `ctrl+k`: open the palette on everything (§9.13). The run loop lists
+    /// `ctrl+k`: open the palette on everything. The run loop lists
     /// the recent sessions first, which is why it is not opened here.
     OpenPalette,
     /// `y` in the detail view: hand the step's content to the clipboard.
@@ -47,16 +47,16 @@ pub(crate) enum KeyAction {
     /// User answered the interactive approval prompt. Routed to the agent
     /// as `AgentOp::ApprovalResponse` so the paused tool call resumes
     /// (allow) or is denied; a deny also stops the turn, so the user can
-    /// tell Lulu why (§9.11).
+    /// tell Lulu why.
     RespondApproval {
         approval_id: u64,
         answer: agent::ApprovalAnswer,
     },
-    /// The user confirmed a destructive action (§9.11).
+    /// The user confirmed a destructive action.
     Confirm(crate::app::question::Confirmed),
 }
 
-/// What `esc` does now: the first step of the esc ladder (spec §6.2) that
+/// What `esc` does now: the first step of the esc ladder that
 /// applies, and nothing else.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Escape {
@@ -74,7 +74,7 @@ pub(crate) enum Escape {
     Deny,
     /// Step 3: answer the open confirmation with its safe choice.
     Keep,
-    /// Step 4: leave the shell card's runs out of the conversation (§9.18).
+    /// Step 4: leave the shell card's runs out of the conversation.
     /// The turn goes on.
     Shell,
     /// Step 4: close the aside card. The turn goes on.
@@ -268,7 +268,7 @@ fn route_key(app: &mut App, key: KeyEvent) -> KeyAction {
     match action {
         Action::Quit => KeyAction::Quit,
         Action::Interrupt => interrupt(app),
-        // The screen only (§6.1): the typed text, its attachments and any
+        // The screen only: the typed text, its attachments and any
         // open list stay; `ctrl+c` clears the input.
         Action::ClearScreen => KeyAction::ClearScreen,
         Action::Detail => {
@@ -340,7 +340,7 @@ fn escape(app: &mut App) -> KeyAction {
     }
 }
 
-/// The detail view's keys (§9.15): scroll, step, search, copy.
+/// The detail view's keys: scroll, step, search, copy.
 fn detail_action(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
     match action {
         Action::Scroll => app.scroll_detail(Key::DOWN.matches(key)),
@@ -403,7 +403,7 @@ fn answer_approval(app: &mut App, choice: ApprovalChoice) -> KeyAction {
     }
 }
 
-/// `ctrl+c`, the same in every context (§6.1): stop the running turn, which
+/// `ctrl+c`, the same in every context: stop the running turn, which
 /// also withdraws the question it waits on; on an idle, empty input, a second
 /// press within the window quits. An open sheet stays open.
 fn interrupt(app: &mut App) -> KeyAction {
@@ -459,7 +459,7 @@ fn route_panel_key(app: &mut App, key: KeyEvent) -> KeyAction {
     // reaches the MCP servers mid-turn too. Do not let it edit config or
     // reconcile global MCP clients while an in-flight tool call may still
     // be using them. Keys that only move about still work: `esc` goes back
-    // one level (§6.2), `←` `→` switch tab.
+    // one level, `←` `→` switch tab.
     if app.turn.is_streaming && app.panel.edits_mcp() && !only_moves(app, key) {
         return KeyAction::Notice {
             text: "Finish or cancel the current turn before changing MCP connections.".to_string(),
@@ -531,7 +531,7 @@ fn config_mutating_panel(panel: &ActivePanel) -> bool {
     )
 }
 
-/// The file picker's keys (§9.14); typing is handled with the input's.
+/// The file picker's keys; typing is handled with the input's.
 fn pick_file(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
     match action {
         Action::Move if key.code == KeyCode::Up => {

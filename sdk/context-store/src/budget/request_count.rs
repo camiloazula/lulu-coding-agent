@@ -1,5 +1,5 @@
 //! How big a request really is: lulu's estimate, corrected by what the
-//! server last reported (`docs/design/engines.md`, "Counting").
+//! server last reported.
 //!
 //! The estimate ([`model::estimate`]) is a byte count scaled by a fixed rate.
 //! Every response reports the true prompt size of the request it answered,
@@ -49,9 +49,8 @@ pub enum Observed {
     /// size as the server counted it.
     Counted { tokens: usize },
     /// The server read far less than lulu sent: it cut the conversation
-    /// silently, as some engines do (`docs/design/engines.md`, "Silent
-    /// truncation"). `expected` is lulu's count of what it sent, `reported`
-    /// what was read. A cut teaches the ratio nothing.
+    /// silently, as some engines do. `expected` is lulu's count of what it
+    /// sent, `reported` what was read. A cut teaches the ratio nothing.
     Cut { expected: usize, reported: usize },
 }
 

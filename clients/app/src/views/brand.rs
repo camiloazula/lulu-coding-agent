@@ -1,4 +1,4 @@
-//! Lulu's mark (`app.md` §4): the round neuron with two eyes, drawn in the
+//! Lulu's mark: the round neuron with two eyes, drawn in the
 //! window as the app icon draws it. GPUI paints an SVG as a one-colour mask
 //! tinted by the text colour, so the mark is three stacked layers in one box,
 //! each its own small drawing in `assets/brand/` (the outline, the body laid

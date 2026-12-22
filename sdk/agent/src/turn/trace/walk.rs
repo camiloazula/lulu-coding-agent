@@ -1,4 +1,4 @@
-//! The walk (`docs/design/app.md` §14, §16): one reading order over the
+//! The walk: one reading order over the
 //! trace, every place a reader can land on, so the detail view's previous and
 //! next, a canvas's arrows and the place it says (`7 of 27 · turn 2`) all go
 //! through the same sequence.

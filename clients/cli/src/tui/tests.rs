@@ -104,7 +104,7 @@ fn a_turn_that_just_started_reads_zero_seconds() {
     assert_eq!(working_elapsed(None), "");
 }
 
-/// §7's width tiers: 100 and up full, 60 to 99 compact, under 60 minimal.
+/// The width tiers: 100 and up full, 60 to 99 compact, under 60 minimal.
 #[test]
 fn the_width_tiers_break_at_100_and_60_columns() {
     assert_eq!(WidthTier::of(120), WidthTier::Full);
@@ -504,7 +504,7 @@ fn a_blank_text_tail_reserves_only_one_separator_before_working() {
     assert_eq!(layout.height_of(Section::WorkingSep), 1);
 }
 
-/// Assistant text streams into the live area (§9.8): the block still being
+/// Assistant text streams into the live area: the block still being
 /// written is the Active section, one blank row from the thought printed
 /// above it and one from the live line.
 #[test]
@@ -691,7 +691,7 @@ fn a_short_screen_keeps_the_asides_question() {
 
 /// Short of rows, the reasoning's live tail gives up its oldest rows first:
 /// the `✻ Thinking…` row and the newest reasoning stay, and with one row
-/// left only the `Thinking…` row does (§7).
+/// left only the `Thinking…` row does.
 #[test]
 fn the_reasoning_tail_gives_up_its_rows_before_the_thinking_row() {
     use ratatui::buffer::Buffer;
@@ -728,7 +728,7 @@ fn the_reasoning_tail_gives_up_its_rows_before_the_thinking_row() {
 }
 
 /// The light enters a word on the left one cell a frame, leaves on the
-/// right, then rests before the next sweep (§7).
+/// right, then rests before the next sweep.
 #[test]
 fn the_light_sweeps_a_word_then_rests() {
     let bands: Vec<_> = (0..10).map(|frame| glint_band(7, frame)).collect();

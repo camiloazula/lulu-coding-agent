@@ -1,4 +1,4 @@
-//! What the Trace plane paints rather than lays out (`app.md` §16): the
+//! What the Trace plane paints rather than lays out: the
 //! ground's dot grid, which moves with the plane so a drag is felt, the
 //! edges as curves from an out port to an in port, and the ports over the
 //! cards. Nothing here moves on a frame of its own: the dash on the edge

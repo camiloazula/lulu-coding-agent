@@ -1,18 +1,17 @@
-//! Starting sessions (`app.md` §13): opening a saved session (in front if it
+//! Starting sessions: opening a saved session (in front if it
 //! is open, else on an agent started in its folder, with its turns put back),
 //! a new session in a workspace or in a worktree made for it, and what a
 //! session is given as it comes: its saved turns, or its starters.
 //!
-//! The welcome's setup row asks the window for another place to begin
-//! (`app.md` §9.16): another workspace, or a worktree of this one, or back to
-//! a plain session. The empty session being set up is replaced by the session
-//! that starts in that place: what is typed in it when the new one is there,
-//! its images and long pastes too, goes along, and the empty one is closed
-//! behind, with its clean worktree if it had one (`take_slots` leaves a
-//! worktree whose session saved nothing nobody's, and `abandon_all` removes it
-//! with its branch). One move from a session is on its way at a time. Also
-//! what the window tells the session in front about it: where it could begin
-//! ([`Setup`]).
+//! The welcome's setup row asks the window for another place to begin: another
+//! workspace, or a worktree of this one, or back to a plain session. The empty
+//! session being set up is replaced by the session that starts in that place:
+//! what is typed in it when the new one is there, its images and long pastes
+//! too, goes along, and the empty one is closed behind, with its clean worktree
+//! if it had one (`take_slots` leaves a worktree whose session saved nothing
+//! nobody's, and `abandon_all` removes it with its branch). One move from a
+//! session is on its way at a time. Also what the window tells the session in
+//! front about it: where it could begin ([`Setup`]).
 
 use std::collections::HashSet;
 use std::path::PathBuf;

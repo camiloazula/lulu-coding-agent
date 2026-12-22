@@ -1,4 +1,4 @@
-//! The sheet (design spec §9.12) drawn into a buffer: its box, title row,
+//! The sheet drawn into a buffer: its box, title row,
 //! tabs, filter, every row kind, the field editor, the question, scrolling,
 //! and the four settings sheets on it.
 

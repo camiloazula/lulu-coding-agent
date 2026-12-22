@@ -78,7 +78,7 @@ pub(crate) struct Servers {
 }
 
 /// The entries of `bytes`, the text of an `mcp.json` [`check`] passed, judged
-/// one by one by the spec's §7.2 and §9.2 for the plugin `plugin` whose folder
+/// one by one by the Agent Plugins rules for the plugin `plugin` whose folder
 /// is `root` and whose data folder is `data`.
 ///
 /// Nothing here starts a process or opens a connection: a server that cannot
@@ -212,7 +212,7 @@ fn stdio(
         Some(_) => return Err(McpEntryError::CommandNotString),
         None => return Err(McpEntryError::NoCommand),
     };
-    // §9.2: placeholders are never expanded in `command`.
+    // Placeholders are never expanded in `command`.
     let command = command_of(command, root)?;
     let args = match map.get("args") {
         Some(value) => strings(value, "args")?,
@@ -238,7 +238,7 @@ fn stdio(
             env.insert(key, expand(&text, &root_text, &data_text));
         }
     }
-    // §9.1: the plugin's own folders reach every process it runs.
+    // The plugin's own folders reach every process it runs.
     env.insert("PLUGIN_ROOT".to_owned(), root_text.clone().into_owned());
     env.insert("PLUGIN_DATA".to_owned(), data_text.clone().into_owned());
     let cwd = match map.get("cwd") {
@@ -369,7 +369,7 @@ fn inside(base: &Path, relative: &str) -> Result<PathBuf, InsideError> {
     Ok(path)
 }
 
-/// `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` replaced in one pass (§9.2): text a
+/// `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` replaced in one pass: text a
 /// replacement brings in is not scanned again, and any other `${...}` stays as
 /// written.
 fn expand(text: &str, root: &str, data: &str) -> String {

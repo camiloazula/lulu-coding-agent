@@ -1,4 +1,4 @@
-//! The sheet (design spec §9.12): the one component for every setting,
+//! The sheet: the one component for every setting,
 //! picker and list. A title row that states the scope, optional tabs, an
 //! optional filter, rows of six kinds (optionally grouped), a detail line
 //! for the focused row and a hint row drawn from its keymap. It keeps the
@@ -46,13 +46,13 @@ mod tests;
 const MAX_LIST_ROWS: usize = 12;
 
 /// The share of the screen's rows a sheet takes at most, in percent
-/// (§9.12's layout rule; not a context-budget threshold).
+/// (a layout rule, not a context-budget threshold).
 const SCREEN_SHARE_PERCENT: u32 = 60;
 
 /// The list rows a sheet keeps on a short screen: when its share of the
 /// screen cannot hold them beside its other parts, it takes the whole live
-/// area instead (§9.12); and while its list cannot show them, it gives up
-/// its blank rows and its rule first (§7).
+/// area instead; and while its list cannot show them, it gives up
+/// its blank rows and its rule first.
 const SHORT_LIST_ROWS: usize = 5;
 
 /// A sheet's share of a screen of `screen` rows: [`SCREEN_SHARE_PERCENT`].
@@ -102,7 +102,7 @@ enum Item<'a> {
     Group(&'a str),
     Row(&'a Row),
     /// One blank row: between groups, and above a destructive action that
-    /// follows other rows (§9.12's rhythm).
+    /// follows other rows (the sheet's rhythm).
     Gap,
 }
 
@@ -370,7 +370,7 @@ impl Sheet {
     /// `rows` with a heading before each change of group and, with `gaps`,
     /// one blank row before each change of group and before a destructive
     /// action that follows other rows (the form mockup sets `Delete this
-    /// server` apart). A short sheet draws them without `gaps` (§7).
+    /// server` apart). A short sheet draws them without `gaps`.
     fn items<'a>(rows: impl IntoIterator<Item = &'a Row>, gaps: bool) -> Vec<Item<'a>> {
         let destructive = |row: &Row| row.kind == RowKind::Action { destructive: true };
         let mut items = Vec::new();
@@ -413,7 +413,7 @@ impl Sheet {
         self.height_with_list(MAX_LIST_ROWS)
     }
 
-    /// The rows this sheet asks for on a screen of `screen_rows` (§9.12): at
+    /// The rows this sheet asks for on a screen of `screen_rows`: at
     /// most [`SCREEN_SHARE_PERCENT`] of it. On a short screen, where that
     /// share cannot hold every part of the sheet and [`SHORT_LIST_ROWS`] of
     /// its list, it asks for all of its rows instead, and the live area gives
@@ -427,7 +427,7 @@ impl Sheet {
         }
     }
 
-    /// Whether a screen of `screen_rows` is short for this sheet (§7): its
+    /// Whether a screen of `screen_rows` is short for this sheet: its
     /// share cannot hold [`short_height`](Self::short_height). `None`: no
     /// screen is known, so it is not.
     fn is_short_on(&self, screen_rows: Option<u16>) -> bool {
@@ -438,7 +438,7 @@ impl Sheet {
     /// for it: its borders, its title and the blank row under it (unless
     /// [untitled](Self::untitled)), tabs, filter, [`SHORT_LIST_ROWS`] of its
     /// list, the detail line and the hint row. Its other blank rows and the
-    /// rule are the first things it gives up (§7), so they count for none.
+    /// rule are the first things it gives up, so they count for none.
     fn short_height(&self) -> u16 {
         let list = Self::items(self.list.rows(), false)
             .len()
@@ -451,7 +451,7 @@ impl Sheet {
     }
 
     /// The rows this sheet keeps on a screen of `screen_rows` before the
-    /// live area's other parts give up theirs (§7): on a short screen all it
+    /// live area's other parts give up theirs: on a short screen all it
     /// asks for, so it takes the whole live area; otherwise, capped at its
     /// share, what it needs to be used ([`least_height`](Self::least_height)).
     pub(crate) fn least_height_on(&self, screen_rows: Option<u16>) -> u16 {
@@ -471,7 +471,7 @@ impl Sheet {
         u16::try_from(rows).unwrap_or(u16::MAX)
     }
 
-    /// The sheet's rows with its list at most `list_rows` long, in §9.12's
+    /// The sheet's rows with its list at most `list_rows` long, in the sheet's
     /// rhythm: its borders and every part of it
     /// ([`parts`](sheet_rows::Part::of), blank rows and the rule included), the list
     /// (its blank rows between groups counted, at least one row) in its

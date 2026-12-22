@@ -16,7 +16,7 @@ pub enum AgentEvent {
     ToolStart {
         name: String,
         /// What a person sees of the call: the verb and target its tool
-        /// declares (design spec §9.6). Every frontend shows this, never
+        /// declares. Every frontend shows this, never
         /// `name`.
         label: model::ToolLabel,
         args: Value,
@@ -35,7 +35,7 @@ pub enum AgentEvent {
         args: Value,
     },
     /// The model began writing a tool call; its arguments are still
-    /// streaming. `verb` is the verb the tool declares (design spec §9.6),
+    /// streaming. `verb` is the verb the tool declares,
     /// `None` when the name is not one of the run's own tools (an MCP tool, a
     /// tool that does not exist, a name the stream split). It says what is
     /// happening now, not that a call will run: `ToolStart` follows only once
@@ -159,7 +159,8 @@ pub enum AgentEvent {
     /// after its `ContextUsage`; a cancelled turn sends none for the request
     /// it stopped. The tool calls the reply made start after it and belong to
     /// it. `broke` is what a stream that broke during a tool call held: the
-    /// calls the server delivered and its own error.
+    /// calls the server delivered and its own error. `watch` is what the
+    /// repeat watches saw of the stream, for the trace.
     RequestEnd {
         n: u32,
         ending: crate::RequestEnding,
@@ -169,6 +170,7 @@ pub enum AgentEvent {
         first_token_ms: Option<u64>,
         stop: Option<model::StopReason>,
         broke: Option<crate::StreamBreak>,
+        watch: Option<Box<crate::WatchReport>>,
     },
     /// Mid-stream cumulative usage. Forwarded from the model provider
     /// when it reports incremental usage (Anthropic does this on
@@ -382,7 +384,7 @@ pub enum AgentEvent {
         /// The arguments that would run: the ones the gates settled on, a
         /// rewrite's included.
         args: Value,
-        /// The call by those arguments, as its step names it (§9.6): the
+        /// The call by those arguments, as its step names it: the
         /// card's title. A gate's rewrite reaches the frontend apart from
         /// this request and may come after it, so the request says it
         /// itself, and [`crate::turn`] renames the step from it.

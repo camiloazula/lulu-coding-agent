@@ -1,6 +1,5 @@
-//! What a session on its way takes from the empty session it replaces
-//! (`app.md` §9.16): the carries the open sessions hold until each new
-//! session is there.
+//! What a session on its way takes from the empty session it replaces: the
+//! carries the open sessions hold until each new session is there.
 
 use std::collections::HashMap;
 use std::path::PathBuf;

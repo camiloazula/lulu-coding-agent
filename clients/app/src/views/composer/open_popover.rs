@@ -32,7 +32,7 @@ pub enum TrayFact {
     /// `/clear` while a turn runs: asks first.
     Clear,
     /// The composer's `+`: files or photos, a folder, the slash commands
-    /// and the plugins (§9.1).
+    /// and the plugins.
     Add,
     /// The welcome's workspace button: the workspaces open in the sidebar
     /// and Open project… (`views::empty::setup`).

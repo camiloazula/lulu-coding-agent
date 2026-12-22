@@ -1,4 +1,4 @@
-//! Folding reads and searches (design spec §9.6): three or more in a row are
+//! Folding reads and searches: three or more in a row are
 //! one row, `✓ Read    3 files  ▸`. The rule is the transcript's
 //! (`agent::turn`); this draws the run it holds back.
 

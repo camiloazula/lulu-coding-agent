@@ -1,4 +1,4 @@
-//! The image lightbox (`app.md` §9.1, §9.12): a press on an attached image's
+//! The image lightbox: a press on an attached image's
 //! card opens the image whole in an overlay, centred in the window on the
 //! one shell every overlay shares. Its title row says what the image is (the
 //! attachment's name, then the format, the size once decoded and the weight,

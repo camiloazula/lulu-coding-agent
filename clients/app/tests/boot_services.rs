@@ -45,7 +45,7 @@ const WITH_API_KEY: &str = "model: {provider: openai, id: fake}\n\
 const HALF: &str = "LULU_BOOT_SERVICES_HALF";
 
 fn main() {
-    // First, as in the app's own `main` (`docs/design/sandbox.md`).
+    // First, as in the app's own `main`.
     lulu_sdk::capabilities::io::sandbox::enter();
     if std::env::var_os(HALF).is_some_and(|half| half == "kept") {
         a_file_with_an_api_key_line_is_not_rewritten();

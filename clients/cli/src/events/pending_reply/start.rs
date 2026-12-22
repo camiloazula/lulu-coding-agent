@@ -309,14 +309,14 @@ pub(crate) async fn start_context_report(app: &mut App, senders: &LoopSenders) {
     });
 }
 
-/// Ask a side question (§9.17). The card opens at once; a side agent
+/// Ask a side question. The card opens at once; a side agent
 /// (`crate::slash::aside_command::side_agent`) answers on its own task, and
 /// the answer comes back as a [`PendingReplyPayload::Aside`] carrying the
 /// card's id. It takes no pending slot and sends the session's agent
 /// nothing: it changes nothing, so it waits for no other operation and none
 /// waits for it.
 /// Open the card for `shown` and ask the side agent `asked`: the same words,
-/// unless a chip in `shown` stands for a pasted text (§9.17).
+/// unless a chip in `shown` stands for a pasted text.
 pub(crate) fn start_aside(
     app: &mut App,
     pending_tx: &PendingReplySender,

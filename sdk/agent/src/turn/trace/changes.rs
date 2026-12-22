@@ -1,10 +1,8 @@
-//! The nodes the trace draws beside the model's own chain
-//! (`docs/design/frontends.md`, "The trace of a conversation", the table of
-//! node kinds): lulu speaking to the model on its own ([`NudgeFacts`]), a
-//! change to the session ([`Change`]), what was shed to fit the window or
+//! The nodes the trace draws beside the model's own chain:
+//! lulu speaking to the model on its own ([`NudgeFacts`]), a change to the session ([`Change`]), what was shed to fit the window or
 //! compacted ([`ContextAside`]), what the reducer could not place
-//! ([`Unplaced`]), and a call a hook rewrote ([`RewrittenCall`]). Their words are here, so every
-//! frontend that draws the trace says the same.
+//! ([`Unplaced`]), and a call a hook rewrote ([`RewrittenCall`]).
+//! Their words are here, so every frontend that draws the trace says the same.
 
 use model::{ModelRef, ToolLabel};
 use serde::{Deserialize, Serialize};

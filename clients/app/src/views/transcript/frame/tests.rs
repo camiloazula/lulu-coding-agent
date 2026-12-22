@@ -211,7 +211,7 @@ fn a_command_printed_after_a_turn_is_not_the_work_and_not_a_step() {
 }
 
 /// A turn read back from its record folds and says what it did as the
-/// turn did live: its steps, and its time (`app.md` §9.4, §13).
+/// turn did live: its steps, and its time.
 #[test]
 fn a_recorded_turn_folds_to_the_facts_it_had_live() {
     use agent::model::Message;

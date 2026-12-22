@@ -1,4 +1,4 @@
-//! The capabilities sheet (§10 `/capabilities`): every capability the
+//! The capabilities sheet (`/capabilities`): every capability the
 //! agent's registry holds, saved to the config.
 //!
 //! - A capability that cannot be turned off is `locked`.
@@ -139,7 +139,7 @@ impl CapabilitiesSheet {
     }
 }
 
-/// The list, under each capability's group (§9.12, the settings mockup): a
+/// The list, under each capability's group: a
 /// slot is a toggle, `on` while one of its members holds it; a capability
 /// with settings a link showing `on`, `off` or `locked` (a locked one's
 /// settings are still the user's: io's sandbox switches); any other a

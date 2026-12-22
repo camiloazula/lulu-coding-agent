@@ -1,8 +1,8 @@
-//! Selecting sessions in the sidebar and acting on several together (`app.md`
-//! §7, §13): `⌘`-click adds or takes off a row, `⇧`-click selects from the row
-//! last clicked, `⇧↓` `⇧↑` extend from the row the keyboard is on, `⌘A`
-//! selects every row drawn and `esc` clears; then the row's menu archives,
-//! closes or deletes them together (restores them, in the Archived view).
+//! Selecting sessions in the sidebar and acting on several together: `⌘`-click
+//! adds or takes off a row, `⇧`-click selects from the row last clicked, `⇧↓`
+//! `⇧↑` extend from the row the keyboard is on, `⌘A` selects every row drawn
+//! and `esc` clears; then the row's menu archives, closes or deletes them
+//! together (restores them, in the Archived view).
 //!
 //! The selection is kept by session id, in the order it was made, and is
 //! never more than the rows drawn: a session that leaves the lists, a fold

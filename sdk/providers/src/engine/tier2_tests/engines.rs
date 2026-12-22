@@ -111,7 +111,7 @@ async fn vllm() {
     ));
 }
 
-/// Splash (documented from its source, `docs/design/engines/splash.md`): its
+/// Splash (documented from its source): its
 /// model list names it on both protocols whatever `Server` header it sends,
 /// the window is the served id's or the alias's `max_model_len`, each protocol
 /// has a count endpoint, and a prompt over the window or the server's memory

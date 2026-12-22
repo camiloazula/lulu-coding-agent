@@ -1,4 +1,4 @@
-//! The sidebar's lists (`app.md` §7): each workspace's saved and archived
+//! The sidebar's lists: each workspace's saved and archived
 //! sessions and its branch, as the window last read them, which view of them
 //! the column shows, and what is folded or collapsed.
 //!

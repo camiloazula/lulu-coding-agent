@@ -256,7 +256,7 @@ fn a_switched_folder_stays_switched_under_every_profile() {
     );
 }
 
-/// The folders a user added are read in the order of the design, with the
+/// The folders a user added are read in order, with the
 /// kind of the folder they are in: a Global added folder is global and
 /// trusted, a Project one is read in the workspace at any depth.
 #[test]

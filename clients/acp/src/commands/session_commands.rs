@@ -13,15 +13,15 @@ use super::super::{
 use super::builtins::command_failure;
 use super::{Answering, CommandReply, FollowUp};
 
-/// `/resume`: the table, a load, or a delete the editor confirms first
-/// (§9.11). A thread that moved runs in a conversation at the configured
-/// default now: a loaded one, or a fresh one after a delete; its commands
-/// follow the configured profile.
+/// `/resume`: the table, a load, or a delete the editor confirms first. A
+/// thread that moved runs in a conversation at the configured default now: a
+/// loaded one, or a fresh one after a delete; its commands follow the
+/// configured profile.
 pub(super) async fn resume_reply(answering: &Answering<'_>, arg: &str) -> Result<CommandReply> {
     let state = answering.state;
     let (text, reset) = match resume_command(state, arg).await {
         Resume::Done(text, reset) => (text, reset),
-        // Every destructive action asks (§9.11).
+        // Every destructive action asks.
         Resume::ConfirmDelete(id) => {
             if confirm_delete(answering, &id).await? {
                 // Where it ran, read before it is gone.
@@ -180,7 +180,7 @@ async fn load_session(state: &AcpState, id: &str) -> Resume {
 }
 
 /// Ask the editor before deleting session `id`, as the TUI's
-/// confirmation does (§9.11, `⊘ Delete session 3fa2c1?`): a permission
+/// confirmation does (`⊘ Delete session 3fa2c1?`): a permission
 /// request with `Delete` and `Keep`. Only `Delete` deletes; `Keep`, a
 /// cancel or any other answer keeps it.
 async fn confirm_delete(answering: &Answering<'_>, id: &str) -> Result<bool> {
@@ -400,6 +400,6 @@ pub(crate) enum Resume {
     ConfirmDelete(String),
 }
 
-/// The delete confirmation's option ids (`docs/design/acp.md` §10).
+/// The delete confirmation's option ids.
 const DELETE: &str = "delete";
 const KEEP: &str = "keep";

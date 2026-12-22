@@ -497,7 +497,7 @@ impl AcpState {
     }
 
     /// The agent is gone mid-prompt: the TUI's `✗ The agent stopped
-    /// unexpectedly` (§9.10) with ACP's own cause, since nothing in this
+    /// unexpectedly` with ACP's own cause, since nothing in this
     /// process can run a turn again, and the prompt ends.
     pub(crate) fn agent_gone_turn(
         &self,
@@ -563,7 +563,7 @@ impl AcpState {
     }
 
     /// Ask the client to authorize a tool call, with the question card's
-    /// choices (§9.11): `Allow once`, `Allow <rule> for this session` when
+    /// choices: `Allow once`, `Allow <rule> for this session` when
     /// the request names a session rule, and `Deny, and tell Lulu why`.
     /// Returns the answer; anything but an allow is a deny.
     pub(super) async fn request_permission(
@@ -599,7 +599,7 @@ impl AcpState {
             ))]);
         }
         let tool_call = ToolCallUpdate::new(call_id, fields);
-        // The question card's choices, in its words (§9.11).
+        // The question card's choices, in its words.
         let mut options = vec![PermissionOption::new(
             ALLOW,
             present::ALLOW_ONCE,
@@ -637,11 +637,11 @@ impl AcpState {
     }
 }
 
-/// ACP's own cause for an agent that is gone (`docs/design/acp.md` §9.10):
+/// ACP's own cause for an agent that is gone:
 /// the editor starts the agent, so it is where to restart it.
 const AGENT_GONE_CAUSE: &str = "Restart the agent from your editor.";
 
-/// The TUI's `✗ The agent stopped unexpectedly` (§9.10) with ACP's own cause,
+/// The TUI's `✗ The agent stopped unexpectedly` with ACP's own cause,
 /// and no commands: nothing in this process can run a turn again.
 pub(super) fn agent_gone_problem() -> SessionUpdate {
     SessionUpdate::AgentMessageChunk(text_chunk(

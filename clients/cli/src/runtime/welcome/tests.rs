@@ -1,4 +1,4 @@
-//! The welcome block's facts and rows (§9.16).
+//! The welcome block's facts and rows.
 use std::sync::Arc;
 
 use super::*;

@@ -1,4 +1,4 @@
-//! The side agent that answers `/aside` (design spec §9.17), for every
+//! The side agent that answers `/aside`, for every
 //! frontend.
 //!
 //! An aside is a question about the conversation, asked while a turn may be

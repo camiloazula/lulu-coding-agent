@@ -99,6 +99,31 @@ fn a_trim_keeps_the_newest_turns_the_transcript_holds_and_what_they_need() {
     assert_eq!(runs(&trimmed(&content, None)), ["one", "gone", "two"]);
 }
 
+/// A thought a turn keeps whole is a version line whose body is the thought's
+/// text, which its turn refers to: it goes when the turn does, and stays while
+/// the turn does.
+#[test]
+fn a_thought_kept_whole_goes_with_its_turn() {
+    let thought = |key: &str, text: &str| {
+        TraceLine::new(TraceEntry::Version {
+            key: key.to_string(),
+            body: serde_json::Value::String(text.to_string()),
+        })
+    };
+    let content = text(&[
+        thought(&key(1), "the thought of the old turn"),
+        turn("old", &[&key(1)], 0),
+        thought(&key(2), "the thought of the new turn"),
+        turn("new", &[&key(2)], 0),
+    ]);
+    let kept = trimmed(&content, Some(&held(&["new"])));
+    assert_eq!(runs(&kept), ["new"]);
+    assert!(kept.contains("the thought of the new turn"), "{kept}");
+    assert!(!kept.contains("the thought of the old turn"), "{kept}");
+    let both = trimmed(&content, Some(&held(&["old", "new"])));
+    assert!(both.contains("the thought of the old turn"), "{both}");
+}
+
 /// The bound holds in bytes, versions and after-lines counted, and the
 /// oldest turns go first.
 #[test]

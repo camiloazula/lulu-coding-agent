@@ -253,7 +253,7 @@ fn the_keys_sheet_lists_every_key_of_the_keymap() {
     }
 }
 
-/// `enter` is the one key that acts on a sheet's row (§9.12): a toggle is
+/// `enter` is the one key that acts on a sheet's row: a toggle is
 /// turned on or off with it, and no key the sheet lists is `space`.
 #[test]
 fn the_keys_sheet_lists_enter_as_the_toggles_key_and_no_space() {

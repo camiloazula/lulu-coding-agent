@@ -1,4 +1,4 @@
-//! The composer's `+` and its Add menu (`app.md` §9.1, §9.12): a square
+//! The composer's `+` and its Add menu: a square
 //! button at the left of the text that opens a menu over the composer, the
 //! tray's menus' shape. Its rows attach files or photos from the platform's
 //! chooser (`⌘U` too), mention a folder the same way (the agent reads an

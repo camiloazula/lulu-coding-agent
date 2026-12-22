@@ -1,4 +1,4 @@
-//! Word-level emphasis inside a changed line pair (design spec §9.7): which
+//! Word-level emphasis inside a changed line pair: which
 //! bytes of the removed line and of the added line changed, so a frontend can
 //! tint them on top of the row's tint.
 

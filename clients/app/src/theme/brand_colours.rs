@@ -1,4 +1,4 @@
-//! The colours of lulu's mark, the round neuron with two eyes (`app.md` §4):
+//! The colours of lulu's mark, the round neuron with two eyes:
 //! brand, so they are the same orange whatever accent preset the person picks,
 //! and kept here because this folder is the one place that names a colour.
 //! `views::brand` draws the mark in them.

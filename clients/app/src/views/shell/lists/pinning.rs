@@ -1,4 +1,4 @@
-//! Pinning sessions (`app.md` §7, §13): Pin and Unpin on a row's menu and the
+//! Pinning sessions: Pin and Unpin on a row's menu and the
 //! strip's, and in the palette for the session in front.
 //!
 //! The pin is the memory capability's (`SessionMeta::pinned`) and what it says

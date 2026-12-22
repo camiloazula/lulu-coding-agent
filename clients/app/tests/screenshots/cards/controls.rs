@@ -4,7 +4,7 @@ use super::*;
 
 // -- the esc ladder ---------------------------------------------------------
 
-/// `esc` does the first of tui.md §6.2's rungs that applies: a popover, the
+/// `esc` does the first of the ladder's rungs that applies: a popover, the
 /// question's safe choice, the shell card, the aside card, the turn, the
 /// text. One press never cancels a turn by accident.
 pub(super) fn esc_walks_the_ladder(mut cx: HeadlessAppContext) {
@@ -516,7 +516,7 @@ pub(super) fn the_composers_stop_ends_a_running_turn_in_both_views(mut cx: Headl
     }
 }
 
-/// The Stop button and `esc` stop a running `!cmd` (tui.md §6.2, §9.18): the
+/// The Stop button and `esc` stop a running `!cmd`: the
 /// shell and the `sleep` it started are killed, and the run ends as the
 /// stopped step, which asks nothing. While a turn runs the first press stops
 /// the command and the turn goes on; the next stops the turn.

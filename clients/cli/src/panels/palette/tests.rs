@@ -1,4 +1,4 @@
-//! The palette's groups, match and keys (§9.13).
+//! The palette's groups, match and keys.
 use std::sync::Arc;
 
 use agent::Config;
@@ -136,7 +136,7 @@ fn a_fuzzy_match_finds_letters_apart_after_the_closer_matches() {
     assert_eq!(labels(&rows), ["/mode", "/model"], "inside, in order");
 }
 
-/// An alias ranks below every match of a name (§9.13): `/keys` holds `ks`
+/// An alias ranks below every match of a name: `/keys` holds `ks`
 /// letters apart, yet leads a command whose alias starts with `ks`.
 #[test]
 fn a_names_letters_apart_lead_an_aliass_start() {

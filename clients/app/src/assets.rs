@@ -1,6 +1,6 @@
 //! The asset source: gpui-kit's default icons and the few Lucide icons the
-//! app adds (`app.md` §5), all ISC-licensed and embedded by gpui-kit, and the
-//! three layers of the mark (`app.md` §4), the app's own drawings.
+//! app adds, all ISC-licensed and embedded by gpui-kit, and the
+//! three layers of the mark, the app's own drawings.
 
 use std::borrow::Cow;
 

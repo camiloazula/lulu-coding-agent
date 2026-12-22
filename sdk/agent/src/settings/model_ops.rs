@@ -1,4 +1,4 @@
-//! Choosing a model (the design spec's §10 `/model`, Settings › Model): each
+//! Choosing a model (`/model`, Settings › Model): each
 //! configured provider's live list of models, and the words that say what a
 //! provider is.
 //!

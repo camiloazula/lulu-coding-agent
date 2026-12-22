@@ -1,10 +1,10 @@
-//! The status row (design spec §9.3): the last row inside the input box,
+//! The status row: the last row inside the input box,
 //! under the rule. The facts stand on the left, in the column of the input's
 //! text: the permission mode's glyph and word, the provider and the model,
 //! the reasoning behind `✻` and the profile behind `♙`. On the right ends the
 //! one hint the keymap offers (`Keymap::slot`) and the context meter, one
 //! ring and its figure. The row is drawn on every frame, whatever else is
-//! open (§7), and the detail view draws it bare, in the same columns.
+//! open, and the detail view draws it bare, in the same columns.
 
 use ratatui::{
     layout::Rect,
@@ -111,7 +111,7 @@ fn armed_notice(app: &App) -> Option<Armed> {
     }
 }
 
-/// What the row keeps as it narrows (§7).
+/// What the row keeps as it narrows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct KeptStatus {
     /// The hint slot.
@@ -126,7 +126,7 @@ struct KeptStatus {
 impl KeptStatus {
     /// Each way the row can be, from the most it keeps to the least: the
     /// slot goes first, then the profile, the provider, the reasoning, and
-    /// the model gives way to its short name (§7). The tier starts the walk
+    /// the model gives way to its short name. The tier starts the walk
     /// where it says: compact has no profile, minimal only the mode, the
     /// short name and the meter. An `armed` second press is never given up.
     fn steps(tier: WidthTier, armed: bool) -> Vec<Self> {

@@ -277,7 +277,7 @@ async fn clear_preserves_authoritative_model_reply_but_invalidates_session_reply
 }
 
 /// A result is a notice (`→`), or an error (`✗`) when it failed: never a
-/// tool row (§9.6, §9.9).
+/// tool row.
 #[test]
 fn results_are_notices_and_failures_are_errors() {
     let mut app = App::new(
@@ -475,7 +475,7 @@ async fn retry_starts_a_turn_over_the_last_question() {
     assert!(!app.turn.is_streaming);
 }
 
-/// `/provider` and its alias `/providers` open Settings › Providers (§10), and
+/// `/provider` and its alias `/providers` open Settings › Providers, and
 /// the palette finds each provider as a row of that tab.
 #[tokio::test]
 async fn provider_opens_the_providers_tab() {
@@ -519,9 +519,9 @@ async fn provider_opens_the_providers_tab() {
     assert!(is_builtin_verb("provider") && is_builtin_verb("providers"));
 }
 
-/// `/websearch` opens Settings › Integrations on the web search section
-/// (§10): with no search plugin installed, on the one row that says so.
-/// The old provider commands are gone.
+/// `/websearch` opens Settings › Integrations on the web search section: with
+/// no search plugin installed, on the one row that says so. The old provider
+/// commands are gone.
 #[tokio::test]
 async fn websearch_opens_the_web_search_section() {
     let mut app = App::new(

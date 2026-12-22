@@ -322,6 +322,7 @@ async fn forward_request(
             first_token_ms,
             stop,
             broke,
+            watch,
         } => {
             let _ = event_tx
                 .send(AgentEvent::RequestEnd {
@@ -333,6 +334,7 @@ async fn forward_request(
                     first_token_ms,
                     stop,
                     broke,
+                    watch,
                 })
                 .await;
         }

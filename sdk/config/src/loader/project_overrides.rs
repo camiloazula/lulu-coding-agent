@@ -19,8 +19,7 @@
 //! projects (`projects`: their folders are what the agent may write, which the
 //! merge drops and the notice names), and so is `key_store`, where provider keys
 //! are kept (the merge drops it and the notice names it). The top-level
-//! `model:` is the one pick a project keeps (a cost lever by design: see
-//! `docs/design/model-ref.md`).
+//! `model:` is the one pick a project keeps (a cost lever by design).
 //!
 //! A test in the CLI walks the registered capabilities and fails on a declared
 //! setting that is in neither list, so a new setting is classified when it is

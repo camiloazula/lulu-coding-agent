@@ -1,4 +1,4 @@
-//! Finding plugins and loading each by the spec's failure ladder.
+//! Finding plugins and loading each by the Agent Plugins failure ladder.
 //!
 //! Discovery only reads the file system: nothing here starts a process or
 //! opens a connection, so `configure` stays cheap.
@@ -328,8 +328,9 @@ enum Location {
 
 /// Look at `path`, a fixed location inside a plugin. A link is never
 /// followed, even one that stays inside the plugin: lulu is stricter than
-/// §4.1 here, as discovery is for the plugin folder and the manifest, and a
-/// link is that component type's failure, not the plugin's.
+/// the Agent Plugins rule on path containment here, as discovery is for the
+/// plugin folder and the manifest, and a link is that component type's failure,
+/// not the plugin's.
 fn locate(path: &Path) -> Location {
     match std::fs::symlink_metadata(path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Location::Missing,

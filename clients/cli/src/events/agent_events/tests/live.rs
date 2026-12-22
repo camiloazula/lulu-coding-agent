@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The problem block a turn ended on (§9.10), drawn, and the way forward
+/// The problem block a turn ended on, drawn, and the way forward
 /// the transcript offers (`enter` on the empty input). Which problem a
 /// turn ends on, and what it offers, is the transcript's rule
 /// (`agent::turn`); here are its words and the key it sets.
@@ -323,7 +323,7 @@ async fn a_denied_call_settles_in_either_order() {
     }
 }
 
-// ── the live area says what the turn does now (design spec §7, §9.5, §9.6) ──
+// ── the live area says what the turn does now ──
 
 fn thinking(data: &str) -> AgentEvent {
     AgentEvent::ThinkingDelta {

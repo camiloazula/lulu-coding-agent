@@ -550,7 +550,7 @@ fn a_printed_loop_is_taken_off_the_screen() {
     assert!(spanning.reprinted);
 }
 
-/// A repeating reply that was stopped is a notice (§9.9) in the turn.
+/// A repeating reply that was stopped is a notice in the turn.
 #[test]
 fn a_repeat_cut_is_a_notice() {
     let mut app = turn();

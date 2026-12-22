@@ -370,7 +370,7 @@ pub(crate) fn the_slash_list_keeps_its_side_while_typed_to(mut cx: HeadlessAppCo
     );
 }
 
-/// The strip's project chip (§7): the project's name with `+N folders` when
+/// The strip's project chip: the project's name with `+N folders` when
 /// it has sources; its menu is Switch project, Edit project… and Reveal
 /// folder; Switch project works on a session that has said nothing and is
 /// disabled, with its reason, after the first message; Edit project… opens

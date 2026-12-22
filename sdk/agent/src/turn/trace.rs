@@ -1,5 +1,4 @@
-//! The trace of a conversation (`docs/design/frontends.md`, "The trace of a
-//! conversation"): each turn as typed nodes and the edges between them, with
+//! The trace of a conversation: each turn as typed nodes and the edges between them, with
 //! when each began and how long it took, laid out in cells a frontend turns
 //! into points.
 //!
@@ -108,7 +107,10 @@ pub use sent_ledger::{PromptFacts, SentOrigin};
 pub use sent_page::{DiffSection, PageRead, PageTab, RowFold, RowGroup, SentPiece, SentWith};
 pub use sent_store::KEPT_BYTES;
 
-pub use record_body::{NotKept, Recorded, ARGS_BYTES, PIECE_BYTES, RECORD_SCHEMA, TURN_MAX_BYTES};
+pub use record_body::{
+    NotKept, Recorded, ARGS_BYTES, PIECE_BYTES, RECORD_SCHEMA, TURN_MAX_BYTES,
+    WHOLE_THOUGHTS_BUDGET, WHOLE_THOUGHT_BYTES,
+};
 pub(in crate::turn) use replay::ReplayedTurns;
 pub use saved::RecordWriter;
 pub(super) use summary::{outcome, turn_title};

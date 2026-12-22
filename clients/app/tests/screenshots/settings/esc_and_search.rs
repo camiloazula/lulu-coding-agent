@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// `esc` in Settings (§6): a field being edited is left first, and saved as
+/// `esc` in Settings: a field being edited is left first, and saved as
 /// any leaving saves it; the next `esc` closes the sheet. With no field being
 /// edited, the first `esc` closes it.
 pub(crate) fn esc_leaves_a_field_then_closes_the_sheet(mut cx: HeadlessAppContext) {
@@ -129,7 +129,7 @@ pub(crate) fn esc_leaves_a_field_then_closes_the_sheet(mut cx: HeadlessAppContex
     );
 }
 
-/// The sheet's search (`app.md` §10): the field has the keyboard when the
+/// The sheet's search: the field has the keyboard when the
 /// sheet opens, the section list gives way to the settings it finds grouped
 /// by section, `↑ ↓` move over them, `enter` or a click opens the section and
 /// the field clears, and nothing typed in it is saved as a setting.
@@ -263,7 +263,7 @@ pub(crate) fn search_finds_a_setting_and_opens_its_section(mut cx: HeadlessAppCo
     assert_eq!(saver.config().providers.len(), before, "nothing was saved");
 }
 
-/// `esc` in Settings (§6): the search is cleared first, then what is open in
+/// `esc` in Settings: the search is cleared first, then what is open in
 /// the page (a list, a question), then the sheet closes. The search has the
 /// keyboard when the sheet opens on a provider's form from a link, too: the
 /// form never had it.

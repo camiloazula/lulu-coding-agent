@@ -1,7 +1,7 @@
-//! What the review pane's Changes tab does, apart from drawing it
-//! (`docs/design/app.md` §14): the rows of the io capability's record, a
-//! file's diff against its base, the shell command that commits the files
-//! chosen, and the steps a revert and a commit add to the transcript.
+//! What the review pane's Changes tab does, apart from drawing it: the rows of
+//! the io capability's record, a file's diff against its base, the shell
+//! command that commits the files chosen, and the steps a revert and a commit
+//! add to the transcript.
 //!
 //! None of it holds a GPUI type, so its tests run without a window.
 
@@ -74,10 +74,10 @@ pub fn change_of(sides: &FileSides) -> FileChange {
 }
 
 /// What a revert would discard that the session did not write, in words for
-/// the question, or `None` when it discards only the session's own changes
-/// (`app.md` §14). The base is the file as the session first saw it, so the
-/// revert also drops an editor's change made between the session's read and
-/// its first write, or after its last write.
+/// the question, or `None` when it discards only the session's own changes. The
+/// base is the file as the session first saw it, so the revert also drops an
+/// editor's change made between the session's read and its first write, or
+/// after its last write.
 #[must_use]
 pub fn discards(outside: Outside) -> Option<String> {
     match (outside.before_first_write, outside.since_last_write) {

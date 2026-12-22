@@ -313,8 +313,8 @@ pub enum ApprovalAnswer {
 
 impl AgentOp {
     /// What an interactive frontend sends for the answer to approval
-    /// `approval_id`: the answer, and after a deny a stop (design spec
-    /// §9.11, `Deny, and tell Lulu why`): the user says why in their next
+    /// `approval_id`: the answer, and after a deny a stop
+    /// (`Deny, and tell Lulu why`): the user says why in their next
     /// message, which resumes the turn. That stop is
     /// [`AgentOp::CancelDenied`], not `Cancel`: a deny keeps the turn's jobs,
     /// a stop of the person's own ends them. A frontend with no one there to

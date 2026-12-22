@@ -2,7 +2,7 @@
 //! own file with its methods; what belongs to no part is here: the `!cmd`
 //! runs and the open sheet.
 //!
-//! What becomes of a `!cmd` run's output (design spec §9.18): `enter` saves
+//! What becomes of a `!cmd` run's output: `enter` saves
 //! it into the conversation, `esc` leaves it out.
 //!
 //! The rules (a run that ends between turns is printed at once, one that ends
@@ -196,21 +196,21 @@ pub(crate) struct App {
     pub(crate) pending_reply: PendingReplyState,
     pub(crate) session_id: Option<String>,
     pub(crate) panel: ActivePanel,
-    /// A destructive action waiting on its confirmation (§9.11).
+    /// A destructive action waiting on its confirmation.
     pub(crate) confirmation: Option<Confirmation>,
-    /// The side question on screen (§9.17), if any, and its answer's rows.
+    /// The side question on screen, if any, and its answer's rows.
     pub(crate) aside: AsideCard,
     /// Finished `!cmd` runs waiting on save or skip, and the saved ones
-    /// that go with the next message (§9.18).
+    /// that go with the next message.
     pub(crate) shell: agent::shell::Runs,
-    /// The full-screen detail view (§9.15), while it is open.
+    /// The full-screen detail view, while it is open.
     pub(crate) detail: Option<DetailView>,
     /// The settings tab last shown: `/settings` opens on it.
     pub(crate) settings_tab: crate::panels::SettingsTab,
     /// The welcome block printed at start-up, printed again by a reflow.
     pub(crate) welcome: crate::runtime::welcome::Welcome,
     /// The terminal's rows, as the run loop last sized the live area on
-    /// them: a sheet takes at most its share of them (§9.12). `None` until
+    /// them: a sheet takes at most its share of them. `None` until
     /// then, and in tests that draw no terminal: no share applies.
     pub(crate) screen_rows: Option<u16>,
     pub(crate) app_start: Instant,
@@ -423,7 +423,7 @@ impl App {
 }
 
 impl App {
-    /// Open the palette (`ctrl+k`, §9.13) on every command, settings row
+    /// Open the palette (`ctrl+k`) on every command, settings row
     /// and skill, and `sessions`, the recent ones. The command list and the
     /// file picker close under it. `tab` completes a command into the input
     /// only while the input is empty: it never replaces what was typed.

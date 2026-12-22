@@ -1,4 +1,4 @@
-//! The By time view (`app.md` §7): every workspace's rows together under the
+//! The By time view: every workspace's rows together under the
 //! day groups, each with its heading and fold.
 
 use gpui_kit::component::h_flex;
@@ -30,7 +30,7 @@ pub(super) fn age_heading(at: usize, age: Age, tokens: &Tokens) -> impl IntoElem
         .child(age.heading())
 }
 
-/// The By time view (`app.md` §7): Needs you on top as in the workspaces, then
+/// The By time view: Needs you on top as in the workspaces, then
 /// every workspace's rows together under the day groups, newest first, the
 /// workspace named in each row and no workspace header. Each group folds at six
 /// on its own.

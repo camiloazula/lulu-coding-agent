@@ -53,7 +53,7 @@ async fn an_aside_answer_settles_its_card_beside_a_pending_operation() {
 }
 
 /// A loaded session closes the aside card: it was about the conversation
-/// the TUI is leaving (§9.17).
+/// the TUI is leaving.
 #[tokio::test]
 async fn a_loaded_session_closes_the_aside() {
     let mut app = test_app();

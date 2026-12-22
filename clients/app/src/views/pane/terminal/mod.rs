@@ -1,4 +1,4 @@
-//! The Terminal tab (`app.md` §14, The Terminal tab): the person's own shell in the review
+//! The Terminal tab: the person's own shell in the review
 //! pane, drawn by the window.
 //!
 //! It is the person's and nobody else's: nothing here reaches the agent, a

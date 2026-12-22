@@ -1,4 +1,4 @@
-//! What the sidebar lists (`app.md` §7, §13), without a window: each open
+//! What the sidebar lists, without a window: each open
 //! workspace as a group, its sessions under it with the state of the ones
 //! that are open, the section above them that gathers what waits on you, and
 //! what the dock badge counts.
@@ -30,7 +30,7 @@ use crate::sessions::{Age, SessionRow, Tree};
 pub use self::days::{by_time, Day};
 pub use self::fence::Fence;
 
-/// What a session is doing, from its agent's state (`app.md` §5, §13).
+/// What a session is doing, from its agent's state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionActivity {
     /// Nothing: it shows when it was last used.
@@ -191,7 +191,7 @@ pub struct DirectoryEntry {
     /// The worktree the session runs or ran in, with the branch last read from
     /// it: the branch its meta names, and the folder its `git` was read in.
     pub tree: Option<Tree>,
-    /// Where the folder the session works in stands with git (`app.md` §7):
+    /// Where the folder the session works in stands with git:
     /// its worktree's, else its workspace's, as last read; `None` until read,
     /// and for a folder that is not a repository. The icon of the row's slot,
     /// and the counts of its tooltip.
@@ -230,7 +230,7 @@ fn git_of(git: &GitMap, workspace: &Path, tree: Option<&Tree>) -> Option<Worktre
         .cloned()
 }
 
-/// The words of a row's tooltip (`app.md` §7): `words`, the state or when it
+/// The words of a row's tooltip: `words`, the state or when it
 /// was last used, then the branch when it is known (a worktree's is the one
 /// read from it, else the folder's own), then `3 files changed` while
 /// something is changed and not committed, or `2 commits ahead` once it is
@@ -271,7 +271,7 @@ fn merged(saved: Option<&Tree>, open: Option<&Tree>) -> Option<Tree> {
 }
 
 /// The rows of the workspace in the folder `workspace` in one list, newest
-/// activity first (`app.md` §7): its saved sessions, each with its agent's state
+/// activity first: its saved sessions, each with its agent's state
 /// when it is open, and the open sessions that are not saved yet, which are as
 /// new as they are. Each row carries where the folder its session works in
 /// stands with git (`git`, by folder). A session clicked open and not written
@@ -354,7 +354,7 @@ pub fn entries(
 /// How many sessions a workspace lists before `▸ N more`.
 pub const SHOWN: usize = 6;
 
-/// What one workspace lists (`app.md` §7): its sessions in one list, the
+/// What one workspace lists: its sessions in one list, the
 /// newest [`SHOWN`] of them unless the fold is open. A pinned session is not
 /// in it: it is drawn in the Pinned section instead ([`pinned`]).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -427,7 +427,7 @@ pub fn listing(entries: Vec<DirectoryEntry>, all: bool) -> WorkspaceListing {
     }
 }
 
-/// The Needs you section (`app.md` §7): across every workspace, a mirror of
+/// The Needs you section: across every workspace, a mirror of
 /// the rows whose state is `waiting on you`, `stopped early` or `done`,
 /// newest activity first, each as `(its workspace, the row)` with the
 /// workspace's name in the row's `workspace`, which the row draws between its
@@ -458,7 +458,7 @@ pub fn needs_you<'a>(
     rows
 }
 
-/// The Pinned section (`app.md` §7): across every workspace, the pinned rows
+/// The Pinned section: across every workspace, the pinned rows
 /// in the order they were pinned (a tie by id), never by activity, so a pin
 /// keeps its place. A pinned session moves here: this is its one row (its
 /// workspace's list and the By time view leave it out), so it carries the
@@ -488,7 +488,7 @@ pub fn pinned<'a>(
     rows
 }
 
-/// How the sidebar groups the sessions of its column (`app.md` §7): by
+/// How the sidebar groups the sessions of its column: by
 /// workspace, the default, or by time. One axis at a time, never both. The
 /// choice is kept between launches (`WindowState::group_by`).
 #[derive(
@@ -503,7 +503,7 @@ pub enum GroupBy {
     Time,
 }
 
-/// Which list the sidebar's column shows (`app.md` §7): the workspaces with
+/// Which list the sidebar's column shows: the workspaces with
 /// their sessions, every workspace's sessions by time, or the archived
 /// sessions alone. Only the first two are kept between launches ([`GroupBy`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -565,7 +565,7 @@ pub struct ArchivedRow {
     pub at: DateTime<Utc>,
 }
 
-/// The Archived view (`app.md` §7): the archived sessions of every open
+/// The Archived view: the archived sessions of every open
 /// workspace in one list by time, newest first, under the day groups of
 /// [`Age`] (a group with nothing in it is left out), each row's `meta` the
 /// time for its tooltip and its `workspace` the name it draws. `groups` gives
@@ -607,9 +607,9 @@ pub fn archived<'a>(
         .collect()
 }
 
-/// The sessions of a workspace that Archive all done puts away (`app.md`
-/// §7): those saved (a session with nothing said has nothing to archive) and
-/// not in use. A session that runs or waits stays.
+/// The sessions of a workspace that Archive all done puts away: those saved (a
+/// session with nothing said has nothing to archive) and not in use. A session
+/// that runs or waits stays.
 #[must_use]
 pub fn archivable(entries: &[DirectoryEntry]) -> Vec<&DirectoryEntry> {
     entries

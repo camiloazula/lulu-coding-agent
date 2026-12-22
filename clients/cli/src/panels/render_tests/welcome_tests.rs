@@ -1,4 +1,4 @@
-//! The welcome block (design spec §9.16)
+//! The welcome block
 //! drawn into a buffer at several widths, in dark and light, and at the
 //! widths too narrow for the neuron: the neuron with the details beside it,
 //! no border, no recent sessions.

@@ -56,7 +56,7 @@ fn keeps_only_text_from_a_mixed_user_message() {
     assert_eq!(session_user_prompts(&messages), vec!["look at this"]);
 }
 
-/// A saved `!cmd` run is a text part after the words typed (§9.18): history
+/// A saved `!cmd` run is a text part after the words typed: history
 /// recalls the words, never the run, also when no words were typed and the
 /// run is the message's first text part (an image sent alone carries no
 /// empty one, `Message::user_with_images`).
@@ -160,7 +160,7 @@ async fn session_panel_delete_leaves_no_workspace_directory() {
     .await;
     assert!(matches!(app.panel, crate::panels::ActivePanel::Session(_)));
 
-    // A bare `d` filters the list (§6.1); `ctrl+d` asks first, and only
+    // A bare `d` filters the list; `ctrl+d` asks first, and only
     // the answer, `enter`, deletes.
     let action = super::key_events::press_key(
         &mut app,
@@ -311,7 +311,7 @@ fn last_command_row(app: &App) -> (bool, String) {
     }
 }
 
-/// `/session delete <id>`: it asks first (§9.11), naming the session and
+/// `/session delete <id>`: it asks first, naming the session and
 /// its title, and deletes nothing until `enter` answers; then the run loop's
 /// work for the confirmed delete.
 async fn delete_after_confirming(
@@ -528,7 +528,7 @@ async fn the_picker_drops_a_row_only_when_its_session_is_gone() {
     assert!(memory.list_sessions(10).await.is_empty());
 }
 
-/// The detail view on the alternate screen (§2, §9.15): `ctrl+o` opens it
+/// The detail view on the alternate screen: `ctrl+o` opens it
 /// full screen over the last step, `→` reaches a step that settled
 /// meanwhile, and nothing is printed into scrollback while it is open; `esc`
 /// returns to the inline viewport where it was, repainted, and prints what
@@ -603,7 +603,7 @@ fn the_detail_view_leaves_the_inline_viewport_intact() {
     assert_eq!(terminal.viewport_area().bottom(), 30);
 }
 
-/// `/expand` opens the same full-screen view as `ctrl+o` (§9.15), on the
+/// `/expand` opens the same full-screen view as `ctrl+o`, on the
 /// last step; `esc` returns to the inline viewport where it was.
 #[tokio::test]
 async fn expand_leaves_the_inline_viewport_intact() {
@@ -661,7 +661,7 @@ async fn expand_leaves_the_inline_viewport_intact() {
 }
 
 /// Idle at the prompt the loop still redraws on every tick (the config
-/// watcher, §4 Cursor): those frames write nothing at all, so the blinking
+/// watcher): those frames write nothing at all, so the blinking
 /// cursor is left alone and keeps blinking. A key typed puts it back.
 #[test]
 fn an_idle_prompt_writes_nothing_between_ticks() {

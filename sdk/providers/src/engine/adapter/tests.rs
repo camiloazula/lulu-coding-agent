@@ -261,7 +261,7 @@ fn served_engines_report_max_model_len() {
 #[test]
 fn sglang_scheduler_limit_tightens_the_prompt() {
     // Live: a 32,768 window and `max_req_input_len` 32,762, the
-    // spec's `context_len - 6`.
+    // documented `context_len - 6`.
     let base = engine(32_768);
     let info = json("sglang/server-info.json");
     let tightened = sglang_limits(base, Some(&info));

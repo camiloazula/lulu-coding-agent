@@ -1,10 +1,10 @@
-//! The words the clients say live in `agent::present` (design spec §8,
-//! §9.10, §9.11): no production code in `clients/cli`, `clients/acp` or
-//! `clients/app` keeps its own copy of a problem title, an approval choice,
-//! the compaction notice or the turn footer's format, and ACP writes no
-//! status glyph of its own. A copy would drift, and an editor, the terminal
-//! and the app would read a turn in different words. The scan reads the
-//! app's source by path; the CLI does not depend on the app.
+//! The words the clients say live in `agent::present`: no production code in
+//! `clients/cli`, `clients/acp` or `clients/app` keeps its own copy of a
+//! problem title, an approval choice, the compaction notice or the turn
+//! footer's format, and ACP writes no status glyph of its own. A copy would
+//! drift, and an editor, the terminal and the app would read a turn in
+//! different words. The scan reads the app's source by path; the CLI does not
+//! depend on the app.
 
 #![expect(
     clippy::expect_used,

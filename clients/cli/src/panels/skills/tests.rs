@@ -39,7 +39,7 @@ fn enter_turns_a_skill_off_and_on_and_leaves_its_trust() {
     let writer = ConfigWriter::test_sink();
     let mut panel = SkillsSheet::new(&cfg, agent::config::DEFAULT_PROFILE, workspace_dirs);
 
-    // `space` is not the toggle's key (§9.12: enter toggles): it is
+    // `space` is not the toggle's key (enter toggles): it is
     // filter text.
     assert!(matches!(
         panel.take_key(
@@ -325,7 +325,7 @@ fn the_reload_row_rescans_the_folders() {
     assert_eq!(panel.found.len(), 1);
 
     write_project_skill(workspace.path(), "two");
-    // A bare `r` filters (§6.1); it never reloads.
+    // A bare `r` filters; it never reloads.
     assert!(matches!(
         panel.take_key(
             KeyEvent::from(KeyCode::Char('r')),

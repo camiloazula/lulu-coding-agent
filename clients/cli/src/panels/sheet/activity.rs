@@ -12,7 +12,7 @@ use agent::field::{FieldEdit, TextField};
 pub(super) enum SheetActivity {
     List,
     /// The one field editor: the row being edited and its text, edited
-    /// around a caret like every field (§6.1); an edit starts with the
+    /// around a caret like every field; an edit starts with the
     /// caret after the text.
     Editing {
         row: String,
@@ -76,7 +76,7 @@ pub(crate) const KEYS: &[Binding] = &[
     BACK,
 ];
 
-/// The one field editor's keys (§9.12), in every sheet. It types as the
+/// The one field editor's keys, in every sheet. It types as the
 /// input does: `←` `→`, `delete` and the caret keys edit anywhere in the
 /// text, not only at its end.
 pub(crate) fn field_keymap() -> Keymap {
@@ -100,7 +100,7 @@ impl Sheet {
             }
             SheetActivity::Editing { .. } => field_keymap(),
             // While it asks, only the answer: `←→` switch no tab here, nor
-            // in a field (design spec §10).
+            // in a field.
             SheetActivity::Confirming { .. } => Keymap::sheet(vec![ASK, KEEP]),
             SheetActivity::List => {
                 let mut bindings = Vec::new();
@@ -168,7 +168,7 @@ impl Sheet {
             (Action::Move, _) => self.move_focus(key.code == KeyCode::Up),
             (Action::Section, _) => {
                 // Inside the filter's text `←` `→` move the caret; from its
-                // ends they switch the section (§6.1), so an empty filter
+                // ends they switch the section, so an empty filter
                 // switches at once.
                 let right = key.code == KeyCode::Right;
                 if self.has_filter() {
@@ -271,7 +271,7 @@ impl Sheet {
     }
 
     /// The field's or the filter's typing: one edit around its caret, the
-    /// same keys in every one-line field (§6.1).
+    /// same keys in every one-line field.
     fn type_key(&mut self, key: KeyEvent) {
         let Some(edit) = crate::keymap::edit_of(key) else {
             return;
@@ -308,7 +308,7 @@ impl Sheet {
     }
 
     /// Enter in the field editor: hand the text over and move to the next
-    /// row (§9.12).
+    /// row.
     fn save_field(&mut self) -> SheetEvent {
         let SheetActivity::Editing { row, field, .. } =
             std::mem::replace(&mut self.step, SheetActivity::List)

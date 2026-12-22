@@ -1,4 +1,4 @@
-//! Narrow and short terminals (design spec §7): the main
+//! Narrow and short terminals: the main
 //! screen, a sheet and a form drawn as the run loop sizes them on 80×24 (the
 //! `narrow` mockup), 60×20 and 50×16. Nothing is cut off and the cursor is
 //! always on screen; a sheet takes 60% of the screen, or the whole live area
@@ -52,7 +52,7 @@ impl Live {
         &self.rows[usize::from(cursor.y)]
     }
 
-    /// The status line, the last row inside the input box (§9.3), the box's
+    /// The status line, the last row inside the input box, the box's
     /// sides blank.
     fn status(&self) -> String {
         let prompt = self
@@ -259,7 +259,7 @@ fn the_main_screen_is_whole_at_each_size() {
     }
 }
 
-/// The narrow mockup's steps (§7): below 100 columns a step's path is its
+/// The narrow mockup's steps: below 100 columns a step's path is its
 /// folder and name behind `…/`, at 120 it is whole; the meta stays on the
 /// right, two cells before the edge.
 #[test]
@@ -369,7 +369,7 @@ fn a_sheet_takes_its_share_or_the_whole_live_area_of_a_short_terminal() {
 }
 
 /// Short of rows, a sheet gives up its blank rows, then the rule under
-/// its filter, before any row of its list (§7): the list keeps five rows
+/// its filter, before any row of its list: the list keeps five rows
 /// at each size while the spacing goes, the blank rows between the list's
 /// groups first, the one under the title last, then the rule.
 #[test]
@@ -686,7 +686,7 @@ fn a_question_on_a_short_terminal_keeps_its_title_and_choices() {
         assert!(live.rows.iter().any(|row| row.starts_with("│ ❯ Answer")));
     }
     // At 16 rows it is whole: the preview with its folder shortened from
-    // the left (§8), and the keys under the card.
+    // the left, and the keys under the card.
     let mut app = working();
     app.turn.approval_prompt = Some(crate::app::ApprovalPrompt::for_test_in(
         1,

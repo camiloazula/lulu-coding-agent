@@ -1,4 +1,4 @@
-//! The transcript as turns (design spec §9.4).
+//! The transcript as turns.
 
 use std::time::Instant;
 

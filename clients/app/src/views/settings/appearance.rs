@@ -1,4 +1,4 @@
-//! Settings › Appearance (`app.md` §10): the colour mode as three pictures,
+//! Settings › Appearance: the colour mode as three pictures,
 //! the theme (a preset, with import, copy and reset), the accent, background
 //! and foreground as `#rrggbb` boxes for the mode on show, and the window's
 //! font and text size. The mode is `ui.theme`, which the terminal reads too; the rest is

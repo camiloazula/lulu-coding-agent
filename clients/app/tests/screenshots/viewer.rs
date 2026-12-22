@@ -1,4 +1,4 @@
-//! The file viewer (`docs/design/app.md` §14): a click on a path in the
+//! The file viewer: a click on a path in the
 //! transcript (a code span of an answer, a step's target) opens the file in
 //! the pane's Files tab, a sub-tab per file, read-only, in syntax colours with line
 //! numbers, the line a link names in view as the current line; the head's Open in editor hands the file to the

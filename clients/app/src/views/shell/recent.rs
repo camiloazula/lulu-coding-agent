@@ -1,4 +1,4 @@
-//! The recent sessions, `ctrl-tab`, Back and Forward (`app.md` §7): the open
+//! The recent sessions, `ctrl-tab`, Back and Forward: the open
 //! sessions in the order they were last in front, the session in front first,
 //! the keys that cycle through them across workspaces as a window switcher
 //! does, and the walk along the sessions that were in front, one after the
@@ -299,7 +299,7 @@ impl RecentRow {
     }
 }
 
-/// The chooser, while a cycle runs: the overlay shell of `app.md` §9.12,
+/// The chooser, while a cycle runs: an overlay shell
 /// centred in the window, a row for each open session in the order they
 /// were last in front, the one reached marked with the `accent` bar and
 /// `raised`. A press on the scrim closes it and leaves the session reached in

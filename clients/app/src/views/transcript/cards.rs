@@ -1,6 +1,6 @@
-//! The cards of the live area and the buttons on a problem (`app.md` §9.10,
-//! §9.11, §9.17, §9.18): the question the turn waits on, the `!cmd` runs that
-//! ask to be saved, the side question and its answer.
+//! The cards of the live area and the buttons on a problem: the question the
+//! turn waits on, the `!cmd` runs that ask to be saved, the side question and
+//! its answer.
 //!
 //! What each is, and what becomes of it, is the SDK's, the same in the
 //! terminal: `agent::question` (the choices, the safe one, what a deny
@@ -192,7 +192,7 @@ impl SessionView {
     }
 
     /// Whether something is open over the conversation that `esc` closes
-    /// before it answers a question (tui.md §6.2, rungs 1 and 2): the palette,
+    /// before it answers a question (the first two rungs of the ladder): the palette,
     /// a tray popover, the file dialog, the meter's card, the lightbox, the pane,
     /// and the window's sheet of Settings or Help, which the window is asked.
     /// The keys of a question are not read while one is open: a letter typed
@@ -560,7 +560,7 @@ impl SessionView {
 
     // -- problems -------------------------------------------------------
 
-    /// A button after a problem (§9.10): the same ways the TUI offers.
+    /// A button after a problem: the same ways the TUI offers.
     pub fn take_way(&mut self, way: Way, window: &mut Window, cx: &mut Context<Self>) {
         match way {
             Way::Resume => self.resume(cx),

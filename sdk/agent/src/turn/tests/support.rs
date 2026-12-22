@@ -248,6 +248,7 @@ pub(super) fn request_end(
         first_token_ms: Some(first_token_ms),
         stop: Some(model::StopReason::EndTurn),
         broke: None,
+        watch: None,
     }
 }
 

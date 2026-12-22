@@ -1,4 +1,4 @@
-//! The logs page (design spec §10 `/logger`, `/telemetry`, Settings ›
+//! The logs page (`/logger`, `/telemetry`, Settings ›
 //! Logs): the daily-rotating file logger, then span export under a
 //! `Telemetry` group.
 //!

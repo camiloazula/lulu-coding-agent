@@ -18,7 +18,7 @@ fn whole_seconds_start_at_zero_seconds_never_milliseconds() {
     }
 }
 
-/// A scrolled list's cues (§9.12) and the queue's overflow row (§7) take
+/// A scrolled list's cues and the queue's overflow row take
 /// the one `… N more` shape.
 #[test]
 fn hidden_rows_read_as_more_or_above() {

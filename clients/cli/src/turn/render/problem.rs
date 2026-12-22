@@ -1,5 +1,5 @@
-//! Problem states (design spec §9.10) and a command's errors, in the one
-//! shape §8 gives every problem: glyph and title, one line of cause, then the
+//! Problem states and a command's errors, in the one
+//! shape every problem takes: glyph and title, one line of cause, then the
 //! keys that fix it.
 //!
 //! ```text
@@ -71,8 +71,8 @@ pub(super) fn render_failed(failure: Failure, message: &str, width: usize) -> Ve
     )
 }
 
-/// `✗ The agent stopped unexpectedly` (err, bold), what to do, and `/exit`
-/// (§9.10): the agent is gone, so nothing in this session can run again.
+/// `✗ The agent stopped unexpectedly` (err, bold), what to do, and `/exit`: the
+/// agent is gone, so nothing in this session can run again.
 pub(super) fn render_agent_gone(width: usize) -> Vec<Line<'static>> {
     let keys = Keys {
         redo: None,
@@ -108,7 +108,7 @@ pub(super) fn render_error(text: &str, width: usize) -> Vec<Line<'static>> {
 }
 
 /// `⊘ Stopped by you after 12s`, all in `hint`: a choice of yours, not a
-/// failure (§5: `⊘` is `hint` when you stopped it).
+/// failure (`⊘` is `hint` when you stopped it).
 pub(super) fn render_cancelled(elapsed_ms: u64) -> Vec<Line<'static>> {
     let hint = Style::default().fg(theme().hint);
     vec![Line::from(vec![

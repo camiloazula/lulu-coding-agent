@@ -304,6 +304,7 @@ async fn account_reply<D: Deps>(
                 .map(|took| u64::try_from(took.as_millis()).unwrap_or(u64::MAX)),
             stop: stream.last_stop.clone(),
             broke,
+            watch: stream.watch.clone(),
         })
         .await;
 }
@@ -313,8 +314,7 @@ async fn account_reply<D: Deps>(
 /// read it whole (`None` for an unreported size or a cut).
 /// A silent cut (the server read far less than was sent) is named once a
 /// run, and every stale tool-result body is shed so the next request fits
-/// what the server will really read (`docs/design/engines.md`, "Silent
-/// truncation").
+/// what the server will really read (silent truncation).
 async fn count_request<D: Deps>(
     run: &mut OpenRun<'_, D>,
     split: crate::ContextSplit,

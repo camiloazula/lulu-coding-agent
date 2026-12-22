@@ -22,7 +22,7 @@ pub(crate) use agent::turn::{Block as TurnBlock, Failure, ToolStatus};
 /// line before this block. A blank is inserted when the new block's
 /// kind differs from the last one pushed; same-kind cells cluster
 /// without separators, so a group of steps, or of notices, reads as one
-/// block (§7: one blank row between blocks, none inside one).
+/// block (one blank row between blocks, none inside one).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BlockKind {
     UserBar,
@@ -30,11 +30,11 @@ pub(crate) enum BlockKind {
     Text,
     /// Steps, and the rejected drafts between them (the states mockup).
     Steps,
-    /// A step drawn with its diff (§9.7): a block of its own, as the diffs
+    /// A step drawn with its diff: a block of its own, as the diffs
     /// mockup spaces an edit from the step after it.
     Diff,
     Stats,
-    /// A turn that ended on a problem (§9.10): stopped, failed, stopped by
+    /// A turn that ended on a problem: stopped, failed, stopped by
     /// you.
     Problem,
     /// Notices and a command's errors.

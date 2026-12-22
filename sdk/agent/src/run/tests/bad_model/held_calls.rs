@@ -2,8 +2,7 @@
 //! ([`RunEvent::ToolEnd::held`]) with the guard that did it, so a frontend
 //! shows lulu's notice and not a failure. The model's text is the guard's,
 //! word for word: the marker is typed, nothing reads the text, and nothing
-//! about what the model is told changes (`docs/design/weak-model-guards.md`,
-//! "A call lulu held is shown as held").
+//! about what the model is told changes.
 
 use super::*;
 use crate::Held;

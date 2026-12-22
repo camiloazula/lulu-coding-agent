@@ -15,16 +15,23 @@ use super::tools::tool_dispatch::{calling_verb, resolve_tool_name};
 use super::{Deps, RunError, RunEvent, RunnerCore};
 use args_repeat::ArgsRepeatWatch;
 use cut_reply::RunCut;
-use repetition::RepeatWatch;
+use repeat_watches::RepeatWatches;
 use stream_watch::{StreamBudget, StreamWatch};
+use watch_report::WatchReport;
+
+/// The bytes of a thought read for a report's sample of a loop: at least the
+/// bytes of the characters it keeps.
+const SAMPLE_BYTES: usize = 800;
 
 mod args_repeat;
 pub(super) mod cut_reply;
+mod repeat_watches;
 pub(super) mod repetition;
 pub(super) mod stream_break;
 pub(super) mod stream_watch;
 pub(super) mod thinking_stop;
 pub(super) mod truncated;
+pub(super) mod watch_report;
 
 /// The accumulated state of one consumed model-completion stream, returned by
 /// [`consume_stream`] so the run loop can assemble the assistant message
@@ -64,6 +71,9 @@ pub(super) struct StreamOutcome {
     /// or tool call), as the `gen_ai.call` span measures it; `None` when it
     /// never did.
     pub(super) first_token: Option<std::time::Duration>,
+    /// What the repeat watches saw, for the request's trace
+    /// ([`watch_report`]).
+    pub(super) watch: Option<Box<WatchReport>>,
 }
 
 /// Why the run stopped a stream itself (see [`consume_stream`]).
@@ -221,7 +231,7 @@ pub(super) async fn consume_stream<D: Deps>(
         budget,
         prior,
     } = ask;
-    let mut read = StreamReader::new(think_limit, prior);
+    let mut read = StreamReader::new(think_limit, prior, request.max_tokens);
     let mut first_token: Option<std::time::Duration> = None;
 
     let result: Result<(), RunError> = async {
@@ -352,15 +362,13 @@ struct StreamReader<'a> {
     last_stop: Option<StopReason>,
     usage_delta: Usage,
     thought_bytes: usize,
-    repeat: RepeatWatch,
-    /// The thinking is a stream of its own: its watch starts empty and
-    /// reads none of the text, as the text's reads none of the thinking.
-    repeat_think: RepeatWatch,
+    /// The reply's repeat watch and the thinking's, and what they saw.
+    watches: RepeatWatches,
     streamed_text: usize,
 }
 
 impl<'a> StreamReader<'a> {
-    fn new(think_limit: Option<usize>, prior: &'a str) -> Self {
+    fn new(think_limit: Option<usize>, prior: &'a str, max_tokens: Option<u32>) -> Self {
         Self {
             think_limit,
             prior,
@@ -378,8 +386,7 @@ impl<'a> StreamReader<'a> {
             last_stop: None,
             usage_delta: Usage::default(),
             thought_bytes: 0,
-            repeat: RepeatWatch::after(prior),
-            repeat_think: RepeatWatch::default(),
+            watches: RepeatWatches::new(prior, think_limit, max_tokens),
             streamed_text: 0,
         }
     }
@@ -391,7 +398,7 @@ impl<'a> StreamReader<'a> {
         self.text_buf.push_str(&delta);
         self.streamed_text += delta.len();
         if self.calls.is_empty() {
-            if let Some(keep) = self.repeat.feed(&delta) {
+            if let Some(keep) = self.watches.text.feed(&delta) {
                 // `keep` counts from the start of the reply,
                 // the text a continuation carries included;
                 // only this stream's own text is cut (a
@@ -399,6 +406,8 @@ impl<'a> StreamReader<'a> {
                 // when a thought came between).
                 let keep = keep.saturating_sub(self.prior.len());
                 let bytes = self.streamed_text - keep;
+                self.watches
+                    .text_looped(keep, self.text_buf.get(keep..).unwrap_or_default());
                 self.stop = Some(StreamStop::TextRepeated {
                     dropped: bytes / model::estimate::PROSE_BYTES_PER_TOKEN,
                     bytes,
@@ -431,7 +440,8 @@ impl<'a> StreamReader<'a> {
             return ControlFlow::Break(());
         }
         if self.calls.is_empty() {
-            if let Some(keep) = self.repeat_think.feed(&delta) {
+            if let Some(keep) = self.watches.thinking.feed(&delta) {
+                self.watches.thought_looped(keep, &self.thought_after(keep));
                 let looped = (self.thought_bytes - keep.min(self.thought_bytes))
                     / model::estimate::PROSE_BYTES_PER_TOKEN;
                 self.stop = Some(StreamStop::ThinkingRepeated { thought, looped });
@@ -456,6 +466,10 @@ impl<'a> StreamReader<'a> {
         // emit two `ToolStart`s, dispatching the call twice.
         if call_by_id(&self.calls, &id).is_some() {
             return;
+        }
+        if self.calls.is_empty() {
+            self.watches
+                .call_began(self.streamed_text, self.thought_bytes);
         }
         // Shown while its arguments stream: for an edit
         // or a write, most of the reply.
@@ -579,7 +593,33 @@ impl<'a> StreamReader<'a> {
             usage_delta: self.usage_delta,
             stop: self.stop,
             first_token,
+            watch: Some(Box::new(
+                self.watches.report(self.thought_bytes, self.streamed_text),
+            )),
         }
+    }
+
+    /// The start of the thought from byte `from` of all of it, the blocks
+    /// read as one (the watch counts them so): enough of it for a report's
+    /// sample.
+    fn thought_after(&self, from: usize) -> String {
+        let mut at = 0;
+        let mut found = String::new();
+        let blocks = self
+            .think_blocks
+            .iter()
+            .map(|(text, _)| text.as_str())
+            .chain([self.cur_think.as_str()]);
+        for block in blocks {
+            let end = at + block.len();
+            if end > from && found.len() < SAMPLE_BYTES {
+                let rest = block.get(from.saturating_sub(at)..).unwrap_or_default();
+                let room = rest.floor_char_boundary(SAMPLE_BYTES - found.len());
+                found.push_str(&rest[..room]);
+            }
+            at = end;
+        }
+        found
     }
 }
 

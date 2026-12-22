@@ -167,7 +167,7 @@ fn word_cells(buffer: &Buffer, word: &str) -> Vec<ratatui::buffer::Cell> {
     panic!("no {word:?}:\n{:#?}", rows(buffer));
 }
 
-/// A light crosses the live line's word while lulu works (§7): mid-sweep
+/// A light crosses the live line's word while lulu works: mid-sweep
 /// some of its cells are `glint`, every one bold. While an approval waits on
 /// you the word is still, all `accent`.
 #[test]
@@ -317,7 +317,7 @@ fn a_question_disables_the_input() {
 }
 
 /// While a turn runs, `enter` queues (the keys sheet says so), the text leaves
-/// the input for a `↳ <text>` row above the box (§5, §7: no `queued:`), and
+/// the input for a `↳ <text>` row above the box (no `queued:`), and
 /// the input is ready for the next message. Past five, `… N more` in hint.
 #[test]
 fn a_message_sent_during_a_turn_is_queued_above_the_input() {
@@ -366,7 +366,7 @@ fn a_message_sent_during_a_turn_is_queued_above_the_input() {
     assert_eq!(row_at(&buffer, top - 3), "  ↳ message 5");
 }
 
-/// The live line says `Working` only (§7): after the answer has rendered
+/// The live line says `Working` only: after the answer has rendered
 /// and before the agent is idle, it still says so, never `Finalizing`.
 #[tokio::test]
 async fn the_live_line_only_ever_says_working() {
@@ -388,7 +388,7 @@ async fn the_live_line_only_ever_says_working() {
     assert!(!drawn.contains("Finalizing"), "{drawn}");
 }
 
-/// A hook that runs past 300 ms gives the live line its own word (§7): the
+/// A hook that runs past 300 ms gives the live line its own word: the
 /// plugin's `status_message`, in bold `accent` like any phase word, and the
 /// turn's own word comes back when the hook ends. The agent sends the word
 /// (`AgentEvent::HookRunning`, from a slow fixture hook in the plugins
@@ -448,7 +448,7 @@ async fn a_slow_hooks_status_message_is_the_live_lines_word_until_it_ends() {
     }
 }
 
-/// A queued row keeps the colours of what was typed (§7): the words in
+/// A queued row keeps the colours of what was typed: the words in
 /// `hint`, a chip in its own colour, and a row cut to the width ends in a
 /// `…` that is the row's, not the chip's.
 #[test]
@@ -498,7 +498,7 @@ fn a_queued_row_colours_its_chips() {
 }
 
 /// Typing a `!cmd`: red to the end of the line, the `!` and the command word
-/// bold; a chip is coloured only while the composer holds it (§9.1).
+/// bold; a chip is coloured only while the composer holds it.
 #[test]
 fn typing_shows_a_shell_command_in_red_and_a_held_chip_in_its_colour() {
     let theme = crate::theme::theme();
