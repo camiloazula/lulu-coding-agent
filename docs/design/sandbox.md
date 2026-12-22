@@ -291,7 +291,9 @@ writable folder that holds a hidden path (a dotfiles repository as the
 workspace, `sandbox_writable: ~/.config`) is refused on Linux, since Landlock's
 write includes read. **Not covered:** the same home reached through another
 mount (a bind mount, `/run/host/home` in toolbox, a snapshot tree) is read as
-any other folder.
+any other folder, and on WSL the Windows side's credentials under the drive
+mount (`/mnt/c/Users/me/.ssh`) are not hidden from a command: the permission
+gate names the mount, the sandbox does not.
 
 ## Settings
 

@@ -466,7 +466,8 @@ every `read`, `write` and `edit` call with its file guard, and the text of every
 what `sdk/redaction` scrubs with. The repository holds no
 lulu policy: what each mode does with a rule stays in permission. The
 directories every guard reads a call against (`Paths`: the working directory,
-home, the workspace folders and lulu's own folders) are built in one place,
+home, the workspace folders, lulu's own folders and, on WSL, the drive mount)
+are built in one place,
 `capabilities_core::guard_paths`, with the one way an address is judged
 (`judge_address`), so a tool that follows an address on its own (`web_fetch`
 at a redirect, lulu's egress proxy for a browser plugin) judges it exactly as the
