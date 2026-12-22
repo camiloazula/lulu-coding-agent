@@ -104,6 +104,7 @@ pub(super) const FILES: &[(&str, &str)] = files![
     "sentence_heading_walk_1_fixed_line_x37.txt",
     "sentence_heading_walk_1_fixed_line_x60.txt",
     "sentence_heading_walk_2_fixed_lines_x37.txt",
+    "sentence_heading_walk_2_sentences_1_fixed_line_x37.txt",
     "short_heading_walk_1_fixed_line_x120.txt",
     "short_heading_walk_2_fixed_lines_x37.txt",
     "short_heading_walk_3_fixed_lines_x37.txt",

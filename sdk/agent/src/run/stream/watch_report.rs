@@ -94,11 +94,13 @@ pub struct StalePeak {
     pub chorus: usize,
     /// The byte the line that made that chorus began at.
     pub chorus_at: usize,
-    /// The highest the template bar rose: a template line (a sentence said
-    /// three times already, with a new name, path or number in it) adds a
-    /// line when a line said three times already stood since the last one and
-    /// had been said more often than at any line added before, and a line
-    /// never said that is no template line takes one away.
+    /// The highest the template bar's score rose. Each sentence has its own:
+    /// a template line (a sentence said three times already, with a new name,
+    /// path or number in it) adds a line to it when a line said three times
+    /// already stood since the last template line, and a line never said that
+    /// is no template line takes one away from each. The bar's score is the
+    /// most one sentence has, or a third of what all have together when that
+    /// is more.
     pub template: usize,
     /// The byte the line that made that score began at.
     pub template_at: usize,
@@ -201,8 +203,9 @@ pub enum RepeatRule {
     /// The stream kept saying one line and, beside it, one sentence with a
     /// new name, path or number in it each time ([`StalePeak::template`]):
     /// the copy of two lines the chorus adds one to and takes one from.
-    /// `period` is the bytes since the template bar last rose from nothing
-    /// and `copies` its score in lines. Only a thought is cut by it.
+    /// `period` is the bytes since the score that reached the bar last rose
+    /// from nothing and `copies` that score in lines. Only a thought is cut by
+    /// it.
     StaleTemplate,
     /// A run of bytes with no letter or digit in it: a thought that says
     /// `....`, `***`, `✅✅` or `- - -` and nothing else. `period` is the run.

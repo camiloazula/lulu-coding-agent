@@ -1,6 +1,6 @@
 //! What the template bar ([the meter](super)) keeps: the spaced words and the
 //! skeletons the text has said, what it has read of the line so far, and the
-//! score.
+//! score of each skeleton and of all of them together.
 
 use std::collections::HashMap;
 
@@ -40,23 +40,37 @@ pub(super) struct Skeleton {
     in_hole: bool,
 }
 
+/// What is kept of one skeleton.
+#[derive(Debug, Clone, Copy, Default)]
+struct SkeletonCount {
+    /// How many times it has been said.
+    said: u8,
+    /// Its score as it stood at its last rise.
+    score: Score,
+    /// [`TemplateBar::falls`] as it was then: what came since is taken off at
+    /// the next rise, so a line that takes one off every skeleton costs the
+    /// same however many there are.
+    falls: usize,
+}
+
 /// The template bar's state.
 #[derive(Debug, Default)]
 pub(super) struct TemplateBar {
     /// How many times each spaced word has been said.
     pub(super) said_spaced_words: HashMap<u64, u8>,
-    /// How many times each skeleton has been said.
-    pub(super) said_skeletons: HashMap<u64, u8>,
+    skeletons: HashMap<u64, SkeletonCount>,
     pub(super) spaced_word: SpacedWord,
     pub(super) skeleton: Skeleton,
-    /// Of the fixed lines (said [`StalePolicy::chorus_said`] times already)
-    /// since the last template line, the most times one had been said, in the
-    /// line counts; 0 when there was none.
-    fixed_since: u8,
-    /// `fixed_since` as it was at the last rise. A rise needs a fixed line said
-    /// more often than this, so a row of several fixed lines and template
-    /// lines, each said once a row, adds one and not one for each pair.
-    high: u8,
+    /// Whether a fixed line (said [`StalePolicy::chorus_said`] times already)
+    /// was said since the last template line.
+    fixed_since: bool,
+    /// The lines never said that were no template lines, so far: each takes
+    /// one off every skeleton's score and off `all`.
+    falls: usize,
+    /// The scores of all the skeletons as one.
+    all: Score,
+    /// The bar's score: what the line that ended raised it to, nothing when it
+    /// raised none, and the highest it has been.
     pub(super) score: Score,
 }
 
@@ -123,50 +137,86 @@ impl TemplateBar {
         }
     }
 
-    /// The skeleton of the line that ended, counted as said once more:
-    /// whether the line has one, and the text had said it
-    /// [`StalePolicy::template_said`] times already.
-    pub(super) fn skeleton_said(&mut self, policy: &StalePolicy) -> bool {
+    /// The skeleton of the line that ended, counted as said once more: its
+    /// hash, when the line has one and the text had said it
+    /// [`StalePolicy::template_said`] times already. At [`MAX_SKELETONS`]
+    /// different skeletons their counts and scores start again.
+    pub(super) fn skeleton_said(&mut self, policy: &StalePolicy) -> Option<u64> {
         self.end_spaced_word(policy);
         let skeleton = std::mem::take(&mut self.skeleton);
         let has_one = skeleton.halves >= policy.template_words * WORD_HALVES
             && (1..=policy.template_holes).contains(&skeleton.holes);
-        has_one
-            && StaleMeter::count(&mut self.said_skeletons, MAX_SKELETONS, skeleton.hash)
-                >= policy.template_said
+        if !has_one {
+            return None;
+        }
+        if self.skeletons.len() >= MAX_SKELETONS && !self.skeletons.contains_key(&skeleton.hash) {
+            self.skeletons.clear();
+        }
+        let count = self.skeletons.entry(skeleton.hash).or_default();
+        let said = count.said;
+        count.said = said.saturating_add(1);
+        (said >= policy.template_said).then_some(skeleton.hash)
     }
 
     /// Score the line that ended, which began at `at`, the text had `said`
-    /// that many times before, and whose skeleton it had said often enough
-    /// when `skeleton_said`.
+    /// that many times before, and whose skeleton `template` it had said often
+    /// enough.
+    ///
+    /// A template line after a fixed line adds one to its own skeleton's
+    /// score, so sentences that take turns are each counted alone. The bar's
+    /// score is then the greater of that and one part in
+    /// [`StalePolicy::template_share`] of all the skeletons' as one, so turns
+    /// of many sentences still reach it.
     pub(super) fn line_ended(
         &mut self,
         said: u8,
-        skeleton_said: bool,
+        template: Option<u64>,
         at: usize,
         policy: &StalePolicy,
     ) {
+        self.score.amount = 0;
         if said >= policy.chorus_said {
-            self.fixed_since = self.fixed_since.max(said);
-        } else if skeleton_said {
-            // The pair came round when a fixed line stood since the last
-            // template line, said more often than at any rise before; a
-            // template line with none is a row of a list. A count stops at
-            // u8::MAX, where no line can be said more often.
-            let since = std::mem::take(&mut self.fixed_since);
-            if since > self.high || since == u8::MAX {
-                self.high = since;
-                self.score.rise(1, at);
+            self.fixed_since = true;
+        } else if let Some(skeleton) = template {
+            // A template line with no fixed line before it is a row of a list.
+            if !std::mem::take(&mut self.fixed_since) {
+                return;
             }
+            let Some(count) = self.skeletons.get_mut(&skeleton) else {
+                return;
+            };
+            count.score.fall(self.falls - count.falls);
+            count.falls = self.falls;
+            count.score.rise(1, at);
+            self.all.rise(1, at);
+            let together = self.all.amount / policy.template_share;
+            let (amount, from) = if count.score.amount >= together {
+                (count.score.amount, count.score.from)
+            } else {
+                (together, self.all.from)
+            };
+            self.score.stands(amount, from, at);
         } else if said == 0 {
-            self.score.fall(1);
+            self.falls += 1;
+            self.all.fall(1);
         }
     }
 
-    /// The line counts started again, so what was held of them goes too: kept,
-    /// `high` would stand above every new count and nothing would add.
-    pub(super) fn line_counts_started_again(&mut self) {
-        self.fixed_since = 0;
-        self.high = 0;
+    /// The highest score any skeleton has now, or the share of all of them
+    /// when that is more.
+    #[cfg(test)]
+    pub(super) fn standing(&self, policy: &StalePolicy) -> usize {
+        self.skeletons
+            .values()
+            .map(|count| count.score.amount.saturating_sub(self.falls - count.falls))
+            .max()
+            .unwrap_or(0)
+            .max(self.all.amount / policy.template_share)
+    }
+
+    /// The skeletons kept.
+    #[cfg(test)]
+    pub(super) fn skeletons_kept(&self) -> usize {
+        self.skeletons.len()
     }
 }

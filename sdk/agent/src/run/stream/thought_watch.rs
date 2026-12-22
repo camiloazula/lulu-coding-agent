@@ -24,8 +24,8 @@
 //!    for the tally and the fixed lines never stand together for the streak.
 //!    Its template bar reads the copy the chorus cannot, one fixed line and
 //!    one line that is the same sentence with a new name, path or number in
-//!    it: forty such pairs, a row of several counted once, less the lines
-//!    between that are wholly new.
+//!    it: forty such pairs of one sentence, or a hundred and twenty of several
+//!    together, less the lines between that are wholly new.
 //! 3. **The wordless run**: [`MAX_WORDLESS_RUN`] bytes in a row with no letter
 //!    or digit. It includes whitespace, and reads what the meter cannot,
 //!    having no words: `....`, `***`, `✅✅`, `- - -`.

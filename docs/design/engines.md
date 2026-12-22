@@ -1088,17 +1088,20 @@ character of the raw thought:
      name or a path has none. A line said fewer than three times whose skeleton
      the thought had said three times already is a **template line**: the
      sentence said before, with a new name, path or number in it, or a new
-     phrase, one of words the thought has not said before. A template line adds
-     one to the score when a **fixed line**, any line the thought had said three
-     times already, a short one too, was said since the last template line, and
-     that fixed line had been said more often than at any rise before: the pair
-     came round again. So a row of two or three pairs of different fixed lines
-     and sentences adds one, not one for each pair. (A line's count stops at
-     255, and past it every pair adds.) A line never said that is no template
-     line takes one off; never under nothing, and at 40 it cuts. A list of rows
-     that are all template lines, with no fixed line among them, never adds to
-     it. No more than 32,768 different spaced words and 16,384 skeletons are
-     kept, and past that the counts start again.
+     phrase, one of words the thought has not said before. Each skeleton has a
+     score of its own. A template line adds one to its skeleton's when a
+     **fixed line**, any line the thought had said three times already, a short
+     one too, was said since the last template line: the pair came round again.
+     A line never said that is no template line takes one off each, never under
+     nothing. The bar's score is the highest any skeleton has, or a third of
+     what all have together when that is more (one count, to which each pair
+     adds one and from which such a new line takes one), and at 40 it cuts: so
+     each sentence of a row is counted once a row, a walk before a loop does
+     not put the loop's cut off, and sentences that take turns reach the bar
+     with 120 pairs between them. A list of rows that are all template lines,
+     with no fixed line among them, never adds to it. No more than 32,768
+     different spaced words and 16,384 skeletons are kept, and past that the
+     counts, and the skeletons' scores, start again.
 
    A word is judged when the character that ends it arrives, and a line when its
    newline does, so the verdict and where it cuts do not depend on how the stream
@@ -1125,7 +1128,7 @@ after a tool call has begun; a thought that loops there is as costly, and the
 stop drops the half-reply as the limit's does. The bar the thresholds are held to is in
 `run/stream/thought_watch/tests/` (`bar.rs`, `spares.rs`, `limits.rs`), over a
 corpus kept in files (`run/tests/thoughts/`, its README, and `expected.tsv`
-with what each file does). Of its 108 files, 78 are thoughts that are not loops
+with what each file does). Of its 109 files, 79 are thoughts that are not loops
 (a trace, a log,
 a diff and a table of cases, deep paths, numbered files, grep output, a walk
 with a template or the same verdict or one fixed line under each heading,
@@ -1134,31 +1137,33 @@ quoted result, draft, plan, block of code or glossary said again with a remark
 between, text in Chinese, Japanese and Korean, and thoughts written by hand),
 and none is cut: the streak stays at 60 words of its 100, the tally at 150 of its
 300, the chorus at 20 lines of its 35 and the template bar at 20 lines of its 40
-(ten rows come inside the line and are only held to not being cut: the same
+(eleven rows come inside the line and are only held to not being cut: the same
 24-word verdict about 20 files, the tags `v1.N.0` thirty times, four that the
 chorus reads at 22 to 28: `cargo test --workspace` of 37 crates, half of them
 without tests, `jest` over 25 files, 20 drafted tests in a fence, and a review of
-30 files with three fixed lines and two sentences for each; and four that the
+30 files with three fixed lines and two sentences for each; and five that the
 template bar reads at 31 to 34: 40 server-sent events that differ by one word, a
 question about each of 37 crates answered `No.`, a sentence about each of them
-over one fixed line, and two sentences about each over two); the 58 real thoughts of the engine
+over one fixed line, two sentences about each over two, and two over the same
+one); the 58 real thoughts of the engine
 fixtures are not cut either, the worst at 6 on the streak, 8 on the tally and
-nothing on the other two bars. Every one of 81
+nothing on the other two bars. Every one of 84
 loops is cut, in any size of piece: within 2.5 KB of its start where the streak
 reads it, within 3.2 KB where the chorus or the tally reads a short block that
 says a thing or two that is new in each copy, within 4.6 KB where the template
 bar reads a copy of one fixed line and one template line (in the 46th copy, 2.8
-to 4.4 KB in), within 6.5 KB where a copy holds two such pairs or two fixed
-lines take turns and within 9 KB where three do, within 8.5 KB where the tally
-reads
+to 4.4 KB in), also where two or three fixed lines take turns over it, within
+6.5 KB where a copy holds two such pairs, within 6.2, 9.5 and 11 KB where two,
+three and five sentences take turns under one fixed line, within 8.5 KB where
+the tally reads
 one that says more (a paraphrase spiral, which picks one of five phrasings of
 each of three ideas, within 9.5 KB), a flood of nothing at its 2 KB, one of
 letters or digits of three or four bytes at 3.6 KB and one unit of 37 letters at
-4.1 KB. Loops that add something to each copy are the slow ones, from 2 to 9 KB,
+4.1 KB. Loops that add something to each copy are the slow ones, from 2 to 11 KB,
 and the restarted list of the Nemotron recording 11 KB after its third pass. The
 repository's own markdown and Rust, run through the watch by hand
 (`just thought-watch`), is not cut: at the last run the worst file was at 47
-words of the streak, 122 of the tally, 17 lines of the chorus and 9 of the
+words of the streak, 122 of the tally, 17 lines of the chorus and 7 of the
 template bar.
 The limits are these.
 
@@ -1210,22 +1215,25 @@ The limits are these.
   (`Try k = 47: 9973 mod 47 = 9.` and `Not zero.`), at about the 47th
   candidate; and boilerplate code with the same line over each declaration
   (`@Column(nullable = false)` over `private final String name;`), at about the
-  46th. The same fixed line under each of two sentences of a row counts both,
-  so such a walk is cut at about the 26th row. A heading that is a name or a
-  path, with a word or two around it (`### name`, `name:`, `Checking name
-  now.`), has no skeleton, and such a walk with one fixed line under it is never
-  cut, up to 200 rows.
+  46th. A walk with two or three such sentences in each row is cut at about the
+  46th row too, with four at about the 36th and with five at about the 30th,
+  whether the fixed lines of a row differ or not, since all of them together
+  reach the bar with 120 pairs. A heading that is a name or a path, with a word
+  or two around it (`### name`, `name:`, `Checking name now.`), has no
+  skeleton, and such a walk with one fixed line under it is never cut, up to
+  200 rows.
 - A template line that was said once or twice already still adds one (only a
   line never said takes one off), so redrafts add up: a Go function of 18
   `if err != nil` blocks, each returning its own message, stands at 11 on the
   template bar after one draft and 25 after two, and is cut in the third, there
   by the chorus, which reaches its 35 before the template bar its 40.
-- A loop that follows a long walk is cut late. Where the walk's headings are
-  names, its fixed line has been said once a row, the loop's first template line
-  is counted against it, and the loop's own fixed line has to be said more often
-  than that before it adds more: after 200 rows of `### name` over one fixed
-  line, a loop under another is cut in about its 240th copy, 14 KB in, not its
-  46th; and never later than about its 295th, since a count stops at 255.
+- A loop whose changing line takes turns between sentences is cut later than
+  one that says one sentence, each being counted alone: under one fixed line,
+  two sentences in about the 91st copy (6 KB in), three in about the 136th (9
+  KB), and five in about the 150th (10.5 KB), where the third of all of them
+  gets there first; eight in about the 168th (12 KB). The tally cuts such a loop
+  earlier where its fixed line is long. The same holds for a changing sentence
+  with a common word in it that varies, which makes a skeleton for each word.
 - A loop is not read: an endless list in which every short line names a new
   thing, and any text of which more than one gram in four is new at every copy
   (a free paraphrase), because nothing in it is said again; a copy of one fixed

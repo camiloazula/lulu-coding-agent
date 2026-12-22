@@ -113,7 +113,7 @@ fn positives() -> Vec<Shape> {
 fn every_loop_is_cut_within_the_bar() {
     let mut late = Vec::new();
     let rows = positives();
-    assert_eq!(rows.len(), 81, "{} loops", rows.len());
+    assert_eq!(rows.len(), 84, "{} loops", rows.len());
     for row in rows {
         let (cut, fed) = cut_of(&row.text).unwrap_or_else(|| panic!("{}: no cut", row.name));
         // Cut after the loop began, keeping all that came before it (but for
@@ -156,5 +156,5 @@ fn the_loops_that_say_something_new_are_the_tallys_the_choruss_or_the_templates(
         by_chorus += usize::from(cut.rule == RepeatRule::StaleChorus);
         by_template += usize::from(cut.rule == RepeatRule::StaleTemplate);
     }
-    assert_eq!((by_tally, by_chorus, by_template), (7, 16, 9));
+    assert_eq!((by_tally, by_chorus, by_template), (7, 16, 12));
 }

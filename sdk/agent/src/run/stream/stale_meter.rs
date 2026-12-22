@@ -64,15 +64,16 @@
 //!   times whose skeleton the text had said
 //!   [`StalePolicy::template_said`] times already is a **template line**: the
 //!   sentence said before, with a new name, path, number or phrase of words
-//!   not said before in it. It adds one
-//!   to the score when a **fixed line**, any line the text had said
+//!   not said before in it. When a **fixed line**, any line the text had said
 //!   [`StalePolicy::chorus_said`] times already, a short one too, was said
-//!   since the last template line, and said more often than the fixed line
-//!   of any rise before (the pair came round again, so a row of two pairs of
-//!   different lines adds one); a line never said that is no template line
-//!   takes one off; and the bar is [`StalePolicy::template_bar`]. A list of
-//!   rows that are all template lines, with no fixed line among them, never
-//!   adds to it.
+//!   since the last template line (the pair came round), it adds one to the
+//!   score of its own skeleton, and to the count of all of them; a line never
+//!   said that is no template line takes one off each. The bar is
+//!   [`StalePolicy::template_bar`], reached by one skeleton's score or by one
+//!   part in [`StalePolicy::template_share`] of the count of all, so each
+//!   sentence of a row is counted alone and sentences that take turns still
+//!   get there. A list of rows that are all template lines, with no fixed line
+//!   among them, never adds to it.
 //!
 //! A word is judged when the character that ends it arrives, and a line when
 //! its newline does, so the verdict (where it fires, from where the loop is)
@@ -142,6 +143,13 @@ const CHORUS_BAR: usize = 35;
 /// each reaches 31.
 const TEMPLATE_BAR: usize = 40;
 
+/// How many of the template lines of all skeletons make one of a thought's
+/// template score: sentences that take turns reach the bar with 120 between
+/// them, so five of them are cut about 10 KB in and not 16 KB, and a walk with
+/// three sentences in each row, each under a fixed line, is cut no earlier
+/// than one with a single sentence.
+const TEMPLATE_SHARE: usize = 3;
+
 /// How a run of digits is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::run) enum Numbers {
@@ -190,6 +198,9 @@ pub(in crate::run) struct StalePolicy {
     pub(in crate::run) template_said: u8,
     /// The score at which the template bar fires, in template lines.
     pub(in crate::run) template_bar: usize,
+    /// The template bar's score is one skeleton's, or one part in this many of
+    /// all of theirs as one, whichever is more.
+    pub(in crate::run) template_share: usize,
 }
 
 impl StalePolicy {
@@ -211,6 +222,7 @@ impl StalePolicy {
         template_holes: 2,
         template_said: 3,
         template_bar: TEMPLATE_BAR,
+        template_share: TEMPLATE_SHARE,
     };
 
     /// A reply, which is only recorded, against the same bars: numbers count
@@ -324,6 +336,17 @@ impl Score {
         self.amount += amount;
         if self.amount > self.peak {
             self.peak = self.amount;
+            self.peak_at = at;
+        }
+    }
+
+    /// A score kept elsewhere stands at `amount`, last up from nothing at
+    /// `from`, `at` bytes in.
+    fn stands(&mut self, amount: usize, from: usize, at: usize) {
+        self.amount = amount;
+        self.from = from;
+        if amount > self.peak {
+            self.peak = amount;
             self.peak_at = at;
         }
     }
@@ -569,15 +592,11 @@ impl StaleMeter {
                 ..Line::default()
             },
         );
-        let skeleton_said = self.template.skeleton_said(&self.policy);
+        let template = self.template.skeleton_said(&self.policy);
         if line.halves == 0 {
             return None;
         }
-        let counted = self.said_lines.len();
         let said = Self::count(&mut self.said_lines, MAX_LINES, line.hash);
-        if self.said_lines.len() < counted {
-            self.template.line_counts_started_again();
-        }
         // A short line is never a repeat the chorus counts, but a new one (a
         // heading, a name) is something said.
         let fixed = said >= self.policy.chorus_said;
@@ -587,7 +606,7 @@ impl StaleMeter {
             self.chorus.fall(1);
         }
         self.template
-            .line_ended(said, skeleton_said, line.at, &self.policy);
+            .line_ended(said, template, line.at, &self.policy);
         self.chorus
             .fires(StaleBar::Chorus, self.policy.chorus_bar, detected, 1)
             .or_else(|| {

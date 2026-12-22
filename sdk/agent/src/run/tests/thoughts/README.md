@@ -11,11 +11,11 @@ does with it.
 
 | Kind | Rows | What the tests hold |
 |---|---|---|
-| `not_a_loop` | 78 | Never cut, in any size of piece. The streak stays at 60 words or fewer (its bar is 100), the tally at 150 or fewer (its bar is 300), the chorus at 20 lines or fewer (its bar is 35) and the template bar at 20 lines or fewer (its bar is 40); ten rows, the same 24-word verdict about 20 files, the tags `v1.N.0` thirty times, `cargo test --workspace` of 37 crates with half of them without tests (the chorus at 22), `jest` over 25 files (23), 20 drafted tests in a fence (25), a review of 30 files with three fixed lines and two sentences for each (28), 40 server-sent events that differ by one word (the template bar at 34), a question about each of 37 crates answered `No.` (31), a sentence about each of them over one fixed line (31) and two sentences about each over two (32), are only held to not being cut. |
+| `not_a_loop` | 79 | Never cut, in any size of piece. The streak stays at 60 words or fewer (its bar is 100), the tally at 150 or fewer (its bar is 300), the chorus at 20 lines or fewer (its bar is 35) and the template bar at 20 lines or fewer (its bar is 40); eleven rows, the same 24-word verdict about 20 files, the tags `v1.N.0` thirty times, `cargo test --workspace` of 37 crates with half of them without tests (the chorus at 22), `jest` over 25 files (23), 20 drafted tests in a fence (25), a review of 30 files with three fixed lines and two sentences for each (28), 40 server-sent events that differ by one word (the template bar at 34), a question about each of 37 crates answered `No.` (31), a sentence about each of them over one fixed line (31), two sentences about each over two (31) and two sentences about each over the same one (31), are only held to not being cut. |
 | `over_the_line` | 28 | Not a loop, and cut all the same: where the line is. Each is cut by the bar its row names, at the byte it names. |
 | `not_read` | 2 | A loop that names a new thing on every line, which the meter does not read; never cut. |
 
-The 78 fall in groups: numeric traces, logs, diffs and tables (the thoughts a
+The 79 fall in groups: numeric traces, logs, diffs and tables (the thoughts a
 digit-folding meter cut); lists of paths and numbered files; walks over files
 with a template or the same verdict, one fixed line under each of 120 short
 headings, and over real paths of this repository, where the crate's directory
@@ -23,7 +23,7 @@ repeats on every row; real tool output (grep, `cargo test` and `jest`, a
 build's errors, a lockfile, `git show --stat`, eight tool schemas); server-sent events of the two providers' wire shapes; a passage, a
 draft, a plan, a block of code or the glossary's lines said again with a remark
 between; a walk with a sentence for each heading over one fixed line, the same
-with two sentences over two, a review of files with three fixed lines and two
+with two sentences over two or over the same one, a review of files with three fixed lines and two
 sentences for each, and a
 question about each of many things with the same answer; text in Chinese,
 Japanese, Korean and Spanish; and thoughts written by hand. The 28 that are cut are the walks and quotes the limits name: two or three

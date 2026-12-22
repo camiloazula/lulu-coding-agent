@@ -32,7 +32,10 @@ fn pairs(from: usize, count: usize, changing: &str) -> String {
 
 /// The template score of `text`, which ends in a line break.
 fn score_of(text: &str) -> usize {
-    meter_after(COUNTING, text, 1).0.template.score.amount
+    meter_after(COUNTING, text, 1)
+        .0
+        .template
+        .standing(&COUNTING)
 }
 
 /// A sentence with a new name in each copy is a template line from the
@@ -208,57 +211,134 @@ fn the_template_bars_counts_are_bounded() {
         let name = spelled(line).replace(char::is_whitespace, "");
         let _ = meter.feed(&format!("{name} is here at {line}\n"));
     }
-    assert!(meter.template.said_skeletons.len() <= MAX_SKELETONS);
+    assert!(meter.template.skeletons_kept() <= MAX_SKELETONS);
     assert!(
-        meter.template.said_skeletons.len() < 1_000,
+        meter.template.skeletons_kept() < 1_000,
         "the counts started again"
     );
 }
 
-/// A row that holds two or three pairs of a fixed line and a template line
-/// adds one, as a row of one pair does: the fixed lines of a row have been
-/// said once a row, so only the first pair finds one said more often than at
-/// the rise before.
+/// `count` copies from copy `from` in which the first `turns` of six
+/// sentences take turns under the fixed line, each with its new name.
+fn turning(from: usize, count: usize, turns: usize) -> String {
+    let sentences = [
+        "maybe {} is the sixth one",
+        "or else {} is in the list",
+        "and then {} has to be read",
+        "so the grep also matched {}",
+        "but what about {} being counted",
+        "it may be that {} was added",
+    ];
+    (from..from + count).fold(String::new(), |mut text, copy| {
+        let name = format!("lulu-{}", spelled(copy));
+        let _ = writeln!(
+            text,
+            "{FIXED}{}",
+            sentences[copy % turns].replace("{}", &name)
+        );
+        text
+    })
+}
+
+/// Each skeleton has its own score, so sentences that take turns are each
+/// counted alone, up to the share of all of them: two score half each what one
+/// does, and six no less than a third of their pairs together.
 #[test]
-fn a_row_of_several_pairs_adds_one() {
-    let rows = |pairs: usize| {
-        let parts = [
-            ("the check says eleven", "maybe {} is the sixth one"),
-            ("but five are listed", "or else {} is in the list"),
-            ("so count them again", "and then {} has to be read"),
+fn each_skeleton_has_its_own_score_up_to_a_share_of_all() {
+    let one = score_of(&turning(0, 60, 1));
+    let two = score_of(&turning(0, 60, 2));
+    assert_eq!(one, 54);
+    assert_eq!(two, 24);
+    // Six take six copies each to be read, 24 to each of the six, of which a
+    // third of all 144 is more.
+    assert_eq!(score_of(&turning(0, 180, 6)), 48);
+    let peak = peak_of(COUNTING, &turning(0, 180, 6));
+    assert_eq!(peak.template, 48, "{peak:?}");
+    // The share fires as one skeleton does, from where all of them last rose
+    // from nothing: the 37th copy, the first of them.
+    let fire = meter_after(SMALL, &turning(0, 180, 6), 1)
+        .1
+        .expect("a fire");
+    assert_eq!((fire.bar, fire.words), (StaleBar::Template, 5));
+    assert_eq!(fire.from, turning(0, 36, 6).len() + FIXED.len());
+}
+
+/// A row that holds two or three sentences, each under its own fixed line or
+/// the same one, counts each of them once a row, and the bar's score is one
+/// of theirs.
+#[test]
+fn each_sentence_of_a_row_is_counted_once_a_row() {
+    let rows = |pairs: usize, fixed: [&str; 3]| {
+        let changing = [
+            "maybe {} is the sixth one",
+            "or else {} is in the list",
+            "and then {} has to be read",
         ];
         (0..30).fold(String::new(), |mut text, row| {
-            for (part, (fixed, changing)) in parts.iter().take(pairs).enumerate() {
+            for (part, (fixed, changing)) in fixed.iter().zip(changing).take(pairs).enumerate() {
                 let name = format!("lulu-{}", spelled(3 * row + part));
                 let _ = writeln!(text, "{fixed}\n{}", changing.replace("{}", &name));
             }
             text
         })
     };
+    let different = [
+        "the check says eleven",
+        "but five are listed",
+        "so count them again",
+    ];
     for pairs in 1..=3 {
-        assert_eq!(score_of(&rows(pairs)), 24, "{pairs} pairs a row");
+        for fixed in [different, ["the check says eleven"; 3]] {
+            let score = score_of(&rows(pairs, fixed));
+            assert!(
+                (22..=25).contains(&score),
+                "{pairs} pairs a row: {score}, {fixed:?}"
+            );
+        }
     }
 }
 
-/// The high-water mark is of the line counts, and goes with them when they
-/// start again: kept, no fixed line could be said more often than it, and a
-/// loop that began this late would add nothing.
+/// A new line takes one off every skeleton's score, none below nothing,
+/// however long ago the skeleton was last said.
 #[test]
-fn line_counts_that_start_again_take_the_high_water_mark_with_them() {
+fn a_new_line_takes_one_off_every_skeletons_score() {
+    let new = |from: usize, count: usize| {
+        (from..from + count).fold(String::new(), |mut text, line| {
+            let _ = writeln!(text, "{}", spelled(line + 5_000));
+            text
+        })
+    };
+    let both = turning(0, 60, 2);
+    let after = |lines: usize| format!("{both}{}", new(0, lines));
+    assert_eq!(score_of(&after(0)), 24);
+    assert_eq!(score_of(&after(10)), 14);
+    assert_eq!(score_of(&after(100)), 0);
+    // Each sentence starts from nothing again, not from under it.
+    let again = format!("{}{}", after(100), turning(100, 8, 2));
+    assert_eq!(score_of(&again), 4);
+}
+
+/// Line counts that start again leave the bar read: a fixed line is fixed once
+/// it was said three times again.
+#[test]
+fn a_loop_after_the_line_counts_start_again_is_read() {
     let mut meter = StaleMeter::new(COUNTING);
     let _ = meter.feed(&pairs(0, 60, "maybe {} is the sixth one"));
-    assert_eq!(meter.template.score.amount, 54);
+    assert_eq!(meter.template.standing(&COUNTING), 54);
     // New lines past what the line counts hold: each takes one off.
     for line in 0..MAX_LINES {
         let _ = meter.feed(&format!("{}\n", spelled(line + 1_000)));
     }
-    assert_eq!(meter.template.score.amount, 0);
+    assert_eq!(meter.template.standing(&COUNTING), 0);
     let _ = meter.feed(&pairs(100, 20, "maybe {} is the sixth one"));
-    assert!(meter.template.score.amount >= 15, "the bar is read again");
+    assert!(
+        meter.template.standing(&COUNTING) >= 15,
+        "the bar is read again"
+    );
 }
 
-/// A line's count stops at 255, where no fixed line can be said more often
-/// than at the rise before: each pair still adds one.
+/// A line's count stops at 255, and it is still a fixed line: each pair adds
+/// one.
 #[test]
 fn a_fixed_line_said_more_often_than_is_counted_still_adds() {
     assert_eq!(score_of(&pairs(0, 400, "maybe {} is the sixth one")), 394);

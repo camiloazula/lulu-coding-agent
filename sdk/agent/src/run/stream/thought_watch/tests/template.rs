@@ -1,6 +1,7 @@
 //! The loops the template bar reads: one fixed line and one line that is the
 //! same sentence with a new name, path, number or phrase of new words in it,
-//! also as two pairs a copy and as fixed lines taking turns. The chorus
+//! also as two pairs a copy, as fixed lines taking turns and as sentences
+//! taking turns. The chorus
 //! adds one for the fixed line and takes one for the new one, so its score
 //! stays where it is however long the loop goes on
 //! (`docs/design/engines.md`, "A thought that repeats itself is stopped
@@ -17,7 +18,8 @@ use super::*;
 
 /// How far into its loop a copy of one fixed line and one template line is
 /// cut at the latest: the seventh copy is the first whose new line is a
-/// template line, and the bar is 40 of them, so the cut is in the 46th copy.
+/// template line, and the bar is 40 of one sentence, so the cut is in the 46th
+/// copy.
 const TEMPLATE_ROOM: usize = 4_600;
 
 const FIXED: &str = "The check says 11 but I see 5.";
@@ -88,10 +90,31 @@ fn sixth(name: &str) -> String {
     format!("Maybe lulu-{name} is the sixth one.")
 }
 
-/// The loops the template bar reads later than one pair a copy: a copy of
-/// two pairs adds one, and fixed lines that take turns are each said less
-/// often.
-pub(super) fn later_template_loops() -> Vec<Shape> {
+/// The sentences that take turns under one fixed line, each with its new name.
+const SENTENCES: [&str; 5] = [
+    "Maybe {} is the sixth one.",
+    "What about {} being counted too?",
+    "Could {} be the extra entry here?",
+    "Perhaps the list also holds {} somehow.",
+    "I wonder whether {} was added twice.",
+];
+
+/// A loop in which the first `turns` of [`SENTENCES`] take turns under one
+/// fixed line.
+fn sentences_taking_turns(name: &str, turns: usize, room: usize) -> Shape {
+    Shape::looped(name, LEAD_GROUNDING, 200, room, move |number| {
+        format!(
+            "{FIXED}\n{}\n",
+            SENTENCES[number % turns].replace("{}", &fresh(number))
+        )
+    })
+}
+
+/// The loops of more than one sentence or fixed line: a copy of two pairs
+/// gives each sentence one, fixed lines that take turns are no matter to a
+/// sentence, and sentences that take turns are each counted alone, so they are
+/// cut later, five of them by the share of all.
+pub(super) fn turning_template_loops() -> Vec<Shape> {
     let lead = LEAD_GROUNDING;
     let turns = |fixed: &'static [&'static str]| {
         move |number: usize| {
@@ -114,23 +137,26 @@ pub(super) fn later_template_loops() -> Vec<Shape> {
             "two fixed lines taking turns",
             lead,
             150,
-            6_200,
+            TEMPLATE_ROOM,
             turns(&[FIXED, SECOND]),
         ),
         Shape::looped(
             "three fixed lines taking turns",
             lead,
             150,
-            9_000,
+            TEMPLATE_ROOM,
             turns(&[FIXED, SECOND, THIRD]),
         ),
+        sentences_taking_turns("two sentences taking turns", 2, 6_200),
+        sentences_taking_turns("three sentences taking turns", 3, 9_500),
+        sentences_taking_turns("five sentences taking turns", 5, 11_000),
     ]
 }
 
-/// The later loops are cut too, by the template bar, and inside their room.
+/// The turning loops are cut too, by the template bar, and inside their room.
 #[test]
-fn a_copy_of_two_pairs_and_fixed_lines_that_take_turns_are_cut_by_the_template_bar() {
-    for shape in later_template_loops() {
+fn a_copy_of_two_pairs_and_lines_that_take_turns_are_cut_by_the_template_bar() {
+    for shape in turning_template_loops() {
         let (cut, fed) = cut_of(&shape.text).unwrap_or_else(|| panic!("{}: no cut", shape.name));
         assert_eq!(cut.rule, RepeatRule::StaleTemplate, "{}", shape.name);
         let took = fed - shape.loop_at;
@@ -139,11 +165,11 @@ fn a_copy_of_two_pairs_and_fixed_lines_that_take_turns_are_cut_by_the_template_b
     }
 }
 
-/// A loop that follows a walk of 30 rows, with another fixed line, is cut
-/// once its own line has been said more often than the walk's. What is kept
-/// lies in the walk, whose rows are pairs too and are in the score.
+/// A loop that follows a walk of 30 rows, with another fixed line and the
+/// same sentence or another, is counted from its own start: what is kept
+/// holds the whole walk, and the loop is cut as soon as with no walk.
 #[test]
-fn a_loop_after_a_walk_is_cut_once_its_fixed_line_passes_the_walks() {
+fn a_loop_after_a_walk_is_counted_from_its_own_start() {
     let walked = (0..30).fold(LEAD_GROUNDING.to_string(), |mut text, row| {
         let _ = writeln!(
             text,
@@ -152,13 +178,13 @@ fn a_loop_after_a_walk_is_cut_once_its_fixed_line_passes_the_walks() {
         );
         text
     });
-    let shape = Shape::looped("after a walk", &walked, 150, 4_000, |number| {
+    let shape = Shape::looped("after a walk", &walked, 150, TEMPLATE_ROOM, |number| {
         format!("{FIXED}\n{}\n", sixth(&fresh(number)))
     });
     assert_eq!(cut_of(&walked), None);
     let (cut, fed) = cut_of(&shape.text).expect("a loop");
     assert_eq!(cut.rule, RepeatRule::StaleTemplate);
-    assert!(cut.keep < shape.loop_at, "kept {}", cut.keep);
+    assert!(cut.keep >= shape.loop_at, "kept {}", cut.keep);
     let took = fed - shape.loop_at;
     assert!(took <= shape.room, "cut after {took}");
 }

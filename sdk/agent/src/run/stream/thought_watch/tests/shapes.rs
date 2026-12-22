@@ -155,7 +155,7 @@ pub(super) fn loops() -> Vec<Shape> {
     shapes.extend(script_loops());
     shapes.extend(super::chorus::chorus_loops());
     shapes.extend(super::template::template_loops());
-    shapes.extend(super::template::later_template_loops());
+    shapes.extend(super::template::turning_template_loops());
     shapes
 }
 

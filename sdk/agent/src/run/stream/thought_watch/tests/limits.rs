@@ -294,15 +294,13 @@ fn a_walk_with_a_name_for_a_heading_and_a_fixed_line_is_never_cut() {
     }
 }
 
-/// A walk whose headings are names has no template line, so its fixed line is
-/// still the most said when a loop under another fixed line makes its first
-/// one: that loop's own line has to be said more often than the walk's before
-/// it adds more, and it is cut that many copies later.
+/// Each sentence's score is its own, so a walk that went before a loop, of
+/// names or of another sentence, does not put the loop's cut off.
 #[test]
-fn a_loop_after_a_long_walk_with_a_fixed_line_is_cut_later() {
+fn a_loop_after_a_long_walk_with_a_fixed_line_is_cut_as_soon_as_without_one() {
     let names: Vec<String> = (0..200).map(spelled).collect();
-    let after = |rows: usize| {
-        let (walk, _) = headed(rows, |name| format!("### {name}"), &names);
+    let after = |rows: usize, heading: &str| {
+        let (walk, _) = headed(rows, |name| heading.replace("{}", name), &names);
         let mut text = walk.clone();
         for number in 0..400 {
             let name = spelled(number + 1_000);
@@ -315,31 +313,59 @@ fn a_loop_after_a_long_walk_with_a_fixed_line_is_cut_later() {
         assert_eq!(cut.rule, RepeatRule::StaleTemplate);
         fed - walk.len()
     };
-    let (none, long) = (after(0), after(200));
+    let none = after(0, "### {}");
     assert!(none < 3_000, "cut after {none}");
-    assert!((12_000..16_000).contains(&long), "cut after {long}");
+    assert_eq!(after(200, "### {}"), none);
+    assert_eq!(after(37, "Now let me look at {}."), none);
 }
 
-/// The same fixed line under each of two sentences of a row is, by the text,
-/// two pairs of one loop, and each adds one: 40 is reached in the 23rd row or
-/// so, not the 46th.
-#[test]
-fn a_fixed_line_said_twice_in_a_row_adds_twice() {
+/// The row of `text`, whose rows begin at `starts`, in which it is cut by the
+/// template bar.
+fn row_cut(text: &str, starts: &[usize]) -> usize {
+    let (cut, fed) = cut_of(text).expect("a cut");
+    assert_eq!(cut.rule, RepeatRule::StaleTemplate);
+    starts.iter().filter(|start| **start < fed).count()
+}
+
+/// `rows` rows of the first `count` of five sentences, each naming a new
+/// thing and each over the same fixed line, and the byte at which each row
+/// begins.
+fn sentence_rows(rows: usize, count: usize) -> (String, Vec<usize>) {
+    let sentences = [
+        "Now let me look at {}.",
+        "The main type is {}.",
+        "Its tests live beside {} too.",
+        "The only caller is {} again.",
+        "No one else imports {} here.",
+    ];
     let mut text = LEAD_CONFIG.to_string();
     let mut starts = Vec::new();
-    for number in 0..60 {
+    for number in 0..rows {
         starts.push(text.len());
-        let _ = writeln!(
-            text,
-            "Now let me look at {}.\nChecked.\nThe main type is {}.\nChecked.",
-            spelled(number),
-            spelled(number + 1_000)
-        );
+        for (part, sentence) in sentences.iter().take(count).enumerate() {
+            let name = spelled(count * number + part);
+            let _ = writeln!(text, "{}\nChecked.", sentence.replace("{}", &name));
+        }
     }
-    let (cut, fed) = cut_of(&text).expect("sixty rows");
-    assert_eq!(cut.rule, RepeatRule::StaleTemplate);
-    let row = starts.iter().filter(|start| **start < fed).count();
-    assert!((22..=28).contains(&row), "cut in row {row}");
+    (text, starts)
+}
+
+/// Two or three sentences in each row are each counted once a row, the same
+/// fixed line under them or not: such a walk is cut where one of a single
+/// sentence is, between the 46th row and the 48th. With four and five the
+/// share of all of them gets to the bar first, at about the 36th and the 30th.
+#[test]
+fn a_row_of_several_sentences_is_counted_once_for_each() {
+    for (count, at) in [(2, 46..=48), (3, 46..=48), (4, 36..=38), (5, 30..=32)] {
+        assert_eq!(
+            rule_of(&sentence_rows(at.start() - 3, count).0),
+            None,
+            "{count}"
+        );
+        let (text, starts) = sentence_rows(60, count);
+        let row = row_cut(&text, &starts);
+        assert!(at.contains(&row), "{count} sentences: cut in row {row}");
+    }
 }
 
 /// A template line said once or twice already still adds one, so a function

@@ -1,0 +1,152 @@
+The person wants the retry budget to be configurable per provider, and I should find out how settings reach a request before proposing where the new key lives. Configuration is described in docs/configuration.md: there is a global document, a project document and environment variables, and a capability owns its own defaults. Providers are declared under a providers table, each with a protocol, a base address and optional headers. The HTTP layer is in sdk/providers, and sdk/keyed-http holds the client that adds the key. Retries today look hard coded: I saw a constant in the transport module when I searched for backoff, and a second one in the streaming path that decides how many times a broken stream is asked again.
+
+Those are two different budgets, one for connection errors and one for streams that end early, and the person may mean either. The safest reading is the first, since the message mentions rate limits. So the plan is to look at how an existing per-provider setting, the request timeout, travels from the config document to the client, and to copy that path. I will check the config crate for the provider struct, then the place where a provider is built from it, then the tests that pin the defaults, and I will write down each file as I go so that the change list is complete.
+
+Now let me look at code.
+Checked.
+The main type is CodeConfig.
+Checked.
+Now let me look at compaction.
+Checked.
+The main type is CompactionConfig.
+Checked.
+Now let me look at grounding.
+Checked.
+The main type is GroundingConfig.
+Checked.
+Now let me look at io.
+Checked.
+The main type is IoConfig.
+Checked.
+Now let me look at mcp.
+Checked.
+The main type is McpConfig.
+Checked.
+Now let me look at memory.
+Checked.
+The main type is MemoryConfig.
+Checked.
+Now let me look at permission.
+Checked.
+The main type is PermissionConfig.
+Checked.
+Now let me look at plugins.
+Checked.
+The main type is PluginsConfig.
+Checked.
+Now let me look at redaction.
+Checked.
+The main type is RedactionConfig.
+Checked.
+Now let me look at sanitizer.
+Checked.
+The main type is SanitizerConfig.
+Checked.
+Now let me look at skills.
+Checked.
+The main type is SkillsConfig.
+Checked.
+Now let me look at tool-search.
+Checked.
+The main type is ToolSearchConfig.
+Checked.
+Now let me look at vision.
+Checked.
+The main type is VisionConfig.
+Checked.
+Now let me look at web-fetch.
+Checked.
+The main type is WebFetchConfig.
+Checked.
+Now let me look at workspace-context.
+Checked.
+The main type is WorkspaceContextConfig.
+Checked.
+Now let me look at agent.
+Checked.
+The main type is AgentConfig.
+Checked.
+Now let me look at capabilities-core.
+Checked.
+The main type is CapabilitiesCoreConfig.
+Checked.
+Now let me look at config.
+Checked.
+The main type is ConfigConfig.
+Checked.
+Now let me look at context-store.
+Checked.
+The main type is ContextStoreConfig.
+Checked.
+Now let me look at credential-store.
+Checked.
+The main type is CredentialStoreConfig.
+Checked.
+Now let me look at integrations.
+Checked.
+The main type is IntegrationsConfig.
+Checked.
+Now let me look at keyed-http.
+Checked.
+The main type is KeyedHttpConfig.
+Checked.
+Now let me look at lulu-sdk.
+Checked.
+The main type is LuluSdkConfig.
+Checked.
+Now let me look at model.
+Checked.
+The main type is ModelConfig.
+Checked.
+Now let me look at poisoned-lock.
+Checked.
+The main type is PoisonedLockConfig.
+Checked.
+Now let me look at providers.
+Checked.
+The main type is ProvidersConfig.
+Checked.
+Now let me look at sdk-redaction.
+Checked.
+The main type is SdkRedactionConfig.
+Checked.
+Now let me look at secure-storage.
+Checked.
+The main type is SecureStorageConfig.
+Checked.
+Now let me look at session-state.
+Checked.
+The main type is SessionStateConfig.
+Checked.
+Now let me look at sessions.
+Checked.
+The main type is SessionsConfig.
+Checked.
+Now let me look at shell-jobs.
+Checked.
+The main type is ShellJobsConfig.
+Checked.
+Now let me look at shell-syntax.
+Checked.
+The main type is ShellSyntaxConfig.
+Checked.
+Now let me look at telemetry.
+Checked.
+The main type is TelemetryConfig.
+Checked.
+Now let me look at tool-macro.
+Checked.
+The main type is ToolMacroConfig.
+Checked.
+Now let me look at tool-types.
+Checked.
+The main type is ToolTypesConfig.
+Checked.
+Now let me look at workspace-files.
+Checked.
+The main type is WorkspaceFilesConfig.
+Checked.
+Now let me look at cli.
+Checked.
+The main type is CliConfig.
+Checked.
