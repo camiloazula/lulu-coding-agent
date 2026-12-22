@@ -63,7 +63,8 @@ impl ProcessGroup {
         self.id
     }
 
-    /// End every process of the group.
+    /// End every process of the group. On Windows a job that cannot be made to
+    /// end them is kept, and the failure logged.
     pub fn kill(&self) {
         #[cfg(unix)]
         let _ = nix::sys::signal::killpg(
@@ -75,14 +76,32 @@ impl ProcessGroup {
         #[cfg(windows)]
         {
             use crate::RecoverPoisonedLock as _;
-            let job = self.job.lock().recover_poisoned().take();
-            if let Some(job) = job {
+            let mut slot = self.job.lock().recover_poisoned();
+            let closed = drop_once_armed(&mut slot, |job| {
                 let mut limits = win32job::ExtendedLimitInfo::new();
                 limits.limit_kill_on_job_close();
-                let _ = job.set_extended_limit_info(&limits);
+                job.set_extended_limit_info(&limits)
+            });
+            if let Err(error) = closed {
+                tracing::warn!("a command's processes were not stopped: {error}");
             }
         }
     }
+}
+
+/// Close what `slot` holds, by dropping it, only once `arm` has made closing it
+/// end what it holds. On a failure it stays in the slot, so that it still
+/// counts as running and the next kill tries again.
+#[cfg(any(windows, test))]
+pub(super) fn drop_once_armed<T, E>(
+    slot: &mut Option<T>,
+    arm: impl FnOnce(&T) -> Result<(), E>,
+) -> Result<(), E> {
+    if let Some(held) = slot.as_ref() {
+        arm(held)?;
+        *slot = None;
+    }
+    Ok(())
 }
 
 /// Spawn `command`'s child in a group of its own, so that a kill reaches the

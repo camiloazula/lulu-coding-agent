@@ -28,6 +28,7 @@ nix = { workspace = true }
 # A command's processes are a job object, joined before the command runs.
 [target.'cfg(windows)'.dependencies]
 process-wrap = { version = "11.1", default-features = false, features = ["creation-flags", "tokio1"] }
+tracing      = { workspace = true }
 win32job     = "2.1"
 
 [dev-dependencies]

@@ -1,5 +1,6 @@
 //! Capped output: the head kept, chunks shown, a verbose child, and its process group.
 
+use super::group::drop_once_armed;
 use super::*;
 use crate::shell_program::shell_program;
 use crate::witness::Witness;
@@ -128,4 +129,20 @@ async fn a_group_watch_follows_one_member_and_rescans_when_it_dies() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     panic!("the group outlived its kill");
+}
+
+/// A job closed without being told to end its processes leaves them running
+/// and reads as gone.
+#[test]
+fn what_cannot_be_armed_is_kept() {
+    let mut slot = Some("job");
+
+    assert_eq!(
+        drop_once_armed(&mut slot, |_| Err("refused")),
+        Err("refused")
+    );
+    assert_eq!(slot, Some("job"));
+
+    assert_eq!(drop_once_armed(&mut slot, |_| Ok::<(), ()>(())), Ok(()));
+    assert_eq!(slot, None);
 }
