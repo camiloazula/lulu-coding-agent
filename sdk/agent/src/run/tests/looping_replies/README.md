@@ -7,6 +7,19 @@ the thought's (`run/stream/thought_watch.rs`).
 `unbroken_line.txt` are written by hand, to the shapes of looping replies, in the
 voice of a weak local model. None is a recorded reply.
 
+The reply's watch compares lines by their words as said, with only the quotes
+and one sentence mark at the edge of a word folded (case, markers and digits
+kept), and a blank line outside a fence is not a line of a block. So the same
+fixtures, with the blank lines between their lines changed in number with no
+pattern, or with other punctuation, are the same loops (`repetition/tests/holes.rs` builds those, and
+the blocks of more than 24 lines, the unended lines that open with a backtick or
+a bracket, and the loops after a closed tool call written as text; it is also
+where the look-alikes of each are: a minified JSON array of five equal objects,
+and a call whose file has three equal long lines, open past 8 KB or closed).
+`fenced_call.txt` holds its call in a fence, and a call written as text outside
+one is read the same way: left alone from its opener to its closing tag, or 8
+KB on with none, then as a fence.
+
 `recorded_nemotron_list_restart_req1.txt` and `..._req5.txt` are genuinely
 recorded: the two streams of one reply, captured on 2026-10-08 with lulu itself
 (main at 436b0363, one-shot mode) against Nemotron-3.5-Lightning-30B-A3B-4bit
@@ -59,8 +72,10 @@ third copy; with a counter in front of each of forty copies it is the stale mete
 (`recorded_loop.rs`, `known_blind_spot_the_exact_rule_does_not_cut_copies_that_count_up` and
 `a_thought_whose_copies_count_up_is_cut_by_the_stale_meter`). The other loops of the
 thought watch's tests (each shape the exact rule missed: blank lines that change, a counter,
-a spiral, a paraphrase spiral, a name that is new in each copy, one unbroken run of letters,
+a spiral, a paraphrase spiral, a name that is new in each copy, one fixed line with one
+sentence that has a new name, path, number or phrase of new words in it (also where fixed lines or
+sentences take turns), one unbroken run of letters,
 text in scripts with no spaces, floods of nothing) are not
-fixtures: `thought_watch/tests/shapes.rs` builds them, so that each is a
+fixtures: the files of `thought_watch/tests/` build them, so that each is a
 real lead (`../thoughts/leads/`) and then the loop, and the tests say where it began.
 The thoughts that are not loops, which are never cut, are in [`../thoughts/`](../thoughts/README.md).

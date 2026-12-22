@@ -105,6 +105,7 @@ fn view_of(mut view: WatchView, carried: usize, call_at: Option<usize>) -> Watch
         peak.streak_at = peak.streak_at.saturating_sub(carried);
         peak.tally_at = peak.tally_at.saturating_sub(carried);
         peak.chorus_at = peak.chorus_at.saturating_sub(carried);
+        peak.template_at = peak.template_at.saturating_sub(carried);
     }
     if let Some(off) = &mut view.off {
         off.at = off.at.saturating_sub(carried);

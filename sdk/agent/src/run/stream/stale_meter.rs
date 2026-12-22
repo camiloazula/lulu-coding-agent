@@ -20,7 +20,7 @@
 //! - each **gram**, [`StalePolicy::gram`] words in a row, is hashed and
 //!   counted.
 //!
-//! Three bars read the text, and any of them stops a thought:
+//! Four bars read the text, and any of them stops a thought:
 //!
 //! - **the streak**: [`StalePolicy::streak_words`] words in a row, each closing
 //!   a gram the text had said [`StalePolicy::streak_said`] times already.
@@ -48,13 +48,46 @@
 //!   for the streak. It needs the fixed lines to outnumber the new ones: a
 //!   walk with one fixed line under each heading takes as much off as it adds
 //!   and is never cut by it, one with two fixed lines is cut after about 37
-//!   headings and one with three after about 20.
+//!   headings and one with three after about 20;
+//! - **the template**: the copy of one fixed line and one line that is new
+//!   only where a name stands, which the chorus adds one to and takes one
+//!   from. A line is cut at its whitespace into **spaced words** (a path, a
+//!   hyphenated name and `a.b(c)` are one each, the marks around one are
+//!   dropped, and a character of a script written without spaces is one of
+//!   its own). A spaced word the text had said fewer than
+//!   [`StalePolicy::template_rare`] times, and any number, is a **hole**, and
+//!   holes in a row are one. The spaced words that are left, in their order,
+//!   with the holes blank, are the line's **skeleton**, and a line has one
+//!   only with [`StalePolicy::template_words`] words or more left and from
+//!   one to [`StalePolicy::template_holes`] holes: a heading that is a name or
+//!   a path has none. A line said fewer than [`StalePolicy::chorus_said`]
+//!   times whose skeleton the text had said
+//!   [`StalePolicy::template_said`] times already is a **template line**: the
+//!   sentence said before, with a new name, path, number or phrase of words
+//!   not said before in it. When a **fixed line**, any line the text had said
+//!   [`StalePolicy::chorus_said`] times already, a short one too, was said
+//!   since the last template line (the pair came round), it adds one to the
+//!   score of its own skeleton, and to the count of all of them; a line never
+//!   said that is no template line takes one off each. The bar is
+//!   [`StalePolicy::template_bar`], reached by one skeleton's score or by one
+//!   part in [`StalePolicy::template_share`] of the count of all, so each
+//!   sentence of a row is counted alone and sentences that take turns still
+//!   get there. A list of rows that are all template lines, with no fixed line
+//!   among them, never adds to it. A wholly new line takes one off the count
+//!   of all as off each skeleton, so a loop with one in some of its copies is
+//!   cut much later, which is accepted: two pairs a copy with one in every
+//!   copy at about the 165th copy (26 KB), three at the 86th (20 KB), two,
+//!   three or five sentences taking turns with one in every other copy at
+//!   about the 330th to 350th (26 to 29 KB), and one pair with one in every
+//!   copy never.
 //!
 //! A word is judged when the character that ends it arrives, and a line when
 //! its newline does, so the verdict (where it fires, from where the loop is)
 //! is the same whatever size the pieces of the stream are. The cost is two
-//! hashes and one count per word, one count per line, and no more than
-//! [`MAX_GRAMS`] gram counts and [`MAX_LINES`] line counts are kept at once.
+//! hashes and one count per word, a count per spaced word, two counts per
+//! line, and no more than [`MAX_GRAMS`] gram counts, [`MAX_LINES`] line
+//! counts, [`MAX_SPACED_WORDS`] spaced-word counts and [`MAX_SKELETONS`]
+//! skeleton counts are kept at once.
 //!
 //! [`StalePolicy::THINKING`] cuts a thought. [`StalePolicy::REPLY`] is read
 //! for the trace only and never cuts, as the reply's cost of a false cut is
@@ -65,6 +98,9 @@ use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
 
 use super::watch_report::StalePeak;
+use template::TemplateBar;
+
+mod template;
 
 /// The characters a word holds at most. An identifier is rarely longer, and
 /// a flood of one letter, of `haha` or of base64 with no break in it becomes
@@ -92,6 +128,14 @@ pub(in crate::run) const MAX_GRAMS: usize = 1 << 16;
 /// start again, as the grams' do.
 pub(in crate::run) const MAX_LINES: usize = 1 << 14;
 
+/// The different spaced words whose counts are kept at once; at this many
+/// the counts start again, as the grams' do.
+pub(in crate::run) const MAX_SPACED_WORDS: usize = 1 << 15;
+
+/// The different skeletons whose counts are kept at once; at this many the
+/// counts start again.
+pub(in crate::run) const MAX_SKELETONS: usize = 1 << 14;
+
 /// What a word counts for where words are counted, in halves of a word; a
 /// character of a script written without spaces counts [`WIDE_HALVES`].
 const WORD_HALVES: usize = 2;
@@ -99,6 +143,18 @@ const WIDE_HALVES: usize = 1;
 
 /// The score at which a thought's chorus fires, in lines.
 const CHORUS_BAR: usize = 35;
+
+/// The score at which a thought's template bar fires, in template lines: a
+/// walk over this workspace's 37 crates with a sentence and a fixed line for
+/// each reaches 31.
+const TEMPLATE_BAR: usize = 40;
+
+/// How many of the template lines of all skeletons make one of a thought's
+/// template score: sentences that take turns reach the bar with 160 between
+/// them, so five of them are cut about 13 KB in and not 16 KB, and a walk with
+/// four sentences in each row, each under a fixed line, is cut no earlier
+/// than one with a single sentence.
+const TEMPLATE_SHARE: usize = 4;
 
 /// How a run of digits is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,6 +192,21 @@ pub(in crate::run) struct StalePolicy {
     pub(in crate::run) chorus_said: u8,
     /// The score at which the chorus fires, in lines.
     pub(in crate::run) chorus_bar: usize,
+    /// A spaced word the text had said fewer times than this is a hole in
+    /// its line's skeleton.
+    pub(in crate::run) template_rare: u8,
+    /// The words a skeleton holds at least, its holes not counted.
+    pub(in crate::run) template_words: usize,
+    /// The holes a skeleton has at most.
+    pub(in crate::run) template_holes: usize,
+    /// A line is a template line when the text had said its skeleton at
+    /// least this many times.
+    pub(in crate::run) template_said: u8,
+    /// The score at which the template bar fires, in template lines.
+    pub(in crate::run) template_bar: usize,
+    /// The template bar's score is one skeleton's, or one part in this many of
+    /// all of theirs as one, whichever is more.
+    pub(in crate::run) template_share: usize,
 }
 
 impl StalePolicy {
@@ -152,6 +223,12 @@ impl StalePolicy {
         chorus_words: 3,
         chorus_said: 3,
         chorus_bar: CHORUS_BAR,
+        template_rare: 3,
+        template_words: 3,
+        template_holes: 2,
+        template_said: 3,
+        template_bar: TEMPLATE_BAR,
+        template_share: TEMPLATE_SHARE,
     };
 
     /// A reply, which is only recorded, against the same bars: numbers count
@@ -169,6 +246,7 @@ pub(in crate::run) enum StaleBar {
     Streak,
     Tally,
     Chorus,
+    Template,
 }
 
 /// The meter fired: the text is going round.
@@ -177,12 +255,13 @@ pub(in crate::run) struct StaleFire {
     /// The bar that was reached.
     pub(in crate::run) bar: StaleBar,
     /// Where the stale stretch began: the byte at which the first word of
-    /// the streak began, or the word or line with which the tally or the
-    /// chorus last rose from nothing.
+    /// the streak began, or the word or line with which the tally, the
+    /// chorus or the template bar last rose from nothing.
     pub(in crate::run) from: usize,
     /// The byte after the character that made the verdict.
     pub(in crate::run) detected: usize,
-    /// What the bar counted: words, or for the chorus lines.
+    /// What the bar counted: words, or for the chorus and the template bar
+    /// lines.
     pub(in crate::run) words: usize,
 }
 
@@ -231,6 +310,11 @@ fn is_wide(ch: char) -> bool {
     in_script && ch.is_alphabetic()
 }
 
+/// A step of the hash of a line, a spaced word or a skeleton.
+const fn mixed(hash: u64, value: u64) -> u64 {
+    (hash.rotate_left(5) ^ value).wrapping_mul(0x517c_c1b7_2722_0a95)
+}
+
 /// The hash of `value`.
 fn hash_of<T: Hash + ?Sized>(value: &T) -> u64 {
     let mut hasher = DefaultHasher::new();
@@ -239,8 +323,8 @@ fn hash_of<T: Hash + ?Sized>(value: &T) -> u64 {
 }
 
 /// A bar's score, where the stretch it counts began, and the highest it has
-/// been. The streak and the tally count in halves of a word, the chorus in
-/// lines.
+/// been. The streak and the tally count in halves of a word, the chorus and
+/// the template bar in lines.
 #[derive(Debug, Clone, Copy, Default)]
 struct Score {
     amount: usize,
@@ -262,6 +346,17 @@ impl Score {
         }
     }
 
+    /// A score kept elsewhere stands at `amount`, last up from nothing at
+    /// `from`, `at` bytes in.
+    fn stands(&mut self, amount: usize, from: usize, at: usize) {
+        self.amount = amount;
+        self.from = from;
+        if amount > self.peak {
+            self.peak = amount;
+            self.peak_at = at;
+        }
+    }
+
     /// A gram or a line that counts against it.
     fn fall(&mut self, amount: usize) {
         self.amount = self.amount.saturating_sub(amount);
@@ -269,7 +364,8 @@ impl Score {
 
     /// The fire of `bar`, when the score is at `bar_amount` or more, `detected`
     /// bytes in; the fire reports the score in words, so `unit` is how many of
-    /// the score's units make one (2 halves a word, 1 for the chorus's lines).
+    /// the score's units make one (2 halves a word, 1 for a bar that counts
+    /// lines).
     fn fires(
         &self,
         bar: StaleBar,
@@ -298,7 +394,7 @@ struct Line {
 impl Line {
     /// The line goes on with a word (its text hashed as written).
     fn push(&mut self, word: u64, halves: usize) {
-        self.hash = (self.hash.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
+        self.hash = mixed(self.hash, word);
         self.halves += halves;
     }
 }
@@ -328,6 +424,7 @@ pub(in crate::run) struct StaleMeter {
     streak: Score,
     tally: Score,
     chorus: Score,
+    template: TemplateBar,
 }
 
 impl StaleMeter {
@@ -348,6 +445,7 @@ impl StaleMeter {
             streak: Score::default(),
             tally: Score::default(),
             chorus: Score::default(),
+            template: TemplateBar::default(),
         }
     }
 
@@ -373,6 +471,7 @@ impl StaleMeter {
                 self.class = class;
                 self.word_at = at;
             }
+            self.template.read(ch, class, &self.policy);
             match class {
                 Class::Letter => self.word.extend(ch.to_lowercase()),
                 Class::Digit | Class::Wide => self.word.push(ch),
@@ -401,6 +500,7 @@ impl StaleMeter {
             at,
             ..Line::default()
         };
+        self.template.begin_line();
     }
 
     /// Words ended so far.
@@ -409,17 +509,23 @@ impl StaleMeter {
         self.words
     }
 
-    /// The longest streak, the highest tally and the highest chorus seen, in
-    /// words (the chorus in lines), and where; `None` while no bar has
-    /// counted anything.
+    /// The longest streak, the highest tally, the highest chorus and the
+    /// highest template score seen, in words (the chorus and the template
+    /// bar in lines), and where; `None` while no bar has counted anything.
     pub(in crate::run) fn peak(&self) -> Option<StalePeak> {
-        (self.streak.peak > 0 || self.tally.peak > 0 || self.chorus.peak > 0).then_some(StalePeak {
+        let counted = self.streak.peak > 0
+            || self.tally.peak > 0
+            || self.chorus.peak > 0
+            || self.template.score.peak > 0;
+        counted.then_some(StalePeak {
             streak: self.streak.peak / WORD_HALVES,
             streak_at: self.streak.peak_at,
             tally: self.tally.peak / WORD_HALVES,
             tally_at: self.tally.peak_at,
             chorus: self.chorus.peak,
             chorus_at: self.chorus.peak_at,
+            template: self.template.score.peak,
+            template_at: self.template.score.peak_at,
         })
     }
 
@@ -428,6 +534,7 @@ impl StaleMeter {
         self.streak.peak = 0;
         self.tally.peak = 0;
         self.chorus.peak = 0;
+        self.template.score.peak = 0;
     }
 
     /// The word being read ended, and `detected` bytes of the text were read
@@ -491,25 +598,28 @@ impl StaleMeter {
                 ..Line::default()
             },
         );
+        let template = self.template.skeleton_said(&self.policy);
         if line.halves == 0 {
             return None;
         }
         let said = Self::count(&mut self.said_lines, MAX_LINES, line.hash);
-        if line.halves < self.policy.chorus_words * WORD_HALVES {
-            // A short line is never a repeat the chorus counts, but a new
-            // one (a heading, a name) is something said.
-            if said == 0 {
-                self.chorus.fall(1);
-            }
-            return None;
-        }
-        if said >= self.policy.chorus_said {
+        // A short line is never a repeat the chorus counts, but a new one (a
+        // heading, a name) is something said.
+        let fixed = said >= self.policy.chorus_said;
+        if fixed && line.halves >= self.policy.chorus_words * WORD_HALVES {
             self.chorus.rise(1, line.at);
         } else if said == 0 {
             self.chorus.fall(1);
         }
+        self.template
+            .line_ended(said, template, line.at, &self.policy);
         self.chorus
             .fires(StaleBar::Chorus, self.policy.chorus_bar, detected, 1)
+            .or_else(|| {
+                self.template
+                    .score
+                    .fires(StaleBar::Template, self.policy.template_bar, detected, 1)
+            })
     }
 
     /// The hash of the word being read as the grams take it, `written` being

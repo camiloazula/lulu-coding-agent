@@ -485,6 +485,8 @@ fn report_quoting(line: &str, sample: &str, cut: bool) -> crate::WatchReport {
                 tally_at: 90,
                 chorus: 6,
                 chorus_at: 120,
+                template: 7,
+                template_at: 150,
             }),
         }),
         text: None,

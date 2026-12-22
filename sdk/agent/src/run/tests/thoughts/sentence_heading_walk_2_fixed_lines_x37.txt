@@ -1,0 +1,152 @@
+The person wants the retry budget to be configurable per provider, and I should find out how settings reach a request before proposing where the new key lives. Configuration is described in docs/configuration.md: there is a global document, a project document and environment variables, and a capability owns its own defaults. Providers are declared under a providers table, each with a protocol, a base address and optional headers. The HTTP layer is in sdk/providers, and sdk/keyed-http holds the client that adds the key. Retries today look hard coded: I saw a constant in the transport module when I searched for backoff, and a second one in the streaming path that decides how many times a broken stream is asked again.
+
+Those are two different budgets, one for connection errors and one for streams that end early, and the person may mean either. The safest reading is the first, since the message mentions rate limits. So the plan is to look at how an existing per-provider setting, the request timeout, travels from the config document to the client, and to copy that path. I will check the config crate for the provider struct, then the place where a provider is built from it, then the tests that pin the defaults, and I will write down each file as I go so that the change list is complete.
+
+Now let me look at code.
+It has a manifest.
+The main type is CodeConfig.
+No retry budget here.
+Now let me look at compaction.
+It has a manifest.
+The main type is CompactionConfig.
+No retry budget here.
+Now let me look at grounding.
+It has a manifest.
+The main type is GroundingConfig.
+No retry budget here.
+Now let me look at io.
+It has a manifest.
+The main type is IoConfig.
+No retry budget here.
+Now let me look at mcp.
+It has a manifest.
+The main type is McpConfig.
+No retry budget here.
+Now let me look at memory.
+It has a manifest.
+The main type is MemoryConfig.
+No retry budget here.
+Now let me look at permission.
+It has a manifest.
+The main type is PermissionConfig.
+No retry budget here.
+Now let me look at plugins.
+It has a manifest.
+The main type is PluginsConfig.
+No retry budget here.
+Now let me look at redaction.
+It has a manifest.
+The main type is RedactionConfig.
+No retry budget here.
+Now let me look at sanitizer.
+It has a manifest.
+The main type is SanitizerConfig.
+No retry budget here.
+Now let me look at skills.
+It has a manifest.
+The main type is SkillsConfig.
+No retry budget here.
+Now let me look at tool-search.
+It has a manifest.
+The main type is ToolSearchConfig.
+No retry budget here.
+Now let me look at vision.
+It has a manifest.
+The main type is VisionConfig.
+No retry budget here.
+Now let me look at web-fetch.
+It has a manifest.
+The main type is WebFetchConfig.
+No retry budget here.
+Now let me look at workspace-context.
+It has a manifest.
+The main type is WorkspaceContextConfig.
+No retry budget here.
+Now let me look at agent.
+It has a manifest.
+The main type is AgentConfig.
+No retry budget here.
+Now let me look at capabilities-core.
+It has a manifest.
+The main type is CapabilitiesCoreConfig.
+No retry budget here.
+Now let me look at config.
+It has a manifest.
+The main type is ConfigConfig.
+No retry budget here.
+Now let me look at context-store.
+It has a manifest.
+The main type is ContextStoreConfig.
+No retry budget here.
+Now let me look at credential-store.
+It has a manifest.
+The main type is CredentialStoreConfig.
+No retry budget here.
+Now let me look at integrations.
+It has a manifest.
+The main type is IntegrationsConfig.
+No retry budget here.
+Now let me look at keyed-http.
+It has a manifest.
+The main type is KeyedHttpConfig.
+No retry budget here.
+Now let me look at lulu-sdk.
+It has a manifest.
+The main type is LuluSdkConfig.
+No retry budget here.
+Now let me look at model.
+It has a manifest.
+The main type is ModelConfig.
+No retry budget here.
+Now let me look at poisoned-lock.
+It has a manifest.
+The main type is PoisonedLockConfig.
+No retry budget here.
+Now let me look at providers.
+It has a manifest.
+The main type is ProvidersConfig.
+No retry budget here.
+Now let me look at sdk-redaction.
+It has a manifest.
+The main type is SdkRedactionConfig.
+No retry budget here.
+Now let me look at secure-storage.
+It has a manifest.
+The main type is SecureStorageConfig.
+No retry budget here.
+Now let me look at session-state.
+It has a manifest.
+The main type is SessionStateConfig.
+No retry budget here.
+Now let me look at sessions.
+It has a manifest.
+The main type is SessionsConfig.
+No retry budget here.
+Now let me look at shell-jobs.
+It has a manifest.
+The main type is ShellJobsConfig.
+No retry budget here.
+Now let me look at shell-syntax.
+It has a manifest.
+The main type is ShellSyntaxConfig.
+No retry budget here.
+Now let me look at telemetry.
+It has a manifest.
+The main type is TelemetryConfig.
+No retry budget here.
+Now let me look at tool-macro.
+It has a manifest.
+The main type is ToolMacroConfig.
+No retry budget here.
+Now let me look at tool-types.
+It has a manifest.
+The main type is ToolTypesConfig.
+No retry budget here.
+Now let me look at workspace-files.
+It has a manifest.
+The main type is WorkspaceFilesConfig.
+No retry budget here.
+Now let me look at cli.
+It has a manifest.
+The main type is CliConfig.
+No retry budget here.

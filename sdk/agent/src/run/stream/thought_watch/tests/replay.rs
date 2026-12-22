@@ -65,7 +65,7 @@ fn replayed(text: &str) -> String {
         peak_under(StalePolicy::REPLY, text),
     );
     format!(
-        "{:7} bytes; thinking: {thinking}, streak {} at {}, tally {} at {}, chorus {} at {}; reply: streak {} at {}, tally {} at {}, chorus {} at {}{}",
+        "{:7} bytes; thinking: {thinking}, streak {} at {}, tally {} at {}, chorus {} at {}, template {} at {}; reply: streak {} at {}, tally {} at {}, chorus {} at {}, template {} at {}{}",
         text.len(),
         own.streak,
         own.streak_at,
@@ -73,15 +73,20 @@ fn replayed(text: &str) -> String {
         own.tally_at,
         own.chorus,
         own.chorus_at,
+        own.template,
+        own.template_at,
         reply.streak,
         reply.streak_at,
         reply.tally,
         reply.tally_at,
         reply.chorus,
         reply.chorus_at,
+        reply.template,
+        reply.template_at,
         if reply.streak >= StalePolicy::REPLY.streak_words
             || reply.tally >= StalePolicy::REPLY.tally_words
             || reply.chorus >= StalePolicy::REPLY.chorus_bar
+            || reply.template >= StalePolicy::REPLY.template_bar
         {
             " (would fire)"
         } else {
@@ -131,7 +136,7 @@ fn a_saved_record_run_through_the_thought_watch() {
 
 /// The repository's own markdown and Rust run through the thought watch
 /// (neither is a thought, and a model quotes them): the files it cuts, and
-/// the highest each of the three bars rose over the rest. Run by hand:
+/// the highest each of the four bars rose over the rest. Run by hand:
 /// `just thought-watch`. (The generated notices files, which hold one licence
 /// text under each crate that carries it, are left out.)
 #[test]
@@ -168,6 +173,7 @@ fn the_repositorys_files_run_through_the_thought_watch() {
     let mut worst_streak = (0, String::new());
     let mut worst_tally = (0, String::new());
     let mut worst_chorus = (0, String::new());
+    let mut worst_template = (0, String::new());
     let mut cut = 0;
     for path in &files {
         let text = std::fs::read_to_string(path).unwrap_or_default();
@@ -182,12 +188,15 @@ fn the_repositorys_files_run_through_the_thought_watch() {
         if peak.chorus > worst_chorus.0 {
             worst_chorus = (peak.chorus, path.display().to_string());
         }
+        if peak.template > worst_template.0 {
+            worst_template = (peak.template, path.display().to_string());
+        }
         if peak.tally > worst_tally.0 {
             worst_tally = (peak.tally, path.display().to_string());
         }
     }
     println!(
-        "{} files, {cut} cut; worst streak {worst_streak:?}, worst tally {worst_tally:?}, worst chorus {worst_chorus:?}",
+        "{} files, {cut} cut; worst streak {worst_streak:?}, worst tally {worst_tally:?}, worst chorus {worst_chorus:?}, worst template {worst_template:?}",
         files.len()
     );
 }

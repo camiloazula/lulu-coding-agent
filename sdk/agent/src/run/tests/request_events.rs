@@ -290,7 +290,7 @@ async fn the_report_says_where_a_call_ended_the_reading() {
 
 /// A thought that loops with no exact copy is cut by the stale meter, and the
 /// report names the rule, the stream, how many words the bar counted and the
-/// highest the meter's three bars rose.
+/// highest the meter's four bars rose.
 #[tokio::test]
 async fn the_report_names_the_stale_meter_when_it_cuts_a_thought() {
     let deltas = jittery_thought();
@@ -350,7 +350,7 @@ async fn the_report_names_the_wordless_run_when_it_cuts_a_flood() {
 
 /// The reply's meter only records: a reply that is mostly lines it has said
 /// before, with no block of them coming round, is answered whole, and the
-/// report holds the highest its three bars rose.
+/// report holds the highest its four bars rose.
 #[tokio::test]
 async fn the_reply_meter_records_its_peak_and_never_cuts() {
     let lines = [

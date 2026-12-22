@@ -1,0 +1,300 @@
+The person wants the retry budget to be configurable per provider, and I should find out how settings reach a request before proposing where the new key lives. Configuration is described in docs/configuration.md: there is a global document, a project document and environment variables, and a capability owns its own defaults. Providers are declared under a providers table, each with a protocol, a base address and optional headers. The HTTP layer is in sdk/providers, and sdk/keyed-http holds the client that adds the key. Retries today look hard coded: I saw a constant in the transport module when I searched for backoff, and a second one in the streaming path that decides how many times a broken stream is asked again.
+
+Those are two different budgets, one for connection errors and one for streams that end early, and the person may mean either. The safest reading is the first, since the message mentions rate limits. So the plan is to look at how an existing per-provider setting, the request timeout, travels from the config document to the client, and to copy that path. I will check the config crate for the provider struct, then the place where a provider is built from it, then the tests that pin the defaults, and I will write down each file as I go so that the change list is complete.
+
+Now let me look at code.
+Checked.
+The main type is CodeConfig.
+Checked.
+Its tests are in code/tests.rs.
+Checked.
+It is built by new_code.
+Checked.
+Now let me look at compaction.
+Checked.
+The main type is CompactionConfig.
+Checked.
+Its tests are in compaction/tests.rs.
+Checked.
+It is built by new_compaction.
+Checked.
+Now let me look at grounding.
+Checked.
+The main type is GroundingConfig.
+Checked.
+Its tests are in grounding/tests.rs.
+Checked.
+It is built by new_grounding.
+Checked.
+Now let me look at io.
+Checked.
+The main type is IoConfig.
+Checked.
+Its tests are in io/tests.rs.
+Checked.
+It is built by new_io.
+Checked.
+Now let me look at mcp.
+Checked.
+The main type is McpConfig.
+Checked.
+Its tests are in mcp/tests.rs.
+Checked.
+It is built by new_mcp.
+Checked.
+Now let me look at memory.
+Checked.
+The main type is MemoryConfig.
+Checked.
+Its tests are in memory/tests.rs.
+Checked.
+It is built by new_memory.
+Checked.
+Now let me look at permission.
+Checked.
+The main type is PermissionConfig.
+Checked.
+Its tests are in permission/tests.rs.
+Checked.
+It is built by new_permission.
+Checked.
+Now let me look at plugins.
+Checked.
+The main type is PluginsConfig.
+Checked.
+Its tests are in plugins/tests.rs.
+Checked.
+It is built by new_plugins.
+Checked.
+Now let me look at redaction.
+Checked.
+The main type is RedactionConfig.
+Checked.
+Its tests are in redaction/tests.rs.
+Checked.
+It is built by new_redaction.
+Checked.
+Now let me look at sanitizer.
+Checked.
+The main type is SanitizerConfig.
+Checked.
+Its tests are in sanitizer/tests.rs.
+Checked.
+It is built by new_sanitizer.
+Checked.
+Now let me look at skills.
+Checked.
+The main type is SkillsConfig.
+Checked.
+Its tests are in skills/tests.rs.
+Checked.
+It is built by new_skills.
+Checked.
+Now let me look at tool-search.
+Checked.
+The main type is ToolSearchConfig.
+Checked.
+Its tests are in tool-search/tests.rs.
+Checked.
+It is built by new_tool_search.
+Checked.
+Now let me look at vision.
+Checked.
+The main type is VisionConfig.
+Checked.
+Its tests are in vision/tests.rs.
+Checked.
+It is built by new_vision.
+Checked.
+Now let me look at web-fetch.
+Checked.
+The main type is WebFetchConfig.
+Checked.
+Its tests are in web-fetch/tests.rs.
+Checked.
+It is built by new_web_fetch.
+Checked.
+Now let me look at workspace-context.
+Checked.
+The main type is WorkspaceContextConfig.
+Checked.
+Its tests are in workspace-context/tests.rs.
+Checked.
+It is built by new_workspace_context.
+Checked.
+Now let me look at agent.
+Checked.
+The main type is AgentConfig.
+Checked.
+Its tests are in agent/tests.rs.
+Checked.
+It is built by new_agent.
+Checked.
+Now let me look at capabilities-core.
+Checked.
+The main type is CapabilitiesCoreConfig.
+Checked.
+Its tests are in capabilities-core/tests.rs.
+Checked.
+It is built by new_capabilities_core.
+Checked.
+Now let me look at config.
+Checked.
+The main type is ConfigConfig.
+Checked.
+Its tests are in config/tests.rs.
+Checked.
+It is built by new_config.
+Checked.
+Now let me look at context-store.
+Checked.
+The main type is ContextStoreConfig.
+Checked.
+Its tests are in context-store/tests.rs.
+Checked.
+It is built by new_context_store.
+Checked.
+Now let me look at credential-store.
+Checked.
+The main type is CredentialStoreConfig.
+Checked.
+Its tests are in credential-store/tests.rs.
+Checked.
+It is built by new_credential_store.
+Checked.
+Now let me look at integrations.
+Checked.
+The main type is IntegrationsConfig.
+Checked.
+Its tests are in integrations/tests.rs.
+Checked.
+It is built by new_integrations.
+Checked.
+Now let me look at keyed-http.
+Checked.
+The main type is KeyedHttpConfig.
+Checked.
+Its tests are in keyed-http/tests.rs.
+Checked.
+It is built by new_keyed_http.
+Checked.
+Now let me look at lulu-sdk.
+Checked.
+The main type is LuluSdkConfig.
+Checked.
+Its tests are in lulu-sdk/tests.rs.
+Checked.
+It is built by new_lulu_sdk.
+Checked.
+Now let me look at model.
+Checked.
+The main type is ModelConfig.
+Checked.
+Its tests are in model/tests.rs.
+Checked.
+It is built by new_model.
+Checked.
+Now let me look at poisoned-lock.
+Checked.
+The main type is PoisonedLockConfig.
+Checked.
+Its tests are in poisoned-lock/tests.rs.
+Checked.
+It is built by new_poisoned_lock.
+Checked.
+Now let me look at providers.
+Checked.
+The main type is ProvidersConfig.
+Checked.
+Its tests are in providers/tests.rs.
+Checked.
+It is built by new_providers.
+Checked.
+Now let me look at sdk-redaction.
+Checked.
+The main type is SdkRedactionConfig.
+Checked.
+Its tests are in sdk-redaction/tests.rs.
+Checked.
+It is built by new_sdk_redaction.
+Checked.
+Now let me look at secure-storage.
+Checked.
+The main type is SecureStorageConfig.
+Checked.
+Its tests are in secure-storage/tests.rs.
+Checked.
+It is built by new_secure_storage.
+Checked.
+Now let me look at session-state.
+Checked.
+The main type is SessionStateConfig.
+Checked.
+Its tests are in session-state/tests.rs.
+Checked.
+It is built by new_session_state.
+Checked.
+Now let me look at sessions.
+Checked.
+The main type is SessionsConfig.
+Checked.
+Its tests are in sessions/tests.rs.
+Checked.
+It is built by new_sessions.
+Checked.
+Now let me look at shell-jobs.
+Checked.
+The main type is ShellJobsConfig.
+Checked.
+Its tests are in shell-jobs/tests.rs.
+Checked.
+It is built by new_shell_jobs.
+Checked.
+Now let me look at shell-syntax.
+Checked.
+The main type is ShellSyntaxConfig.
+Checked.
+Its tests are in shell-syntax/tests.rs.
+Checked.
+It is built by new_shell_syntax.
+Checked.
+Now let me look at telemetry.
+Checked.
+The main type is TelemetryConfig.
+Checked.
+Its tests are in telemetry/tests.rs.
+Checked.
+It is built by new_telemetry.
+Checked.
+Now let me look at tool-macro.
+Checked.
+The main type is ToolMacroConfig.
+Checked.
+Its tests are in tool-macro/tests.rs.
+Checked.
+It is built by new_tool_macro.
+Checked.
+Now let me look at tool-types.
+Checked.
+The main type is ToolTypesConfig.
+Checked.
+Its tests are in tool-types/tests.rs.
+Checked.
+It is built by new_tool_types.
+Checked.
+Now let me look at workspace-files.
+Checked.
+The main type is WorkspaceFilesConfig.
+Checked.
+Its tests are in workspace-files/tests.rs.
+Checked.
+It is built by new_workspace_files.
+Checked.
+Now let me look at cli.
+Checked.
+The main type is CliConfig.
+Checked.
+Its tests are in cli/tests.rs.
+Checked.
+It is built by new_cli.
+Checked.

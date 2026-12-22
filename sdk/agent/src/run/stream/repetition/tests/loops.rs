@@ -386,8 +386,8 @@ fn a_block_inside_a_fence_said_fifty_times_is_a_loop() {
 }
 
 /// Placeholder markup, a fixture of identical records and a quoted
-/// traceback repeat inside a fence for good reasons, and a log line or a
-/// line and a blank repeats outside one; none is a loop at the count a
+/// traceback repeat inside a fence for good reasons, and a log line, or a
+/// line with a blank after it, repeats outside one; none is a loop at the count a
 /// block of prose is.
 #[test]
 fn repeats_that_only_look_like_loops_are_left_alone() {

@@ -1,0 +1,46 @@
+The person wants the retry budget to be configurable per provider, and I should find out how settings reach a request before proposing where the new key lives. Configuration is described in docs/configuration.md: there is a global document, a project document and environment variables, and a capability owns its own defaults. Providers are declared under a providers table, each with a protocol, a base address and optional headers. The HTTP layer is in sdk/providers, and sdk/keyed-http holds the client that adds the key. Retries today look hard coded: I saw a constant in the transport module when I searched for backoff, and a second one in the streaming path that decides how many times a broken stream is asked again.
+
+Those are two different budgets, one for connection errors and one for streams that end early, and the person may mean either. The safest reading is the first, since the message mentions rate limits. So the plan is to look at how an existing per-provider setting, the request timeout, travels from the config document to the client, and to copy that path. I will check the config crate for the provider struct, then the place where a provider is built from it, then the tests that pin the defaults, and I will write down each file as I go so that the change list is complete.
+
+Now let me look at the code crate.
+No retry budget here.
+Now let me look at the compaction crate.
+No retry budget here.
+Now let me look at the grounding crate.
+No retry budget here.
+Now let me look at the io crate.
+No retry budget here.
+Now let me look at the mcp crate.
+No retry budget here.
+Now let me look at the memory crate.
+No retry budget here.
+Now let me look at the permission crate.
+No retry budget here.
+Now let me look at the plugins crate.
+No retry budget here.
+Now let me look at the redaction crate.
+No retry budget here.
+Now let me look at the sanitizer crate.
+No retry budget here.
+Now let me look at the skills crate.
+No retry budget here.
+Now let me look at the tool-search crate.
+No retry budget here.
+Now let me look at the vision crate.
+No retry budget here.
+Now let me look at the web-fetch crate.
+No retry budget here.
+Now let me look at the workspace-context crate.
+No retry budget here.
+Now let me look at the agent crate.
+No retry budget here.
+Now let me look at the capabilities-core crate.
+No retry budget here.
+Now let me look at the config crate.
+No retry budget here.
+Now let me look at the context-store crate.
+No retry budget here.
+Now let me look at the credential-store crate.
+No retry budget here.
+
+That is every one on the list, and none of them reads the retry budget.

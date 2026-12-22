@@ -235,10 +235,16 @@ async fn a_short_answer_a_check_asked_for_stands_when_sent_again() {
     const NOT_THERE: &str =
         "`src/views.rs` was not found. Say in your answer that `src/views.rs` is \
                        not there; do not describe it.";
-    let described = format!(
-        "`src/views.rs` renders the pages. {}",
-        "It builds each view from the model and its template. ".repeat(14)
-    );
+    // (Each sentence differs, as a description's do: one line that says the
+    // same sentence fourteen times is a loop and is cut, backtick or not.)
+    use std::fmt::Write as _;
+    let mut described = String::from("`src/views.rs` renders the pages. ");
+    for view in 1..=14 {
+        let _ = write!(
+            described,
+            "It builds view {view} from the model and its template. "
+        );
+    }
     let short = "`src/views.rs` is not in this repository.";
     let ran = run_with(
         NOT_THERE,

@@ -94,7 +94,7 @@ fn a_cut_names_its_rule_and_what_it_saw() {
     );
 }
 
-/// What the thought's report shows: what the meter's three bars counted at
+/// What the thought's report shows: what the meter's four bars counted at
 /// most, and where, and the exact watch's view as before (here, that a tool
 /// call written as text switched it off while the meter kept reading).
 #[test]

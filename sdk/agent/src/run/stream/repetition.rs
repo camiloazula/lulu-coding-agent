@@ -11,19 +11,35 @@
 //! layer is this watch, with the reply's exemptions, and whose two others
 //! (the stale meter and the wordless run) read the raw thought.
 //!
+//! Lines are compared by their words as said: the case each word has and the
+//! markdown and code markers on it (`*`, `_`, the backtick, `~`, brackets,
+//! braces, `<` and `>`) are kept, and
+//! so is a digit; only the quotes and one sentence mark at a word's edge are
+//! folded (`Done.`, `Done!` and `"Done"` are one word). A reply cannot be cut
+//! back, so lines that may say different things are different lines:
+//! `Config.toml` and `config.toml`, `Self` and `self`, `name?:` and `name:`,
+//! `*it*` and `_it_` are not copies of each other (folding them would cut look-alike
+//! lists and header tables). A blank line outside a fence is not a line of a
+//! block, so copies that differ only in the blank lines between them are one
+//! block; the cut still does not take a heading back over a blank line.
+//!
 //! Three shapes are read, all as a block coming round:
 //!
 //! - a line of prose of at least [`MIN_LINE_CHARS`] said a third time with the
 //!   same lines between its copies (the paragraph loop);
 //! - a block of lines too short to count one by one (the smallest that
-//!   repeats) in at least [`MIN_UNIT_WORDS`] different words, coming round
-//!   three times when it says at least [`MIN_LINE_CHARS`] characters (a loop of
-//!   short lines); a lighter block, a line or a line and a blank, takes
-//!   [`SINGLE_LINE_COPIES`] of them, since it is also a log, a list or a
+//!   repeats, of up to [`MAX_BLOCK_BYTES`] bytes and [`MAX_BLOCK_LINES`]
+//!   lines) in at least [`MIN_UNIT_WORDS`] different words, coming round three
+//!   times when it says at least [`MIN_LINE_CHARS`] characters (a loop of
+//!   short lines); a lighter block, one that says fewer characters than
+//!   that (a log line, a refrain), takes [`SINGLE_LINE_COPIES`] of them, since it is also a log, a list or a
 //!   refrain the person asked for;
 //! - one line that never ends, whose tail is a unit of that size said
-//!   [`UNBROKEN_COPIES`] times running (a loop with no newline in it); a line
-//!   that is encoded data (JSON, with an escape in it) is not searched.
+//!   [`UNBROKEN_COPIES`] times running (a loop with no newline in it); a table
+//!   row is not searched, nor is a line that is JSON so far (`json_line.rs`:
+//!   an array of equal records is what it is; only strict JSON, so a Python
+//!   repr or a Rust `Debug` line is searched like prose) or has an escape in
+//!   it (`\n`, `\"`), as a tool call written as JSON text carries its file.
 //!
 //! A block in fewer different words than that (one bullet, a `}`, a rule)
 //! says too little to be a thought said again, and a list of one item or a
@@ -38,35 +54,46 @@
 //! one. Nemotron on oMLX once wrote 163,624 newlines and nothing else,
 //! 40,960 tokens over ten minutes, until the length limit; a line of nothing
 //! but spaces is never searched by the shapes above. The reply is kept up to
-//! where the run began. A tool call written as text is exempt, as it is from
-//! every shape.
+//! where the run began.
 //!
 //! Inside a fenced code block lines repeat for good reasons (a fixture, a
 //! table of cases, a requested log), so every shape needs [`COPIES_IN_FENCE`]
-//! copies there (a light block [`LIGHT_COPIES_IN_FENCE`]), and so does a block with a line of fenced code in it and no
-//! line of prose long enough to count of its own (three identical short code
-//! blocks in a row are not a loop; a block with such a line is found by it at
-//! three copies, a code block in it or not). A fence is opened (on a list item's
-//! or a quote's line too; a backtick line with a backtick in its info string
-//! is inline code) and closed as `CommonMark` has it: it closes only on a bare
-//! line of the same character with a run at least as long as the opener's, so
-//! a `~~~` fence can hold a backtick one, and a four-backtick fence a
-//! three-backtick one; the lines inside a fence are not read for list items. A
-//! quoted fence ends with its quote, a closing tag of a tool call with a run of
-//! the fence glued to it closes the fence that held the call, and a
-//! continuation that opens with a bare marker may reopen the fence the carried
-//! text ends in or close it: it cannot be told, so the rest of the stream takes
-//! the copies of a fence (when the carried text ends mid-line, the first line
-//! it ends is that line, and the continuation's own first line is the next).
-//! A list item's line that mentions fences in prose
-//! (`- ``` starts a code block`) opens none.
-//! A fence that holds a tool call written as text (an opener such as
-//! `<function=…>`) is not watched at all: its body is the call's argument,
-//! which the tool recovery reads all the same.
+//! copies there (a light block [`LIGHT_COPIES_IN_FENCE`]), and so does a block
+//! with a line of fenced code in it and no line of prose long enough to count
+//! of its own (three identical short code blocks in a row are not a loop; a
+//! block with such a line is found by it at three copies, a code block in it
+//! or not). A fence is opened (on a list item's or a quote's line too; a
+//! backtick line with a backtick in its info string is inline code) and closed
+//! as `CommonMark` has it: it closes only on a bare line of the same character
+//! with a run at least as long as the opener's, so a `~~~` fence can hold a
+//! backtick one, and a four-backtick fence a three-backtick one; the lines
+//! inside a fence are not read for list items. A quoted fence ends with its
+//! quote, a closing tag of a tool call with a run of the fence glued to it
+//! closes the fence that held the call, and a continuation that opens with a
+//! bare marker may reopen the fence the carried text ends in or close it: it
+//! cannot be told, so the rest of the stream takes the copies of a fence (when
+//! the carried text ends mid-line, the first line it ends is that line, and
+//! the continuation's own first line is the next). A list item's line that
+//! mentions fences in prose (`- ``` starts a code block`) opens none.
+//!
+//! A tool call written as text (an opener such as `<function=…>` or
+//! `<tool_call>`, not in inline code) is not watched: its body is the call's
+//! argument, which the tool recovery reads all the same, and a file's lines
+//! say what they say. That ends at the line that ends with the closing tag
+//! (`</function>`, `</tool_call>`) while no `<parameter=…>` is open (the tool
+//! recovery reads a parameter's value up to its `</parameter>`, so a file line
+//! that ends with the tag is the file's): the same in a fence and out of one,
+//! where in a fence the bare fence marker, or the tag with the fence's run
+//! glued to it, then closes the block. The reply is read again after it, and a
+//! line of its own stands where the call was (where its fence closed, for one
+//! in a fence), so no block of lines comes round across a call.
+//! A call that has gone [`CALL_BYTES`] with no closing tag is read as a fence
+//! is: the copies of a fence, in lines and in an unended line, and a run of
+//! whitespace (as `unsure` does after an ambiguous marker).
 //!
 //! The words of a reply's prose lines (not fenced, not in a call, not a
 //! table row) are also read by a stale meter ([`StaleMeter`], reply policy),
-//! which never cuts: what its three bars counted at most, and where, is in the
+//! which never cuts: what its four bars counted at most, and where, is in the
 //! request's report, so that a loop of the kind no rule here reads can be seen
 //! in the record.
 //!
@@ -78,115 +105,41 @@
 //! least [`MIN_LINE_CHARS`] long to count (a heading, a bullet or a label may
 //! repeat) and must come round three times (the first copy is the model saying
 //! it, the second may be it quoting itself, the third is a loop). The
-//! repository's own markdown was run through the rule (and the
-//! replies kept in a developer's session store) and none trips it; the
-//! markdown is kept as a guard (see the corpus test) so that a change to the rule that makes it
-//! cut real prose fails. A widening that cuts legitimate text is worse than
-//! the blindness it cures: each shape has a test that it leaves its look-alike
-//! alone. What the rule cannot tell is a loop from text the person asked to
-//! have repeated, said in full that many times.
+//! repository's own markdown was run through the rule (and the replies kept in
+//! a developer's session store) and none trips it; the markdown is kept as a
+//! guard (see the corpus test). A widening that cuts legitimate text is worse
+//! than the blindness it cures: each shape has a test that it leaves its
+//! look-alike alone. What the rule cannot tell is a loop from text the person
+//! asked to have repeated, said in full that many times.
 //!
 //! One shape of a real looping reply is deliberately not read: a numbered list
-//! restarted from 1 again and again, with different prose between the restarts,
-//! and two lines taking turns under a rising number
-//! (see `tests/looping_replies/README.md`). Widening the rule
-//! to it cut legitimate replies (rotas, answer keys, a checklist said under
-//! several headings), so the recording is kept as a fixture and the blind spot
-//! is pinned by a test (`tests/recorded_loop.rs`).
+//! restarted from 1 again and again, with different prose between the
+//! restarts, and two lines taking turns under a rising number (see
+//! `tests/looping_replies/README.md`). Widening the rule to it cut legitimate
+//! replies (rotas, answer keys, a checklist said under several headings), so
+//! the recording is kept as a fixture and the blind spot is pinned by a test
+//! (`tests/recorded_loop.rs`). Another is spared on purpose: copies whose list
+//! marker changes (`-`, then `*`, then `1.`) say a word more than the line
+//! does, and are different lines (`tests/holes.rs` pins it).
 
 use std::collections::HashMap;
 
+use call_text::CallText;
+use copies::{
+    CALL_BYTES, COPIES, COPIES_IN_FENCE, LIGHT_COPIES, LIGHT_COPIES_IN_FENCE, MAX_BLANK_RUN,
+    MAX_BLOCK_BYTES, MAX_BLOCK_LINES, MIN_LINE_CHARS, MIN_UNIT_WORDS, SINGLE_LINE_COPIES,
+    UNBROKEN_COPIES, UNBROKEN_STEP,
+};
+use json_line::JsonLine;
+use lines::{size_of_block, EndedLine, FinishedLine, ReplyLines};
 use repeat_lines::{
-    fence_mark, is_substantial, opens_call, size_of, solid_chars, without_containers,
+    closes_call, fence_mark, folded_words, opens_call, solid_chars, without_containers,
 };
 
 use super::stale_meter::{StaleMeter, StalePolicy};
 use super::watch_report::{
     RepeatRule, RuleHit, TopLine, WatchOff, WatchOffWhy, WatchView, TOP_LINE_CHARS,
 };
-
-/// A line with fewer non-space characters than this may repeat freely: a
-/// heading, a bullet, a table cell, a `}`. A block of short lines must say at
-/// least this much together to be read as a loop.
-const MIN_LINE_CHARS: usize = 60;
-
-/// A repeating unit made of fewer different words than this is a rule, a run
-/// of one word or a row of numbers, not a thought said again.
-const MIN_UNIT_WORDS: usize = 5;
-
-/// Copies of a block, back to back, that make a loop.
-const COPIES: usize = 3;
-
-/// Copies that make a loop inside a fenced code block, whatever the shape (a
-/// block, a line, a unit on one unended line), and of a block with a line of
-/// fenced code in it (a fence marker is one) and no prose line of its own long
-/// enough to count. Far more than outside one, because a cut there costs the
-/// rest of the answer (the fence reads as open to the end of the cut, and what
-/// follows it, an analysis of the output, is lost) while a loop is not hurt by
-/// being let run: it goes on to the length limit, the reply budget (a share of
-/// the window: about 2048 tokens, 8 KB, on an 8K window, up to 32,768), and may
-/// be continued once. Fifty copies of the smallest unit (a 60-character line,
-/// about 15 tokens) is about 3 KB, well inside that, and it is more than a
-/// fixture, a requested log, a list of identical entries or a table of cases
-/// has. The price is that a block of more than about a fiftieth of the reply
-/// budget (160 bytes at 2048 tokens, 2.6 KB at 32,768; twice that with the
-/// continuation) looped inside a fence never reaches fifty copies before the
-/// limit and is not cut.
-const COPIES_IN_FENCE: usize = 50;
-
-/// Copies of one short line, back to back, that make a loop outside a fenced
-/// code block.
-const SINGLE_LINE_COPIES: usize = 12;
-
-/// Copies of a light block (a line, or a few, in fewer than
-/// [`MIN_UNIT_WORDS`] different words: a bullet of one name, a `}`, a rule),
-/// back to back, that make a loop outside a fenced code block. A list of one
-/// item thirty times is a refrain someone asked for, and code closes no more
-/// than a few dozen braces in a row (each differently indented, but the words
-/// are compared, not the spaces, so to this they are one `}` said again); a
-/// hundred copies of one short line is a kilobyte or so, a few hundred
-/// tokens, where session 1ead766d's loop ran to 40,960.
-const LIGHT_COPIES: usize = 100;
-
-/// [`LIGHT_COPIES`] inside a fenced code block, where a fixture or a quoted
-/// log may hold the same short row hundreds of times (a table of 512 zeros,
-/// one to a line); a thousand copies of a ten-byte row is still only ten
-/// kilobytes or so.
-const LIGHT_COPIES_IN_FENCE: usize = 1000;
-
-/// Bytes of whitespace back to back that make a loop wherever they stand:
-/// blank lines, spaces, tabs. Code keeps a few blank lines between blocks and
-/// indents a line by a few dozen spaces at most; two kilobytes of nothing is
-/// a model stuck emitting newlines (about 500 tokens of them, seconds at a
-/// local model's speed, where the length limit took ten minutes).
-const MAX_BLANK_RUN: usize = 2048;
-
-/// Copies of a unit on one unended line that make a loop outside a fenced code
-/// block. More than for lines: such a loop costs only the tokens it takes to
-/// say them again.
-const UNBROKEN_COPIES: usize = 5;
-
-/// The most lines a block of short lines may have.
-const MAX_BLOCK_LINES: usize = 24;
-
-/// The tail of an unended line that is searched for a repeating unit, in
-/// bytes: a unit of up to a fifth of it (a fiftieth in a fence) is found.
-const UNBROKEN_WINDOW: usize = 8192;
-
-/// An unended line is searched each time it has grown this many bytes (the
-/// verdict is then the same however the stream is cut into pieces).
-const UNBROKEN_STEP: usize = 16;
-
-/// The earlier places the tail of an unended line is tried against.
-const MAX_CANDIDATES: usize = 8;
-
-/// A finished line: its words, spaced singly, where it began in the reply, and
-/// whether it is in a fenced code block or is a fence marker.
-struct FinishedLine {
-    words: String,
-    at: usize,
-    fenced: bool,
-}
 
 /// Feeds on the text deltas of one stream, in order, and says when the reply
 /// has become a loop.
@@ -205,6 +158,8 @@ pub(in crate::run) struct RepeatWatch {
     line_ticks: usize,
     line_opens_call: bool,
     line_encoded: bool,
+    /// Whether the line being streamed is JSON so far.
+    line_json: JsonLine,
     /// Bytes of the reply seen so far.
     seen_bytes: usize,
     /// Where the run of whitespace the reply now ends in began, in bytes;
@@ -228,22 +183,12 @@ pub(in crate::run) struct RepeatWatch {
     /// That marker was read as a reopening, and may have been a close: what
     /// follows, in or out of a fence, takes the copies of a fence.
     unsure: bool,
-    /// A tool call written as text has opened inside the fenced block that is
-    /// open: until the block closes, it is a call's argument, not prose. The
-    /// fences inside it (a markdown file being written) do not close the
-    /// block; the first bare one after the call has closed (`call_closed`)
-    /// does. A call that never closes keeps the watch off for the stream.
-    fenced_call: bool,
-    call_closed: bool,
     /// The first character of the line being streamed that is not a space.
     line_first: Option<char>,
-    /// A tool call written as text has opened (`<function=…>`, `<tool_call>`):
-    /// its body is the call's argument, a file's lines say what they say, and
-    /// the call is the point of the reply, as a native one is. The watch is
-    /// off for the rest of the stream.
-    in_call: bool,
-    /// Every finished line of the reply.
-    lines: Vec<FinishedLine>,
+    /// The tool calls written as text.
+    call: CallText,
+    /// Every finished line of the reply, but the blank ones outside a fence.
+    lines: ReplyLines,
     /// For each line of prose long enough to count, where it has been said
     /// (indices into `lines`).
     said: HashMap<String, Vec<usize>>,
@@ -355,8 +300,7 @@ impl RepeatWatch {
         let run = self.seen_bytes - from;
         let counted = self.seen_bytes - from.max(self.notes.carried_bytes);
         self.notes.longest_blank = self.notes.longest_blank.max(counted);
-        let in_call = self.in_call || self.fenced_call || self.line_opens_call;
-        if in_call || run < MAX_BLANK_RUN {
+        if self.in_call_text() || run < MAX_BLANK_RUN {
             return None;
         }
         self.note(RuleHit {
@@ -372,6 +316,24 @@ impl RepeatWatch {
         self.notes.fired.get_or_insert(hit);
     }
 
+    /// A tool call written as text is open, or opens on the line being
+    /// streamed.
+    fn call_is_open(&self) -> bool {
+        self.call.open || self.call.fenced || self.line_opens_call
+    }
+
+    /// The open call has gone [`CALL_BYTES`] with no closing tag: from here it
+    /// is read as a fence is.
+    fn call_overrun(&self) -> bool {
+        self.call_is_open() && self.seen_bytes - self.call.since >= CALL_BYTES
+    }
+
+    /// What is being read is a tool call written as text that the watch
+    /// leaves alone: its body is the call's argument.
+    fn in_call_text(&self) -> bool {
+        self.call_is_open() && !self.call_overrun()
+    }
+
     /// The rule that found the loop `feed` returned, and what it saw of it;
     /// `None` while the reply is not one.
     pub(in crate::run) fn fired(&self) -> Option<RuleHit> {
@@ -381,9 +343,11 @@ impl RepeatWatch {
     /// What the watch has seen, for the request's report: read only.
     pub(in crate::run) fn view(&self) -> WatchView {
         let call = |why: WatchOffWhy, at: usize| Some(WatchOff { why, at });
-        let off = if self.in_call {
+        let off = if self.call_overrun() {
+            None
+        } else if self.call.open {
             call(WatchOffWhy::ToolCallText, self.notes.call_at)
-        } else if self.fenced_call {
+        } else if self.call.fenced {
             call(WatchOffWhy::FencedCallText, self.notes.call_at)
         } else if self.line_opens_call {
             call(WatchOffWhy::ToolCallText, self.line_at)
@@ -395,21 +359,24 @@ impl RepeatWatch {
         let carried = self.notes.carried_lines;
         let top_line = self
             .said
-            .iter()
-            .filter_map(|(words, places)| {
+            .values()
+            .filter_map(|places| {
                 let own = places.iter().filter(|place| **place >= carried);
                 let (said, first) = (own.clone().count(), own.clone().next());
-                (said >= 2).then_some((said, first, words))
+                (said >= 2).then_some((said, first))
             })
-            .max_by_key(|(said, first, _)| (*said, std::cmp::Reverse(*first)))
-            .map(|(said, _, words)| TopLine {
-                copies: said,
-                text: words.chars().take(TOP_LINE_CHARS).collect(),
-                cut: words.chars().nth(TOP_LINE_CHARS).is_some(),
+            .max_by_key(|(said, first)| (*said, std::cmp::Reverse(*first)))
+            .map(|(said, first)| {
+                let said_as = first.map_or("", |first| self.lines[*first].said_as.as_str());
+                TopLine {
+                    copies: said,
+                    text: said_as.chars().take(TOP_LINE_CHARS).collect(),
+                    cut: said_as.chars().nth(TOP_LINE_CHARS).is_some(),
+                }
             });
         WatchView {
             off,
-            in_fence: self.fence.is_some() || self.unsure,
+            in_fence: self.fence.is_some() || self.unsure || self.call_overrun(),
             top_line,
             blank_run: self.notes.longest_blank,
             stale: self.notes.prose_meter.as_ref().and_then(StaleMeter::peak),
@@ -428,12 +395,16 @@ impl RepeatWatch {
             self.line_encoded = true;
         }
         self.line.push(ch);
+        self.line_json.feed(ch);
         let tail = self.line.as_bytes();
         if let Some(tail) = tail.len().checked_sub(10).map(|from| &tail[from..]) {
             if (tail.eq_ignore_ascii_case(b"<function=")
                 || tail.eq_ignore_ascii_case(b"<tool_call"))
                 && self.line_ticks.is_multiple_of(2)
             {
+                if !self.call_is_open() {
+                    self.call.since = self.line_at;
+                }
                 self.line_opens_call = true;
             }
         }
@@ -445,28 +416,30 @@ impl RepeatWatch {
         self.line_ticks = 0;
         self.line_opens_call = false;
         self.line_encoded = false;
+        self.line_json = JsonLine::default();
         self.line_first = None;
         let at = std::mem::replace(&mut self.line_at, self.seen_bytes);
         // (The line is read without its indentation: its words begin after it.)
         let indent = line.len() - line.trim_start().len();
         let line = line.trim();
-        let words = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        let words = folded_words(line);
         // A quoted fence ends where its quote does: at a line that is not
         // quoted (a blank one, or text), unless it is a bare marker, which is
         // read as a sloppy close.
         if self.fence.is_some()
             && self.fence_quoted
-            && !self.fenced_call
+            && !self.call.fenced
             && !line.starts_with('>')
             && !fence_mark(line).is_some_and(|(_, _, bare)| bare)
         {
             self.fence = None;
         }
         let was_in_fence = self.fence.is_some();
-        if !self.in_call && !was_in_fence {
-            self.in_call = opens_call(line);
-            if self.in_call {
+        if !self.call.open && !was_in_fence {
+            self.call.open = opens_call(line);
+            if self.call.open {
                 self.notes.call_at = at;
+                self.call.begin(at);
             }
         }
         // A fence is opened on a list item or quote, but a content line of an
@@ -487,20 +460,19 @@ impl RepeatWatch {
                 .trim()
                 .contains(char::is_whitespace);
         let at_fence = fence_mark(marked).is_some() && !opens_prose;
-        if was_in_fence && !at_fence && !self.fenced_call && opens_call(line) {
-            self.fenced_call = true;
-            self.call_closed = false;
+        if was_in_fence && !at_fence && !self.call.fenced && opens_call(line) {
+            self.call.fenced = true;
+            self.call.fence_closed = false;
             self.notes.call_at = at;
+            self.call.begin(at);
         }
-        if self.fenced_call {
-            let lower = line.to_ascii_lowercase();
-            self.call_closed |= lower.contains("</function>") || lower.contains("</tool_call>");
+        if self.call.fenced {
+            self.call.count_parameters(line);
+            self.call.fence_closed |= self.call.parameters == 0 && closes_call(line);
         }
         // A closing tag with the fence glued to it (`</tool_call>```) closes it.
-        if self.fenced_call && self.call_closed && !at_fence && self.closes_glued(line) {
-            self.fenced_call = false;
-            self.call_closed = false;
-            self.fence = None;
+        if self.call.fenced && self.call.parameters == 0 && !at_fence && self.closes_glued(line) {
+            self.end_fenced_call(at);
         }
         let completing = std::mem::take(&mut self.completes);
         let reopen = self.reopens && !completing && !line.is_empty();
@@ -511,28 +483,73 @@ impl RepeatWatch {
             // copies a fence does, whichever it is.
             self.unsure = true;
         } else if at_fence {
-            self.toggle_fence(marked, quoted);
+            self.toggle_fence(marked, quoted, at);
         }
-        if self.in_call || self.fenced_call {
+        self.read_line(EndedLine {
+            line,
+            words,
+            at,
+            indent,
+            in_fence: was_in_fence,
+            at_fence,
+        })
+    }
+
+    /// Read a line that has ended and is not a tool call's: the rules that read
+    /// lines. `Some(keep)` once it makes the reply a loop.
+    fn read_line(&mut self, ended: EndedLine<'_>) -> Option<usize> {
+        let EndedLine {
+            line,
+            words,
+            at,
+            indent,
+            in_fence,
+            at_fence,
+        } = ended;
+        // (Measured at the line's end, so that it does not depend on how the
+        // stream is cut into pieces.)
+        let overrun = self.call_overrun();
+        let exempt = (self.call.open || self.call.fenced) && !overrun;
+        if self.call.open {
+            self.call.count_parameters(line);
+            if self.call.parameters == 0 && closes_call(line) {
+                self.call.open = false;
+                self.push_call_marker(at);
+            }
+        }
+        if exempt {
             return None;
         }
-        if !at_fence && !was_in_fence && !self.unsure && !line.starts_with('|') {
+        let prose = !at_fence && !in_fence && !self.unsure && !overrun && !line.starts_with('|');
+        if prose {
             if let Some(meter) = &mut self.notes.prose_meter {
                 meter.skip_to(at + indent);
                 meter.feed(line);
                 meter.feed("\n");
             }
         }
-        let counts = !at_fence
-            && !was_in_fence
-            && !self.unsure
-            && !line.starts_with('|')
-            && solid_chars(&words) >= MIN_LINE_CHARS;
+        // A blank line outside a fence is not a line of a block: copies of a
+        // loop that differ only in the blank lines between them are one block.
+        // The line after it is marked, so the cut does not take back over it.
+        if words.is_empty() && !in_fence && !at_fence {
+            self.lines.after_blank = true;
+            return None;
+        }
+        let solid = solid_chars(line);
+        let counts = prose && solid >= MIN_LINE_CHARS;
         let index = self.lines.len();
-        self.lines.push(FinishedLine {
+        let after_blank = std::mem::take(&mut self.lines.after_blank);
+        self.push_line(FinishedLine {
             words: words.clone(),
             at,
-            fenced: was_in_fence || at_fence || self.unsure,
+            solid,
+            fenced: in_fence || at_fence || self.unsure || overrun,
+            after_blank,
+            said_as: if counts {
+                line.split_whitespace().collect::<Vec<_>>().join(" ")
+            } else {
+                String::new()
+            },
         });
         if counts {
             let places = self.said.entry(words).or_default();
@@ -553,6 +570,33 @@ impl RepeatWatch {
         let (keep, hit) = self.short_block_loop()?;
         self.note(hit);
         Some(keep)
+    }
+
+    /// A call written as text has closed: a line no other says stands where it
+    /// was, so no block of lines comes round across a call.
+    fn push_call_marker(&mut self, at: usize) {
+        self.call.closed += 1;
+        self.push_line(FinishedLine {
+            words: format!("\0call {}", self.call.closed),
+            at,
+            solid: 0,
+            fenced: false,
+            after_blank: false,
+            said_as: String::new(),
+        });
+    }
+
+    /// The fenced block that held a call written as text closes with it.
+    fn end_fenced_call(&mut self, at: usize) {
+        self.call.fenced = false;
+        self.call.fence_closed = false;
+        self.fence = None;
+        self.push_call_marker(at);
+    }
+
+    /// Add a finished line to the reply's lines.
+    fn push_line(&mut self, line: FinishedLine) {
+        self.lines.push(line);
     }
 
     /// Whether the marker line `line` closes the open fence: it is bare, of
@@ -586,7 +630,7 @@ impl RepeatWatch {
     /// three-backtick one. In a block that holds a tool call written as text
     /// the markers are the file's own until the call has closed
     /// (`</function>`): then the next marker that closes the block does.
-    fn toggle_fence(&mut self, line: &str, quoted: bool) {
+    fn toggle_fence(&mut self, line: &str, quoted: bool, at: usize) {
         let Some((mark, run, _)) = fence_mark(line) else {
             return;
         };
@@ -598,11 +642,9 @@ impl RepeatWatch {
         if !self.closes_fence(line) {
             return;
         }
-        if self.fenced_call {
-            if self.call_closed {
-                self.fenced_call = false;
-                self.call_closed = false;
-                self.fence = None;
+        if self.call.fenced {
+            if self.call.fence_closed {
+                self.end_fenced_call(at);
             }
         } else {
             self.fence = None;
@@ -612,8 +654,9 @@ impl RepeatWatch {
     /// Where the loop began, when the line said at `first`, `second` and
     /// `third` is a block coming round: the lines between its first and second
     /// copies are the lines between its second and third. The cut is at the
-    /// block's second copy, taken back over the non-blank lines just before it
-    /// that the first copy also has (a heading), so no heading is left over.
+    /// block's second copy, taken back over the lines just before it, with no
+    /// blank line between, that the first copy also has (a heading), so no
+    /// heading is left over.
     fn loop_start(&self, first: usize, second: usize, third: usize) -> Option<usize> {
         let words =
             |range: std::ops::Range<usize>| self.lines[range].iter().map(|line| &line.words);
@@ -624,6 +667,7 @@ impl RepeatWatch {
         let mut back = 0;
         while back + 1 < block
             && first > back
+            && !self.lines[second - back].after_blank
             && !self.lines[second - 1 - back].words.is_empty()
             && self.lines[first - 1 - back].words == self.lines[second - 1 - back].words
         {
@@ -632,34 +676,40 @@ impl RepeatWatch {
         Some(self.lines[second - back].at)
     }
 
-    /// A block of up to [`MAX_BLOCK_LINES`] lines that has just come round,
-    /// however short its lines: a block (the smallest that repeats, not a
-    /// smaller one said several times) with no table row and not all blank. A
-    /// block of at least [`MIN_UNIT_WORDS`] different words that says
-    /// [`MIN_LINE_CHARS`] characters needs the copies a loop takes; a lighter
-    /// one (a line, or a line and a blank, of a log or a refrain) needs
-    /// [`SINGLE_LINE_COPIES`]; one in fewer words (a bullet of one name)
-    /// needs [`LIGHT_COPIES`]. (A paragraph that has a line of its own to
-    /// count is found before this by its third copy; a run of blank lines is
-    /// the blank-run shape.) The cut is at the block's second copy.
+    /// A block of lines that has just come round, however short its lines, of
+    /// up to [`MAX_BLOCK_BYTES`] and [`MAX_BLOCK_LINES`]: a block (the smallest
+    /// that repeats, not a smaller one said several times) with no table row
+    /// and not all blank. A block of at least [`MIN_UNIT_WORDS`] different
+    /// words that says [`MIN_LINE_CHARS`] characters needs the copies a loop
+    /// takes; a lighter one (a block of fewer characters, of a log or a
+    /// refrain) needs [`SINGLE_LINE_COPIES`]; one in fewer words (a bullet of
+    /// one name) needs [`LIGHT_COPIES`]. (A paragraph that has a line of its
+    /// own to count is found before this by its third copy; a run of blank
+    /// lines is the blank-run shape.) The cut is at the block's second copy.
     fn short_block_loop(&self) -> Option<(usize, RuleHit)> {
         let end = self.lines.len();
-        let same = |from: usize, period: usize| {
-            (from..end - period).all(|at| self.lines[at].words == self.lines[at + period].words)
-        };
-        (1..=MAX_BLOCK_LINES.min(end)).find_map(|block| {
-            // The line just ended has to be one the block already had.
-            if end == block || self.lines[end - 1].words != self.lines[end - 1 - block].words {
+        let mut bytes = 0;
+        for block in 1..=MAX_BLOCK_LINES.min(end) {
+            bytes += self.lines[end - block].words.len() + 1;
+            if bytes > MAX_BLOCK_BYTES {
                 return None;
+            }
+            // The line just ended has to be one the block already had, and
+            // the block to have come round as many times as the fewest
+            // copies any block takes.
+            if !self.lines.runs.comes_round(block, COPIES) {
+                continue;
+            }
+            // A block that is a smaller one said again was tried at its size.
+            if (1..block).any(|root| {
+                block.is_multiple_of(root) && self.lines.runs.is_smaller_block_repeated(root, block)
+            }) {
+                continue;
             }
             let last = &self.lines[end - block..];
-            // A block that is a smaller one said again was tried at its size.
-            if (1..block).any(|root| block.is_multiple_of(root) && same(end - block, root)) {
-                return None;
-            }
-            let (chars, words) = size_of(last.iter().map(|line| line.words.as_str()));
+            let (chars, words) = size_of_block(last);
             if words == 0 || last.iter().any(|line| line.words.starts_with('|')) {
-                return None;
+                continue;
             }
             // A block with a line of fenced code in it (a fence marker is one,
             // whichever way the fence is open when this copy of it comes) is
@@ -673,36 +723,39 @@ impl RepeatWatch {
                 (false, false) if chars >= MIN_LINE_CHARS => COPIES,
                 (false, false) => SINGLE_LINE_COPIES,
             };
-            let first = end.checked_sub(needed * block)?;
-            if !same(first, block) {
-                return None;
+            if !self.lines.runs.comes_round(block, needed) {
+                continue;
             }
-            let keep = self.loop_start(first, first + block, first + 2 * block)?;
+            let first = end - needed * block;
+            let Some(keep) = self.loop_start(first, first + block, first + 2 * block) else {
+                continue;
+            };
             let hit = RuleHit {
                 rule: RepeatRule::ShortBlock,
                 period: self.lines[first + block].at - self.lines[first].at,
                 copies: needed,
             };
-            Some((keep, hit))
-        })
+            return Some((keep, hit));
+        }
+        None
     }
 
     /// A line that has not ended, searched for a tail made of one unit said
     /// the copies a loop takes running: the loop that never breaks a line.
-    /// Where the second copy began is where the reply is cut.
+    /// Where the second copy began is where the reply is cut. Not searched:
+    /// a table row, a line of nothing but spaces (its unit says nothing), a
+    /// tool call's argument (before [`CALL_BYTES`] of it), and data: a line
+    /// that is JSON so far, or has an escape in it (`\n`, `\"`), as a call
+    /// written as JSON text carries its file.
     fn search_line(&mut self) -> Option<usize> {
-        let copies = if self.fence.is_some() || self.unsure {
+        let copies = if self.fence.is_some() || self.unsure || self.call_overrun() {
             COPIES_IN_FENCE
         } else {
             UNBROKEN_COPIES
         };
         let len = self.line.len();
-        // (A line of nothing but spaces has no first character: it is never
-        // searched, however long, since a unit of it says nothing.)
         let first = self.line_first?;
-        if self.in_call
-            || self.fenced_call
-            || self.line_opens_call
+        if self.in_call_text()
             || self.line_encoded
             || len < copies * MIN_LINE_CHARS
             || len < self.next_search
@@ -710,71 +763,21 @@ impl RepeatWatch {
             return None;
         }
         self.next_search = len + UNBROKEN_STEP;
-        if matches!(first, '|' | '{' | '[' | '`' | '~') {
+        if first == '|' || self.line_json.is_json() {
             return None;
         }
-        let from = self
-            .line
-            .ceil_char_boundary(len.saturating_sub(UNBROKEN_WINDOW));
-        let window = &self.line[from..];
-        let bytes = window.as_bytes();
-        let end = bytes.len();
-        // The last MIN_LINE_CHARS bytes, where they last appeared before.
-        let needle = window.ceil_char_boundary(end - MIN_LINE_CHARS);
-        let found = window[..needle]
-            .rmatch_indices(&window[needle..])
-            .take(MAX_CANDIDATES)
-            .find_map(|(earlier, _)| {
-                let period = needle - earlier;
-                if period * copies > end {
-                    return None;
-                }
-                // How far back the text keeps repeating with this period.
-                let mut start = end - period;
-                while start > 0 && bytes[start - 1] == bytes[start - 1 + period] {
-                    start -= 1;
-                }
-                // (The run may have begun inside a multi-byte character whose
-                // last bytes match another's: it begins at the next boundary.)
-                let start = window.ceil_char_boundary(start);
-                if end - start < copies * period
-                    || !is_substantial([&window[start..start + period]])
-                {
-                    return None;
-                }
-                // The smallest unit the run is made of.
-                let unit = (1..=period)
-                    .filter(|unit| period.is_multiple_of(*unit))
-                    .find(|unit| {
-                        window.get(..start + unit).is_some()
-                            && (start..end - unit).all(|at| bytes[at] == bytes[at + unit])
-                    })
-                    .unwrap_or(period);
-                // The run may have begun a few characters early, where the text
-                // before it happens to end as the unit does (a sentence's
-                // full stop and space): the first copy then ends that much
-                // short, so the cut takes in the stops and spaces after it.
-                let mut cut = start + unit;
-                let limit = start + 2 * unit;
-                while cut < limit.min(end)
-                    && matches!(bytes[cut], b' ' | b'\t' | b'.' | b'!' | b'?')
-                {
-                    cut += 1;
-                }
-                let hit = RuleHit {
-                    rule: RepeatRule::UnendedLine,
-                    period: unit,
-                    copies: (end - start) / unit,
-                };
-                Some((self.line_at + from + cut, hit))
-            });
-        let (keep, hit) = found?;
-        self.note(hit);
-        Some(keep)
+        let found = unended::find_unit(&self.line, copies)?;
+        self.note(found.hit);
+        Some(self.line_at + found.cut)
     }
 }
 
+mod call_text;
+mod copies;
+mod json_line;
+mod lines;
 mod repeat_lines;
+mod unended;
 
 #[cfg(test)]
 mod tests;

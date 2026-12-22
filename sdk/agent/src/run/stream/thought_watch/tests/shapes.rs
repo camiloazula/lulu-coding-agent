@@ -153,6 +153,8 @@ pub(super) fn loops() -> Vec<Shape> {
     shapes.extend(new_name_loops());
     shapes.extend(script_loops());
     shapes.extend(super::chorus::chorus_loops());
+    shapes.extend(super::template::template_loops());
+    shapes.extend(super::template::turning_template_loops());
     shapes
 }
 

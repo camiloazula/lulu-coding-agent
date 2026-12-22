@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 /// The version of the repeat rules that watched the stream. Bumped when a
 /// rule or a threshold changes, so a report is read against the rules that
 /// made it.
-pub const REPEAT_RULES: u32 = 4;
+pub const REPEAT_RULES: u32 = 6;
 
 /// The characters of the most said line a report keeps.
 pub const TOP_LINE_CHARS: usize = 80;
@@ -52,8 +52,10 @@ pub struct WatchView {
     /// its exact rule: the other layers read on).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub off: Option<WatchOff>,
-    /// The stream ended inside an open fenced code block, where a loop needs
-    /// far more copies to be one.
+    /// The stream ended inside an open fenced code block, or in what is read as
+    /// one (after an ambiguous marker, or in a tool call written as text that
+    /// has gone 8 KB with no closing tag), where a loop needs far more copies
+    /// to be one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub in_fence: bool,
     /// The line of prose said most often (at least twice), when one was.
@@ -61,7 +63,7 @@ pub struct WatchView {
     pub top_line: Option<TopLine>,
     /// The longest run of whitespace seen, in bytes.
     pub blank_run: usize,
-    /// The most the stale meter counted on its three bars, and where; the
+    /// The most the stale meter counted on its four bars, and where; the
     /// thinking's cuts at a bar, the reply's only records.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stale: Option<StalePeak>,
@@ -69,9 +71,10 @@ pub struct WatchView {
 
 /// The most a stream's stale meter counted on each of its bars
 /// (`stale_meter.rs`), whether or not a bar was reached: a thought is cut at
-/// 100 on the streak, 300 on the tally or 35 on the chorus, a reply never.
-/// The streak and the tally count words (a character of a script written
-/// without spaces is half a word), the chorus lines.
+/// 100 on the streak, 300 on the tally, 35 on the chorus or 40 on the
+/// template bar, a reply never. The streak and the tally count words (a
+/// character of a script written without spaces is half a word), the chorus
+/// and the template bar lines.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StalePeak {
     /// The longest streak of words in a row that each closed a gram the
@@ -90,6 +93,16 @@ pub struct StalePeak {
     pub chorus: usize,
     /// The byte the line that made that chorus began at.
     pub chorus_at: usize,
+    /// The highest the template bar's score rose. Each sentence has its own:
+    /// a template line (a sentence said three times already, with a new name,
+    /// path or number in it) adds a line to it when a line said three times
+    /// already stood since the last template line, and a line never said that
+    /// is no template line takes one away from each. The bar's score is the
+    /// most one sentence has, or a quarter of what all have together when that
+    /// is more.
+    pub template: usize,
+    /// The byte the line that made that score began at.
+    pub template_at: usize,
 }
 
 /// A watch that stopped reading.
@@ -186,6 +199,13 @@ pub enum RepeatRule {
     /// bytes since the chorus last rose from nothing and `copies` its score
     /// in lines. Only a thought is cut by it.
     StaleChorus,
+    /// The stream kept saying one line and, beside it, one sentence with a
+    /// new name, path or number in it each time ([`StalePeak::template`]):
+    /// the copy of two lines the chorus adds one to and takes one from.
+    /// `period` is the bytes since the score that reached the bar last rose
+    /// from nothing and `copies` that score in lines. Only a thought is cut by
+    /// it.
+    StaleTemplate,
     /// A run of bytes with no letter or digit in it: a thought that says
     /// `....`, `***`, `✅✅` or `- - -` and nothing else. `period` is the run.
     Wordless,

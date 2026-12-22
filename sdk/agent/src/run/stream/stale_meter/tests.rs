@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use super::*;
 
 mod chorus;
+mod template;
 
 /// A word for `number`, in letters, no two alike.
 fn spelled(mut number: usize) -> String {
@@ -169,7 +170,7 @@ fn each_character_of_a_script_with_no_spaces_is_a_word() {
     assert_eq!(words_of("字，字。字"), 3);
 }
 
-/// Such a character counts half a word on all three bars: the same sentence
+/// Such a character counts half a word on every bar: the same sentence
 /// again and again reaches the streak at 200 of them where it takes 100 words.
 #[test]
 fn a_character_of_such_a_script_counts_half_a_word() {
