@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use agent::capabilities_core::shell_program;
 use agent::present::{self, StepSource};
 use agent::shell::{Ended, SavedRun};
 use agent::turn::Block;
@@ -11,9 +12,10 @@ use crate::commands::Answering;
 use crate::prompts::Running;
 
 use super::{
-    step, Client, ConnectionTo, CreateTerminalRequest, KillTerminalRequest, ReleaseTerminalRequest,
-    Result, SessionId, SessionUpdate, StopReason, Terminal, TerminalId, ToolCall, ToolCallContent,
-    ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind, WaitForTerminalExitRequest,
+    step, Client, ConnectionTo, CreateTerminalRequest, Error, KillTerminalRequest,
+    ReleaseTerminalRequest, Result, SessionId, SessionUpdate, StopReason, Terminal, TerminalId,
+    ToolCall, ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
+    WaitForTerminalExitRequest,
 };
 
 /// How a wait on the editor's terminal ended.
@@ -97,6 +99,17 @@ async fn run_local_shell(answering: &Answering<'_>, command: &str) -> Result<Sto
     Ok(stop)
 }
 
+/// The shell the editor's terminal is asked for: `sh`, and on Windows, which
+/// has none by that name, the bash lulu runs. With no bash there the run falls
+/// back to lulu's own, which says so.
+fn terminal_shell() -> Result<String> {
+    if cfg!(windows) {
+        shell_program().map_err(|error| Error::internal_error().data(error.to_string()))
+    } else {
+        Ok("sh".to_string())
+    }
+}
+
 /// The editor's terminal runs `command`. A cancel kills it (`terminal/kill`),
 /// the call ends `failed` with the title of a stopped step (the terminal
 /// keeps what it printed), and the terminal is released as after any end.
@@ -106,7 +119,7 @@ async fn run_client_terminal(
     cancelled: &mut (impl Future<Output = ()> + Unpin),
 ) -> Result<StopReason> {
     let (cx, session_id) = (answering.cx, answering.session_id);
-    let mut create = CreateTerminalRequest::new(session_id.clone(), "sh")
+    let mut create = CreateTerminalRequest::new(session_id.clone(), terminal_shell()?)
         .args(vec!["-c".to_string(), command.to_string()])
         .output_byte_limit(1_048_576_u64);
     if let Some(cwd) = shell_folder(answering) {

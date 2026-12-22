@@ -436,7 +436,8 @@ The model's `bash` tool runs `/bin/bash` on macOS and Linux (`$SHELL`, else
 `/bin/sh`, where there is none), and lulu runs your `!` commands with `sh`. On
 Windows lulu runs both with the `bash.exe` of
 [Git for Windows](https://gitforwindows.org), which you install yourself. An
-editor that runs `!` in a terminal of its own is asked for `sh`, on Windows too.
+editor that runs `!` in a terminal of its own is asked for `sh`, and on Windows
+for that `bash.exe`.
 lulu takes the first of:
 
 1. `LULU_BASH`;
