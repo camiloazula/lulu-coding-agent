@@ -225,10 +225,7 @@ async fn a_stdio_server_starts_in_its_own_cwd_when_it_names_one() {
     )
     .await
     .unwrap();
-    assert!(
-        called.contains(&format!("cwd={}", own.display())),
-        "{called}"
-    );
+    assert_eq!(said(&called), format!("cwd={}", own.display()), "{called}");
     capability
         .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
         .await;

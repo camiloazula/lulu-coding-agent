@@ -1,3 +1,4 @@
+use capabilities_core::workspace_fs::slash_spelled;
 use rmcp::model::{CallToolResult, ContentBlock, ResourceContents};
 use serde_json::{json, Value};
 
@@ -28,7 +29,7 @@ fn summarize_content_blocks(blocks: &[ContentBlock], images: &[ImageOutcome]) ->
                     Some(ImageOutcome::Saved { path, bytes }) => json!({
                         "type": "image",
                         "mimeType": image.mime_type,
-                        "path": path.display().to_string(),
+                        "path": slash_spelled(path),
                         "bytes": bytes,
                         "note": IMAGE_NOTE,
                     }),
