@@ -98,13 +98,7 @@ pub fn risk_row(finding: &model::RiskFinding) -> String {
 pub fn reading_rows(command: &str, workspace: &std::path::Path) -> Vec<String> {
     use milo_guards::shell::explain;
     let shell = capabilities_core::guard_paths::line_shell();
-    let paths = capabilities_core::guard_paths::guard_paths_in(
-        workspace,
-        std::env::home_dir(),
-        &[workspace.to_path_buf()],
-        config::StorageDirs::lulu_home().root(),
-        capabilities_core::guard_paths::machine_drive_mounts(),
-    );
+    let paths = capabilities_core::guard_paths::workspace_guard_paths(&[workspace.to_path_buf()]);
     explain(command, shell, &paths)
         .to_string()
         .lines()
