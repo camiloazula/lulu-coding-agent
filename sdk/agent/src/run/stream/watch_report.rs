@@ -98,7 +98,7 @@ pub struct StalePeak {
     /// path or number in it) adds a line to it when a line said three times
     /// already stood since the last template line, and a line never said that
     /// is no template line takes one away from each. The bar's score is the
-    /// most one sentence has, or a third of what all have together when that
+    /// most one sentence has, or a quarter of what all have together when that
     /// is more.
     pub template: usize,
     /// The byte the line that made that score began at.

@@ -25,12 +25,12 @@ pub(super) const WORST_TEMPLATE: usize = 20;
 /// lines for each of its files (`cargo test` of 37 crates, half of them
 /// without tests, `jest` of 25 files, 20 drafted tests in a fence), which
 /// the chorus reads at 22, 23 and 25 of its 35, a review of 30 files with
-/// three fixed lines for each, which it reads at 28, and five that the
+/// three fixed lines for each, which it reads at 28, and six that the
 /// template bar reads at 31 to 34 of its 40: server-sent events that differ
 /// by one word, a question about each of 37 crates answered `No.`, and a
 /// sentence about each of them over one fixed line, two sentences over two,
-/// or two sentences each over the same one.
-const NEAR_THE_LINE: [&str; 11] = [
+/// or two or four sentences each over the same one.
+const NEAR_THE_LINE: [&str; 12] = [
     "walk_x20_the_same_24_word_verdict.txt",
     "git_tags_v1_n_0_x30.txt",
     "cargo_test_workspace_37_crates_half_with_tests.txt",
@@ -41,6 +41,7 @@ const NEAR_THE_LINE: [&str; 11] = [
     "sentence_heading_walk_1_fixed_line_x37.txt",
     "sentence_heading_walk_2_fixed_lines_x37.txt",
     "sentence_heading_walk_2_sentences_1_fixed_line_x37.txt",
+    "sentence_heading_walk_4_sentences_1_fixed_line_x37.txt",
     "file_review_x30_3_fixed_lines.txt",
 ];
 
@@ -150,7 +151,7 @@ fn a_thought_that_is_not_a_loop_is_never_cut_and_stays_far_from_all_four_bars() 
             row.file
         );
     }
-    assert_eq!(count, 79);
+    assert_eq!(count, 80);
 }
 
 /// What says a new thing at every line is not read: a loop that is a list of

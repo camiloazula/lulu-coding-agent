@@ -256,8 +256,8 @@ already said three times raises it and any other gram lowers it), a chorus
 (a line of three words or more already said three times raises it, and a line
 never said before, of any length, lowers it) and a template bar (a template line
 after a fixed line raises its own skeleton's score, a new line that is no
-template line lowers each, and the bar is reached by one skeleton's or by a third
-of all of theirs together): `StaleMeter`
+template line lowers each, and the bar is reached by one skeleton's or by a
+quarter of all of theirs together): `StaleMeter`
 (`sdk/agent/src/run/stream/stale_meter.rs`). A thought's meter cuts at any bar;
 a reply's only records.
 

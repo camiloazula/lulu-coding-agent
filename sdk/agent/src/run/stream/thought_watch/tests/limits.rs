@@ -349,13 +349,13 @@ fn sentence_rows(rows: usize, count: usize) -> (String, Vec<usize>) {
     (text, starts)
 }
 
-/// Two or three sentences in each row are each counted once a row, the same
-/// fixed line under them or not: such a walk is cut where one of a single
-/// sentence is, between the 46th row and the 48th. With four and five the
-/// share of all of them gets to the bar first, at about the 36th and the 30th.
+/// Two, three or four sentences in each row are each counted once a row, the
+/// same fixed line under them or not: such a walk is cut where one of a single
+/// sentence is, between the 46th row and the 48th. With five the share of all
+/// of them gets to the bar first, at about the 38th.
 #[test]
 fn a_row_of_several_sentences_is_counted_once_for_each() {
-    for (count, at) in [(2, 46..=48), (3, 46..=48), (4, 36..=38), (5, 30..=32)] {
+    for (count, at) in [(2, 46..=48), (3, 46..=48), (4, 46..=48), (5, 38..=40)] {
         assert_eq!(
             rule_of(&sentence_rows(at.start() - 3, count).0),
             None,
@@ -447,6 +447,66 @@ fn a_copy_on_one_line_with_three_holes_or_with_a_wholly_new_line_is_not_read() {
             spelled(4 * number + 3)
         )
     });
+}
+
+/// A loop with a wholly new line in some of its copies is cut much later than
+/// one with none, which is accepted: the new line takes one off each
+/// sentence's score and off the count of all, and the share of all gets to the
+/// bar by what is left. Two pairs a copy with a new line in every copy are cut
+/// at about the 165th copy, three at the 86th, and two, three and five
+/// sentences taking turns with one in every other copy at about the 330th,
+/// the 336th and the 348th.
+#[test]
+fn a_loop_with_a_wholly_new_line_in_some_copies_is_cut_much_later() {
+    let fixed = [
+        "Wait, the check says 11.",
+        "But I counted 5 plugins.",
+        "Let me look again.",
+    ];
+    let sentences = [
+        "Maybe {} is the sixth one.",
+        "What about {} being counted too?",
+        "Could {} be the extra entry here?",
+        "Perhaps the list also holds {} somehow.",
+        "I wonder whether {} was added twice.",
+    ];
+    // `pairs` pairs a copy, the first `turns` sentences taking turns in them,
+    // and a new line after every `every`th copy: the copy it is cut in.
+    let cut_in = |pairs: usize, turns: usize, every: usize| {
+        let mut text = LEAD_GROUNDING.to_string();
+        let mut starts = Vec::new();
+        for number in 0..450 {
+            starts.push(text.len());
+            for (part, fixed) in fixed.iter().take(pairs).enumerate() {
+                let sentence = pairs * number + part;
+                let line = sentences[sentence % turns].replace("{}", &spelled(sentence));
+                let _ = writeln!(text, "{fixed}\n{line}");
+            }
+            if number % every == every - 1 {
+                let _ = writeln!(
+                    text,
+                    "{} {} {}.",
+                    spelled(10_000 + 3 * number),
+                    spelled(10_001 + 3 * number),
+                    spelled(10_002 + 3 * number)
+                );
+            }
+        }
+        row_cut(&text, &starts)
+    };
+    for (pairs, turns, every, at) in [
+        (2, 2, 1, 160..=170),
+        (3, 3, 1, 83..=89),
+        (1, 2, 2, 320..=340),
+        (1, 3, 2, 326..=346),
+        (1, 5, 2, 338..=358),
+    ] {
+        let copy = cut_in(pairs, turns, every);
+        assert!(
+            at.contains(&copy),
+            "{pairs} pairs, {turns} sentences: cut in copy {copy}"
+        );
+    }
 }
 
 /// A changing line with fewer than three words said before has no skeleton,

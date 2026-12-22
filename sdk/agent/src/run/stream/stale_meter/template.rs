@@ -150,6 +150,8 @@ impl TemplateBar {
             return None;
         }
         if self.skeletons.len() >= MAX_SKELETONS && !self.skeletons.contains_key(&skeleton.hash) {
+            // `all` is kept, on purpose: what the sentences have counted
+            // together is not lost when their table starts again.
             self.skeletons.clear();
         }
         let count = self.skeletons.entry(skeleton.hash).or_default();
@@ -212,6 +214,12 @@ impl TemplateBar {
             .max()
             .unwrap_or(0)
             .max(self.all.amount / policy.template_share)
+    }
+
+    /// The count of all the skeletons as one, not yet divided by the share.
+    #[cfg(test)]
+    pub(super) fn all_together(&self) -> usize {
+        self.all.amount
     }
 
     /// The skeletons kept.

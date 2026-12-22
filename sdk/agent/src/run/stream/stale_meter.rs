@@ -73,7 +73,13 @@
 //!   part in [`StalePolicy::template_share`] of the count of all, so each
 //!   sentence of a row is counted alone and sentences that take turns still
 //!   get there. A list of rows that are all template lines, with no fixed line
-//!   among them, never adds to it.
+//!   among them, never adds to it. A wholly new line takes one off the count
+//!   of all as off each skeleton, so a loop with one in some of its copies is
+//!   cut much later, which is accepted: two pairs a copy with one in every
+//!   copy at about the 165th copy (26 KB), three at the 86th (20 KB), two,
+//!   three or five sentences taking turns with one in every other copy at
+//!   about the 330th to 350th (26 to 29 KB), and one pair with one in every
+//!   copy never.
 //!
 //! A word is judged when the character that ends it arrives, and a line when
 //! its newline does, so the verdict (where it fires, from where the loop is)
@@ -144,11 +150,11 @@ const CHORUS_BAR: usize = 35;
 const TEMPLATE_BAR: usize = 40;
 
 /// How many of the template lines of all skeletons make one of a thought's
-/// template score: sentences that take turns reach the bar with 120 between
-/// them, so five of them are cut about 10 KB in and not 16 KB, and a walk with
-/// three sentences in each row, each under a fixed line, is cut no earlier
+/// template score: sentences that take turns reach the bar with 160 between
+/// them, so five of them are cut about 13 KB in and not 16 KB, and a walk with
+/// four sentences in each row, each under a fixed line, is cut no earlier
 /// than one with a single sentence.
-const TEMPLATE_SHARE: usize = 3;
+const TEMPLATE_SHARE: usize = 4;
 
 /// How a run of digits is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

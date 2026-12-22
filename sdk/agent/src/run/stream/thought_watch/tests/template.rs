@@ -146,7 +146,7 @@ pub(super) fn turning_template_loops() -> Vec<Shape> {
         ),
         sentences_taking_turns("two sentences taking turns", 2, 6_200),
         sentences_taking_turns("three sentences taking turns", 3, 9_500),
-        sentences_taking_turns("five sentences taking turns", 5, 11_000),
+        sentences_taking_turns("five sentences taking turns", 5, 13_500),
     ]
 }
 

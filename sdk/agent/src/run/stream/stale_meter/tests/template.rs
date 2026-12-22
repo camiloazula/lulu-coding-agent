@@ -242,7 +242,7 @@ fn turning(from: usize, count: usize, turns: usize) -> String {
 
 /// Each skeleton has its own score, so sentences that take turns are each
 /// counted alone, up to the share of all of them: two score half each what one
-/// does, and six no less than a third of their pairs together.
+/// does, and six no less than a quarter of their pairs together.
 #[test]
 fn each_skeleton_has_its_own_score_up_to_a_share_of_all() {
     let one = score_of(&turning(0, 60, 1));
@@ -250,10 +250,10 @@ fn each_skeleton_has_its_own_score_up_to_a_share_of_all() {
     assert_eq!(one, 54);
     assert_eq!(two, 24);
     // Six take six copies each to be read, 24 to each of the six, of which a
-    // third of all 144 is more.
-    assert_eq!(score_of(&turning(0, 180, 6)), 48);
+    // quarter of all 144 is more.
+    assert_eq!(score_of(&turning(0, 180, 6)), 36);
     let peak = peak_of(COUNTING, &turning(0, 180, 6));
-    assert_eq!(peak.template, 48, "{peak:?}");
+    assert_eq!(peak.template, 36, "{peak:?}");
     // The share fires as one skeleton does, from where all of them last rose
     // from nothing: the 37th copy, the first of them.
     let fire = meter_after(SMALL, &turning(0, 180, 6), 1)
@@ -361,4 +361,130 @@ fn a_hole_at_the_start_of_a_line_changes_its_skeleton() {
     assert_ne!(hash("7 maybe it is here "), plain);
     assert_ne!(hash("maybe it is here 7 "), plain);
     assert_ne!(hash("7 maybe it is here 7 "), hash("maybe it is here 7 "));
+}
+
+/// The count of all the skeletons as one, after `text`.
+fn all_of(text: &str) -> usize {
+    meter_after(COUNTING, text, 1).0.template.all_together()
+}
+
+/// A list of rows with no fixed line among them never adds: a fixed line said
+/// before the list lets its first template line add one, and no other. Two
+/// sentences under one fixed line are such a list from the second on, so all
+/// the skeletons together rise once a copy.
+#[test]
+fn a_list_without_a_fixed_line_never_adds() {
+    let rows = (0..60).fold(FIXED.repeat(4), |mut text, row| {
+        let _ = writeln!(text, "maybe lulu-{} is the sixth one", spelled(row));
+        text
+    });
+    assert!(score_of(&rows) <= 1, "{}", score_of(&rows));
+    assert!(all_of(&rows) <= 1, "{}", all_of(&rows));
+    let copies = |count: usize| {
+        (0..count).fold(String::new(), |mut text, copy| {
+            let _ = writeln!(
+                text,
+                "{FIXED}maybe lulu-{} is the sixth one\nor else lulu-{}b is in the list",
+                spelled(copy),
+                spelled(copy)
+            );
+            text
+        })
+    };
+    let settled = all_of(&copies(20));
+    assert!(settled > 0);
+    for more in 1..=10 {
+        assert_eq!(all_of(&copies(20 + more)), settled + more);
+    }
+}
+
+/// A line never said that is no template line takes one off the count of all
+/// the skeletons, as off each one's score, and so off the share; said again,
+/// it takes nothing.
+#[test]
+fn a_new_line_takes_one_off_the_count_of_all() {
+    let six = turning(0, 180, 6);
+    let new = |count: usize| {
+        (0..count).fold(six.clone(), |mut text, line| {
+            let _ = writeln!(text, "{}", spelled(line + 5_000));
+            text
+        })
+    };
+    assert_eq!(all_of(&six), 144);
+    assert_eq!(all_of(&new(1)), 143);
+    assert_eq!(all_of(&new(4)), 140);
+    assert_eq!(score_of(&new(4)), 35);
+    let twice = format!("{}{}\n", new(1), spelled(5_000));
+    assert_eq!(all_of(&twice), 143);
+    assert_eq!(all_of(&new(200)), 0);
+}
+
+/// The peak is at the line that first raised the score that high: the bar
+/// fires there, and a line that only reaches it again does not move it.
+#[test]
+fn the_peak_is_at_the_line_that_first_reached_it() {
+    let changing = "maybe {} is the sixth one";
+    let at_bar = pairs(0, 11, changing);
+    let last_line = pairs(0, 10, changing).len() + FIXED.len();
+    let fire = meter_after(SMALL, &at_bar, 1).1.expect("a fire");
+    assert_eq!(fire.words, SMALL.template_bar);
+    assert_eq!(peak_of(SMALL, &at_bar).template_at, last_line);
+    assert_eq!(meter_after(SMALL, &pairs(0, 10, changing), 1).1, None);
+    // One off for a new line, and one more pair to be where it was.
+    let again = format!(
+        "{at_bar}something else entirely arrives here\n{}",
+        pairs(11, 1, changing)
+    );
+    let peak = peak_of(COUNTING, &again);
+    assert_eq!(
+        (peak.template, peak.template_at),
+        (5, last_line),
+        "{peak:?}"
+    );
+    let higher = format!("{again}{}", pairs(12, 1, changing));
+    let peak = peak_of(COUNTING, &higher);
+    assert_eq!(peak.template, 6);
+    assert!(peak.template_at > again.len(), "{peak:?}");
+}
+
+/// Where one skeleton's score and the share of all of them are the same, the
+/// score is the skeleton's: the stretch began where that one last rose from
+/// nothing, not where all of them did.
+#[test]
+fn a_tie_of_a_skeleton_and_the_share_is_the_skeletons() {
+    // Four sentences taking turns: after each whole round the last of them has
+    // a quarter of what all have.
+    let meter = meter_after(COUNTING, &turning(0, 60, 4), 1).0;
+    let score = meter.template.score;
+    assert_eq!(meter.template.all_together(), 4 * score.peak);
+    // Each takes six copies to be read, so all of them last rose from nothing
+    // in the 25th copy, and the fourth sentence in the 28th.
+    assert_eq!(score.from, turning(0, 27, 4).len() + FIXED.len());
+}
+
+/// The table of skeletons starts again at its capacity with their scores, and
+/// the count of all of them is kept: it is one less, for the new line that
+/// found the table full.
+#[test]
+fn the_count_of_all_stays_when_the_skeleton_table_starts_again() {
+    let mut meter = StaleMeter::new(StalePolicy {
+        template_rare: 0,
+        ..COUNTING
+    });
+    let filler = |meter: &mut StaleMeter, line: usize| {
+        let _ = meter.feed(&format!("{} is here at {line}\n", spelled(line)));
+    };
+    // Every word is known here, and a number is the one hole.
+    for line in 0..MAX_SKELETONS - 1 {
+        filler(&mut meter, line);
+    }
+    for count in 0..30 {
+        let _ = meter.feed(&format!("{FIXED}maybe the count is {}\n", count + 40));
+    }
+    let all = meter.template.all_together();
+    assert!(all > 10, "{all}");
+    assert_eq!(meter.template.skeletons_kept(), MAX_SKELETONS);
+    filler(&mut meter, MAX_SKELETONS);
+    assert_eq!(meter.template.skeletons_kept(), 1);
+    assert_eq!(meter.template.all_together(), all - 1);
 }
