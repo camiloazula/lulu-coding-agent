@@ -170,7 +170,8 @@ fn the_specs_local_validator_example_parses_and_expands() {
     let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "validator-kit");
     let root = dir.to_string_lossy().into_owned();
-    let data = fixture.home.path().join("plugins/data/validator-kit");
+    let data = fixture.home.path().join("plugins").join("data");
+    let data = data.join("validator-kit");
     let data = data.to_string_lossy().into_owned();
 
     assert_eq!(plugin.mcp_servers.len(), 2, "{:?}", plugin.findings);
@@ -197,7 +198,8 @@ fn the_specs_local_validator_example_parses_and_expands() {
     assert!(secrets.is_empty(), "the capability attaches the secrets");
     assert!(sandbox.is_none(), "the capability attaches the sandbox");
     assert_eq!(data_folder.to_string_lossy(), data);
-    assert_eq!(command, &format!("{root}/bin/validator"));
+    let program = dir.join("bin").join("validator");
+    assert_eq!(command, &program.to_string_lossy());
     assert_eq!(args, &["--data".to_owned(), format!("{data}/validator")]);
     assert_eq!(env["CONFIG"], format!("{root}/config.json"));
     assert_eq!(env["PLUGIN_ROOT"], root);

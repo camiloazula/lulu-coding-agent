@@ -276,7 +276,6 @@ fn a_streamable_http_server_mcp_refuses_is_reported_in_these_words() {
     ]);
 }
 
-#[cfg(unix)]
 #[test]
 fn a_command_through_a_link_is_reported_in_these_words() {
     assert_eq!(

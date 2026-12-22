@@ -179,9 +179,26 @@ fn replace_manifest(dir: &Path, value: &Value) {
     write(dir, "plugin.json", &value.to_string());
 }
 
+/// A link at `link` to `target`. Unix links either kind. Windows gives a file
+/// link only to the privileged, so there the link is a junction, to `target`
+/// or, for a file, to its folder: a name that is a link either way.
 fn symlink(target: &Path, link: &Path) {
     #[cfg(unix)]
     std::os::unix::fs::symlink(target, link).unwrap();
-    #[cfg(not(unix))]
-    let _ = (target, link);
+    #[cfg(windows)]
+    {
+        let folder = if target.is_file() {
+            target.parent().unwrap()
+        } else {
+            target
+        };
+        // `mklink` reads a `/` as the start of a switch.
+        let spelled = |path: &Path| path.components().collect::<PathBuf>();
+        let made = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .args([spelled(link), spelled(folder)])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+    }
 }
