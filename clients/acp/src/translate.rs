@@ -90,7 +90,11 @@ fn percent_decode(text: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
+        // Two hex digits, which are one byte each, so the slice of `text` is
+        // on character boundaries; `from_str_radix` alone would take `+5`.
+        let escape = bytes[i] == b'%'
+            && (bytes.get(i + 1..i + 3)).is_some_and(|pair| pair.iter().all(u8::is_ascii_hexdigit));
+        if escape {
             if let Ok(value) = u8::from_str_radix(&text[i + 1..i + 3], 16) {
                 out.push(value);
                 i += 3;
