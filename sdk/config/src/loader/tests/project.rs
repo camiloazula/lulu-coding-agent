@@ -113,7 +113,7 @@ fn a_project_files_telemetry_keys_are_found_and_named() {
     let root = telemetry_test_dir("notice");
     let nested = root.join("src/deep");
     std::fs::create_dir_all(&nested).unwrap();
-    let project = root.join(".lulu/config.yaml");
+    let project = root.join(".lulu").join("config.yaml");
     std::fs::create_dir_all(project.parent().unwrap()).unwrap();
     let elsewhere = root.join("elsewhere.yaml");
     let excluding = |global: &Path| {
