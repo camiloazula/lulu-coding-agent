@@ -10,7 +10,7 @@ use std::time::Duration;
 use capabilities_core::jobs::{JobOrigin, JobReport, Output, Phase, ShellProcess};
 use capabilities_core::sandbox::Refusal;
 use capabilities_core::RecoverPoisonedLock;
-use capabilities_core::ShellFlavor;
+use capabilities_core::{ShellFlavor, ShellProgramError};
 
 use super::{CWD_MARKER, PIPE_MARKER};
 use crate::sandbox::Allowed;
@@ -43,6 +43,9 @@ pub(crate) enum SandboxError {
     /// the fix is the person's.
     #[error("{}", .0.why)]
     SandboxUnavailable(Refusal),
+    /// There is no shell to run the command with: nothing ran.
+    #[error(transparent)]
+    NoShell(#[from] ShellProgramError),
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
     #[error("utf-8: {0}")]
@@ -249,6 +252,7 @@ pub(crate) fn err_summary(error: &SandboxError) -> &'static str {
         SandboxError::Ambiguous(_) => "ambiguous match",
         SandboxError::PatternNotFound => "pattern not found",
         SandboxError::SandboxUnavailable(_) => "sandbox unavailable",
+        SandboxError::NoShell(_) => "no shell",
         SandboxError::Io(_) => "io error",
         SandboxError::Utf8(_) => "utf-8 decode error",
     }

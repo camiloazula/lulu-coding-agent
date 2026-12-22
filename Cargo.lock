@@ -9188,6 +9188,7 @@ dependencies = [
  "nix 0.31.3",
  "session-state",
  "tempfile",
+ "thiserror 2.0.21",
  "tokio",
 ]
 

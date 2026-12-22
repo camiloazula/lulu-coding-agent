@@ -2,6 +2,7 @@
 
 use super::file_access::is_env_file;
 use super::*;
+use milo_guards::shell::Shell;
 use milo_guards::Paths;
 use std::path::{Path, PathBuf};
 

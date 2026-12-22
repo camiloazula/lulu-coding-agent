@@ -84,7 +84,8 @@ pub use session_state::{
 pub use setting::{
     CapabilitySetting, CapabilitySettingDefault, CapabilitySettingKind, SettingInputError,
 };
-pub use shell::{shell_cwd, shell_cwd_now, shell_program, Shell, ShellFlavor};
+pub use shell::{shell_cwd, shell_cwd_now, Shell};
+pub use shell_jobs::shell_program::{shell_program, ShellFlavor, ShellProgramError};
 pub use shell_jobs::{jobs, process, program_path};
 pub use shell_syntax::{
     classify_shell_line, first_shell_command, head_cuts, is_shell_inspection_command,

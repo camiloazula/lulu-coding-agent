@@ -2,11 +2,11 @@
 //! path, the secrets guard on the text it writes, and the disk where it lands.
 
 use capabilities_core::guard_paths::{self, judge_address};
-use capabilities_core::{shell_program, CapabilityContext, PATH_ARG};
+use capabilities_core::{CapabilityContext, PATH_ARG};
 use config::StorageDirs;
 use milo_guards::file::{self, Access};
 use milo_guards::secrets;
-use milo_guards::shell::{judge as judge_line, Rule, Shell};
+use milo_guards::shell::{judge as judge_line, Rule};
 use milo_guards::url;
 use milo_guards::{Finding, Paths};
 use model::GuardedKind;
@@ -140,7 +140,7 @@ fn file_findings(
 pub(super) fn judge_declared(ctx: &CapabilityContext, args: &Value) -> Option<Judged> {
     let paths = guard_paths::guard_paths(ctx);
     let tool_paths = guard_paths::tool_guard_paths(ctx);
-    let shell_kind = Shell::for_program(&shell_program()).unwrap_or(Shell::Posix);
+    let shell_kind = guard_paths::line_shell();
     let (mut url, mut file, mut shell, mut secrets) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for guarded in &ctx.call.guarded {

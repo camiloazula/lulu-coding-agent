@@ -96,8 +96,8 @@ pub fn risk_row(finding: &model::RiskFinding) -> String {
 /// the guard has nothing to say (an empty line).
 #[must_use]
 pub fn reading_rows(command: &str, workspace: &std::path::Path) -> Vec<String> {
-    use milo_guards::shell::{explain, Shell};
-    let shell = Shell::for_program(&capabilities_core::shell_program()).unwrap_or(Shell::Posix);
+    use milo_guards::shell::explain;
+    let shell = capabilities_core::guard_paths::line_shell();
     let paths = capabilities_core::guard_paths::guard_paths_in(
         workspace,
         std::env::home_dir(),

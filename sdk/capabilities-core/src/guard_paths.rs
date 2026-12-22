@@ -16,10 +16,11 @@
 use std::path::{Path, PathBuf};
 
 use config::StorageDirs;
+use milo_guards::shell::Shell;
 use milo_guards::url;
 use milo_guards::{Finding, Paths, Protected};
 
-use crate::{shell_cwd_now, CapabilityContext};
+use crate::{shell_cwd_now, shell_program, CapabilityContext};
 
 mod drive_mounts;
 
@@ -28,6 +29,17 @@ pub use drive_mounts::machine_drive_mounts;
 /// What a question calls lulu's own folders: it follows `deletes` or
 /// `writes to` in the guard's reason (`deletes lulu's settings`).
 pub const LULU_SETTINGS: &str = "lulu's settings";
+
+/// The grammar a `bash` line is read with: the one of the program that runs it
+/// ([`shell_program`]), so the gate and the io capability cannot disagree.
+/// POSIX with no shell to run it, or with one that has no grammar here.
+#[must_use]
+pub fn line_shell() -> Shell {
+    shell_program()
+        .ok()
+        .and_then(|program| Shell::for_program(&program))
+        .unwrap_or(Shell::Posix)
+}
 
 /// The directories a call's paths are judged against: the one `Paths` every
 /// guard reads, from where the shell is now.

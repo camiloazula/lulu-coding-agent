@@ -336,7 +336,7 @@ impl Inner {
     /// one, and hold it as a [`ShellProcess`]: the pipes are read as it goes, and a
     /// call that lets go of the run kills what it started.
     fn spawn_command(&self, ctx: &CapabilityContext, command: &str) -> SandboxResult<Spawned> {
-        let shell = capabilities_core::shell_program();
+        let shell = capabilities_core::shell_program()?;
         let bash_cwd = capabilities_core::shell_cwd(ctx, &self.workspace[0]);
         let cwd = bash_cwd.lock().recover_poisoned().clone();
 
