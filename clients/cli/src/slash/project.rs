@@ -77,8 +77,19 @@ fn with_home(request: ProjectRequest, home: Option<&Path>) -> ProjectRequest {
         };
         match path.strip_prefix('~') {
             Some("") => home.display().to_string(),
-            Some(rest) if rest.starts_with('/') => {
-                PathBuf::from(home).join(&rest[1..]).display().to_string()
+            // `~\lib` too on Windows, where `\` separates.
+            Some(rest) if rest.starts_with(std::path::is_separator) => {
+                let under = PathBuf::from(home).join(&rest[1..]);
+                if cfg!(windows) {
+                    // `~/a/b` under `C:\Users\me` mixes the two separators.
+                    under
+                        .components()
+                        .collect::<PathBuf>()
+                        .display()
+                        .to_string()
+                } else {
+                    under.display().to_string()
+                }
             }
             _ => path,
         }
