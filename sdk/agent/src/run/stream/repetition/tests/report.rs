@@ -1,6 +1,8 @@
 //! Repetition tests of what the watch tells the request's report: the rule
 //! that found a loop, and what the watch had seen when the stream ended.
 
+use std::fmt::Write as _;
+
 use super::loops::{OTHER, SHORT_LINES, UNBROKEN};
 use super::*;
 use crate::run::stream::watch_report::{RepeatRule, RuleHit, WatchOff, WatchOffWhy};
@@ -158,4 +160,119 @@ fn the_view_of_a_continuation_counts_only_what_the_stream_said() {
     let looping = format!("{PARAGRAPH}\n{OTHER}\n{PARAGRAPH}\n{OTHER}\n");
     let mut watch = RepeatWatch::after(&looping);
     assert!(watch.feed(&format!("{PARAGRAPH}\n")).is_some());
+}
+
+/// Three lines in an order that changes and a counter, `rounds` times: no
+/// block of lines comes round three times, and nearly every word is one the
+/// reply has said.
+fn going_round(rounds: usize) -> String {
+    let lines = [
+        "The grounding check says the search found hits for plugins today.",
+        "But I counted the plugin crates in the manifest and found a few.",
+        "Let me look at the grep output again and work out the pattern.",
+    ];
+    let orders = [
+        [0, 1, 2],
+        [1, 0, 2],
+        [0, 2, 1],
+        [2, 1, 0],
+        [1, 2, 0],
+        [2, 0, 1],
+    ];
+    let mut text = String::new();
+    for round in 0..rounds {
+        for at in orders[round % 6] {
+            text.push_str(lines[at]);
+            text.push('\n');
+        }
+        let _ = writeln!(text, "(round {round} of the notes)");
+    }
+    text
+}
+
+/// A reply watch's meter reads the prose lines only: the lines of a fence,
+/// of a tool call written as text and of a table are not words it counts.
+#[test]
+fn the_reply_meter_reads_prose_lines_and_not_fences_calls_or_tables() {
+    let peak_of = |reply: &str| {
+        let mut watch = RepeatWatch::after("");
+        assert_eq!(watch.feed(reply), None, "no loop for the exact rule");
+        watch.view().stale
+    };
+    let lead = "Some other words that begin the reply and say it plainly.\n";
+    let body = going_round(60);
+    let prose = peak_of(&format!("{lead}{body}")).expect("a full window was read");
+    assert!(prose.tally >= 300, "{prose:?}");
+    // The three lines are said again, and the round that counts up is a new
+    // line each time: the chorus is read as for a thought, never cut.
+    assert!(prose.chorus >= 35, "{prose:?}");
+    assert_eq!(
+        peak_of(&format!("{lead}```\n{body}```\n")),
+        None,
+        "a fence is not read"
+    );
+    let table: String = body
+        .lines()
+        .map(|line| format!("| {line} |\n"))
+        .collect::<Vec<_>>()
+        .concat();
+    assert_eq!(
+        peak_of(&format!("{lead}{table}")),
+        None,
+        "a table is not read"
+    );
+    assert_eq!(
+        peak_of(&format!("{lead}<tool_call>\n{body}")),
+        None,
+        "a call is not read"
+    );
+    // The watch of a thought has no reply meter.
+    let mut thought = RepeatWatch::default();
+    let _ = thought.feed(&body);
+    assert_eq!(thought.view().stale, None);
+}
+
+/// A continuation reports the peak of its own stream only: what the carried
+/// text held was read by the meter, and is not the stream's.
+#[test]
+fn the_reply_meter_peak_of_a_continuation_is_the_streams_own() {
+    let carried_text = going_round(60);
+    let mut watch = RepeatWatch::after(&carried_text);
+    assert_eq!(
+        watch.view().stale,
+        None,
+        "the carried text's peak is not the stream's"
+    );
+    let own = going_round(20);
+    assert_eq!(watch.feed(&own), None);
+    let peak = watch.view().stale.expect("the continuation went round too");
+    assert!(peak.tally >= 300, "{peak:?}");
+    // (Counted from the start of the carried text, as every place of this
+    // watch; the request's report takes the carried bytes off.)
+    assert!(
+        (carried_text.len()..carried_text.len() + own.len()).contains(&peak.tally_at),
+        "{peak:?}"
+    );
+}
+
+/// Where the reply meter's peak is, is the byte of the word, not of the
+/// indentation of its line.
+#[test]
+fn the_reply_meter_peak_is_at_a_word_of_an_indented_line() {
+    let mut reply = String::new();
+    for line in going_round(60).lines() {
+        reply.push_str("    ");
+        reply.push_str(line);
+        reply.push('\n');
+    }
+    let mut watch = RepeatWatch::after("");
+    assert_eq!(watch.feed(&reply), None, "no loop for the exact rule");
+    let peak = watch.view().stale.expect("the meter read its lines");
+    for at in [peak.streak_at, peak.tally_at, peak.chorus_at] {
+        assert!(
+            reply[at..].starts_with(|ch: char| ch.is_alphabetic()),
+            "{at}: {:?}",
+            &reply[at..at + 12]
+        );
+    }
 }

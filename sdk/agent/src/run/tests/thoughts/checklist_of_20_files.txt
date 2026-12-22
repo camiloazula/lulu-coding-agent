@@ -1,0 +1,24 @@
+I have to decide how the repeat watch treats a thought before I change anything in sdk/agent/src/run/stream. The stream reader owns two watches, one for the reply and one for the thinking, and both are fed from the same loop that handles each delta as it arrives from the provider. The reply's watch is conservative because a cut there throws away the rest of the answer. The thinking's watch can be eager, since a thought that is cut is dropped and the request is asked again. What I do not know yet is where the cut position is turned into the stop the run sees. StreamStop::ThinkingRepeated carries two token counts, and recover_thinking in thinking_stop.rs matches on it, so the byte offset must be converted somewhere between repeat_watches.rs and stream.rs.
+
+I also want to confirm that a call the model has begun is dropped with the thought, because the commit message says the calls.is_empty gate was removed. The tests under thought_watch/tests are split by topic: catches, spares, layers, bar, shapes and replay. I will read thought_watch.rs first, then the place in stream.rs where feed is called, and only then the tests, so that I know which behaviour each test pins and which is incidental. After that I can say whether the layers agree on one cut point for every chunk size.
+
+- [ ] Check `sdk/agent/src/run/api.rs`
+- [ ] Check `sdk/agent/src/run/api/bounds.rs`
+- [ ] Check `sdk/agent/src/run/api/context.rs`
+- [ ] Check `sdk/agent/src/run/api/output_spec.rs`
+- [ ] Check `sdk/agent/src/run/api/resume.rs`
+- [ ] Check `sdk/agent/src/run/api/run_request.rs`
+- [ ] Check `sdk/agent/src/run/api/runner_builder.rs`
+- [ ] Check `sdk/agent/src/run/close.rs`
+- [ ] Check `sdk/agent/src/run/close/shutdown_boundary.rs`
+- [ ] Check `sdk/agent/src/run/driver.rs`
+- [ ] Check `sdk/agent/src/run/driver/iteration.rs`
+- [ ] Check `sdk/agent/src/run/error.rs`
+- [ ] Check `sdk/agent/src/run/event.rs`
+- [ ] Check `sdk/agent/src/run/event/sink.rs`
+- [ ] Check `sdk/agent/src/run/finish.rs`
+- [ ] Check `sdk/agent/src/run/finish/final_report.rs`
+- [ ] Check `sdk/agent/src/run/guards.rs`
+- [ ] Check `sdk/agent/src/run/guards/call_guards.rs`
+- [ ] Check `sdk/agent/src/run/guards/gathering.rs`
+- [ ] Check `sdk/agent/src/run/guards/poison.rs`

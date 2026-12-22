@@ -180,8 +180,16 @@ async fn a_model_whose_thinking_repeats_with_no_off_switch_is_stopped_and_told()
 /// then makes runs on the real tools, and its answer is the turn's.
 #[tokio::test]
 async fn a_model_that_thinks_without_end_is_stopped_and_stays_off_for_the_turn() {
+    // A thought that never ends and never says a thing twice: only its
+    // length stops it.
     let endless: Vec<StreamEvent> = (0..400)
-        .map(|_| StreamEvent::ThinkingDelta("hmm ".repeat(64)))
+        .map(|chunk| {
+            let words: String = (0..64)
+                .map(|word| format!("{} ", letters(chunk * 64 + word)))
+                .collect::<Vec<String>>()
+                .concat();
+            StreamEvent::ThinkingDelta(words)
+        })
         .collect();
     let model = ScriptedModel::new(vec![
         endless,

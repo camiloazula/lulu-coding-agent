@@ -1,0 +1,245 @@
+The person wants the retry budget to be configurable per provider, and I should find out how settings reach a request before proposing where the new key lives. Configuration is described in docs/configuration.md: there is a global document, a project document and environment variables, and a capability owns its own defaults. Providers are declared under a providers table, each with a protocol, a base address and optional headers. The HTTP layer is in sdk/providers, and sdk/keyed-http holds the client that adds the key. Retries today look hard coded: I saw a constant in the transport module when I searched for backoff, and a second one in the streaming path that decides how many times a broken stream is asked again.
+
+Those are two different budgets, one for connection errors and one for streams that end early, and the person may mean either. The safest reading is the first, since the message mentions rate limits. So the plan is to look at how an existing per-provider setting, the request timeout, travels from the config document to the client, and to copy that path. I will check the config crate for the provider struct, then the place where a provider is built from it, then the tests that pin the defaults, and I will write down each file as I go so that the change list is complete.
+
+
+### capabilities/code/Cargo.toml
+- Reads the retry budget: no
+### capabilities/code/src/capability.rs
+- Reads the retry budget: no
+### capabilities/code/src/golden_schemas.rs
+- Reads the retry budget: no
+### capabilities/code/src/lib.rs
+- Reads the retry budget: no
+### capabilities/code/src/prompts/INSPECT.md
+- Reads the retry budget: no
+### capabilities/code/src/tests.rs
+- Reads the retry budget: no
+### capabilities/code/src/tools.rs
+- Reads the retry budget: no
+### capabilities/code/src/tools/ast_search.rs
+- Reads the retry budget: no
+### capabilities/code/src/tools/detect_languages.rs
+- Reads the retry budget: no
+### capabilities/code/src/tools/repo_map.rs
+- Reads the retry budget: no
+### capabilities/code/tests/golden/code.json
+- Reads the retry budget: no
+### capabilities/compaction/Cargo.toml
+- Reads the retry budget: no
+### capabilities/compaction/src/capability.rs
+- Reads the retry budget: no
+### capabilities/compaction/src/compact.rs
+- Reads the retry budget: no
+### capabilities/compaction/src/compact/tests.rs
+- Reads the retry budget: no
+### capabilities/compaction/src/compactor.rs
+- Reads the retry budget: no
+### capabilities/compaction/src/compactor/tests.rs
+- Reads the retry budget: no
+### capabilities/compaction/src/lib.rs
+- Reads the retry budget: no
+### capabilities/compaction/src/maintainer.rs
+- Reads the retry budget: no
+### capabilities/compaction/src/maintainer/tests.rs
+- Reads the retry budget: no
+### capabilities/grounding/Cargo.toml
+- Reads the retry budget: no
+### capabilities/grounding/src/capability.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/capability/finish.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/capability/tool_hooks.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/capability/turn.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/citations.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/citations/tests.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/claims.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/claims_pass.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/cut_claims.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/feedback.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/install.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/ledger.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/ledger/claimed.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/ledger/reads.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/ledger/runs.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/ledger/writes.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/lib.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/limits.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/limits/tests.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/private_registry.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/prompts/INSPECT.md
+- Reads the retry budget: no
+### capabilities/grounding/src/prompts/MODIFY.md
+- Reads the retry budget: no
+### capabilities/grounding/src/prompts/REPORT.md
+- Reads the retry budget: no
+### capabilities/grounding/src/prose.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/read_claims.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/registry.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/result_parse.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/rules.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/rules/missing_file.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/rules/partial_read.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/rules/partial_read/tests.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/rules/unread_spill.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/shell_line.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/shell_looked.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/shell_looked/tests.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/shell_search.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/shell_search/tests.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/shown.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/shown/tests.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/spill_evidence.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/tests.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/tests/claims_pass.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/tests/claims_pass/shown.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/tests/count_claims.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/tests/edits_and_install.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/tests/edits_and_install/edits.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/tests/edits_and_install/install.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/tests/finish_gates.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/tests/finish_gates/changes.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/tests/finish_gates/counts.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/tests/finish_gates/failures.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/tests/finish_gates/ledger.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/tests/finish_gates/order.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/tests/finish_gates/partial_reads.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/tests/finish_gates/shell_counts.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/tests/missing_file.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/tests/missing_file/later_calls.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/tests/private_registries.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/tests/resume.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/tests/unit.rs
+- Reads the retry budget: no
+### capabilities/grounding/src/tests/unread_spill.rs
+- Reads the retry budget: no
+### capabilities/io/Cargo.toml
+- Reads the retry budget: no
+### capabilities/io/src/capability.rs
+- Reads the retry budget: no
+### capabilities/io/src/capability/tests.rs
+- Reads the retry budget: no
+### capabilities/io/src/capability/tests/metadata.rs
+- Reads the retry budget: no
+### capabilities/io/src/capability/tests/two_folders.rs
+- Reads the retry budget: no
+### capabilities/io/src/changes.rs
+- Reads the retry budget: no
+### capabilities/io/src/changes/content.rs
+- Reads the retry budget: no
+### capabilities/io/src/changes/store.rs
+- Reads the retry budget: no
+### capabilities/io/src/changes/tests.rs
+- Reads the retry budget: no
+### capabilities/io/src/format.rs
+- Reads the retry budget: no
+### capabilities/io/src/format/tests.rs
+- Reads the retry budget: no
+### capabilities/io/src/golden_schemas.rs
+- Reads the retry budget: no
+### capabilities/io/src/lib.rs
+- Reads the retry budget: no
+### capabilities/io/src/prompts/INSPECT.md
+- Reads the retry budget: no
+### capabilities/io/src/prompts/MODIFY.md
+- Reads the retry budget: no
+### capabilities/io/src/prompts/TEST.md
+- Reads the retry budget: no
+### capabilities/io/src/response.rs
+- Reads the retry budget: no
+### capabilities/io/src/sandbox.rs
+- Reads the retry budget: no
+### capabilities/io/src/sandbox/granted_paths.rs
+- Reads the retry budget: no
+### capabilities/io/src/sandbox/launch.rs
+- Reads the retry budget: no
+### capabilities/io/src/sandbox/launch_error.rs
+- Reads the retry budget: no
+### capabilities/io/src/sandbox/plan.rs
+- Reads the retry budget: no
+### capabilities/io/src/sandbox/platform.rs
+- Reads the retry budget: no
+### capabilities/io/src/sandbox/read_rules.rs
+- Reads the retry budget: no
+### capabilities/io/src/sandbox/refusal.rs
+- Reads the retry budget: no
+### capabilities/io/src/sandbox/tests.rs
+- Reads the retry budget: no
+### capabilities/io/src/sandbox/tests/credentials.rs
+- Reads the retry budget: no
+### capabilities/io/src/sandbox/tests/grants.rs
+- Reads the retry budget: no
+### capabilities/io/src/sandbox/tests/plans.rs
+- Reads the retry budget: no
+### capabilities/io/src/sandbox/tests/plugin_programs.rs
+- Reads the retry budget: no
+### capabilities/io/src/sandbox/tests/settings.rs
+- Reads the retry budget: no
+### capabilities/io/src/search/language.rs
+- Reads the retry budget: no
+### capabilities/io/src/search/language/tests.rs
+- Reads the retry budget: no
+### capabilities/io/src/search/mod.rs
+- Reads the retry budget: no
+### capabilities/io/src/search/query.rs
+- Reads the retry budget: no
+### capabilities/io/src/search/searcher.rs
+- Reads the retry budget: no
+### capabilities/io/src/search/searcher/tests.rs
+- Reads the retry budget: no
+### capabilities/io/src/search/text_matches.rs
+- Reads the retry budget: no

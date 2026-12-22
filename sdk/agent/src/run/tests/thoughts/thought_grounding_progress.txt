@@ -1,0 +1,22 @@
+The check is repeating the same complaint: it claims 5 for `plugins` but a search found 11 hit(s). Let me think about what pattern would give 11.
+
+The search I ran earlier was `grep -rl plugins .` limited to the docs and the capabilities folder. That lists files, one per line. If the check counted those lines, then 11 is a number of files, not a number of plugins. Let me list what that grep would have matched: docs/plugins.md, docs/configuration.md, docs/design/plugins.md, docs/design/architecture.md, README.md, CONTRIBUTING.md, SECURITY.md, capabilities/plugins/src/capability.rs, capabilities/plugins/src/lib.rs, capabilities/plugins/src/install.rs and capabilities/plugins/Cargo.toml. That is 11. So the 11 is the file count of that grep.
+
+Wait, let me reconsider. The check keys its evidence by the noun in the claim, and my sentence said "5 plugins". It then looked for any search whose pattern contains plugins and took its hit count. That explains why the anchored grep I ran afterwards did not replace it: the anchored pattern was `^name = "lulu-` and has no "plugins" in it, so the check never connected it to the claim.
+
+So what did the anchored grep return? Five lines:
+plugins/lulu-brave/Cargo.toml:name = "lulu-brave"
+plugins/lulu-github/Cargo.toml:name = "lulu-github"
+plugins/lulu-linear/Cargo.toml:name = "lulu-linear"
+plugins/lulu-sentry/Cargo.toml:name = "lulu-sentry"
+plugins/lulu-notion/Cargo.toml:name = "lulu-notion"
+
+Hmm, but when I looked at the output the first time I only saw four of them, because lulu-brave was missing. Let me think about why lulu-brave was missing from the anchored grep. Its manifest uses `name.workspace = true`? No, that is not valid for a package name. More likely the line has leading spaces, or the name is written with single quotes. If the manifest says `name = 'lulu-brave'` then my pattern with a double quote does not match. I should not guess; I should read plugins/lulu-brave/Cargo.toml.
+
+Let me reconsider the whole picture before I call anything. There are three numbers on the table. 11 is the number of files that mention the word plugins. 4 is what the anchored grep printed. 5 is what the workspace manifest lists under members. The answer the user wants is the number of plugin crates, which is the members count, as long as every member under plugins/ is really a plugin. The check wants a search result that says 5 for plugins. So the cleanest way out is a search whose pattern contains the word and whose hit count is 5: `grep -c 'plugins/lulu-' Cargo.toml`. That counts the member lines that live under plugins/, and the pattern contains "plugins", so the check will pair it with the claim.
+
+Is there a risk that Cargo.toml mentions plugins/lulu- somewhere else, in `[workspace.dependencies]` for example? Each plugin could be listed there too with `path = "plugins/lulu-brave"`. Then the count would be 10, not 5, and I would have made things worse. To be safe I can anchor it to the members table shape: member lines look like `    "plugins/lulu-brave",` with the path as the whole string, while a dependency line has `path = ` before it. So the pattern `^ *"plugins/lulu-` matches only the member lines.
+
+Now the order of work. First read plugins/lulu-brave/Cargo.toml to see why the anchored grep missed it, because if lulu-brave is not a package at all then the true number is 4 and my answer was wrong. Second run the members grep with the count flag. Third, if both say 5, answer again with the sentence "5 plugins" followed by the grep line as evidence, and add one sentence saying that the 11 was a count of files that mention the word. If the manifest read shows something odd, I will report that instead and not force the number.
+
+One more thing to keep straight: the user also asked which of them register tools. That part was accepted by the check, so I will leave that paragraph exactly as it was and only touch the count. Reading the manifest now.

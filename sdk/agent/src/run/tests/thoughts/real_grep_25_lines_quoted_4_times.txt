@@ -1,0 +1,112 @@
+The person wants the retry budget to be configurable per provider, and I should find out how settings reach a request before proposing where the new key lives. Configuration is described in docs/configuration.md: there is a global document, a project document and environment variables, and a capability owns its own defaults. Providers are declared under a providers table, each with a protocol, a base address and optional headers. The HTTP layer is in sdk/providers, and sdk/keyed-http holds the client that adds the key. Retries today look hard coded: I saw a constant in the transport module when I searched for backoff, and a second one in the streaming path that decides how many times a broken stream is asked again.
+
+Those are two different budgets, one for connection errors and one for streams that end early, and the person may mean either. The safest reading is the first, since the message mentions rate limits. So the plan is to look at how an existing per-provider setting, the request timeout, travels from the config document to the client, and to copy that path. I will check the config crate for the provider struct, then the place where a provider is built from it, then the tests that pin the defaults, and I will write down each file as I go so that the change list is complete.
+
+
+Let me look at the grep result once more, this time for the retry budget:
+sdk/agent/src/run/stream/repetition.rs:12://! (the stale meter and the wordless run) read the raw thought.
+sdk/agent/src/run/stream/repetition.rs:68://! table row) are also read by a stale meter ([`StaleMeter`], reply policy),
+sdk/agent/src/run/stream/repetition.rs:103:use super::stale_meter::{StaleMeter, StalePolicy};
+sdk/agent/src/run/stream/repetition.rs:256:/// written as text began, the rule that found a loop, and the stale meter of
+sdk/agent/src/run/stream/repetition.rs:267:    /// The stale meter on the finished prose lines of a reply (not fenced,
+sdk/agent/src/run/stream/repetition.rs:270:    prose_meter: Option<StaleMeter>,
+sdk/agent/src/run/stream/repetition.rs:280:                prose_meter: Some(StaleMeter::new(StalePolicy::REPLY)),
+sdk/agent/src/run/stream/repetition.rs:415:            stale: self.notes.prose_meter.as_ref().and_then(StaleMeter::peak),
+sdk/agent/src/run/stream/stale_meter.rs:1://! The stale meter: whether a text has stopped saying anything new.
+sdk/agent/src/run/stream/stale_meter.rs:20://! - each **gram**, [`StalePolicy::gram`] words in a row, is hashed and
+sdk/agent/src/run/stream/stale_meter.rs:25://! - **the streak**: [`StalePolicy::streak_words`] words in a row, each closing
+sdk/agent/src/run/stream/stale_meter.rs:26://!   a gram the text had said [`StalePolicy::streak_said`] times already.
+sdk/agent/src/run/stream/stale_meter.rs:31://! - **the tally**: a gram said [`StalePolicy::tally_said`] times already adds
+sdk/agent/src/run/stream/stale_meter.rs:32://!   a word, any other takes [`StalePolicy::tally_cost`] away, never under
+sdk/agent/src/run/stream/stale_meter.rs:33://!   nothing, and the bar is [`StalePolicy::tally_words`]. It reads the loops
+sdk/agent/src/run/stream/stale_meter.rs:39://!   [`StalePolicy::chorus_words`] words or more (its words as the grams read
+sdk/agent/src/run/stream/stale_meter.rs:41://!   said [`StalePolicy::chorus_said`] times already adds one to the score, a
+sdk/agent/src/run/stream/stale_meter.rs:43://!   as it is, and the bar is [`StalePolicy::chorus_bar`]. It reads what the
+sdk/agent/src/run/stream/stale_meter.rs:56://! [`StalePolicy::THINKING`] cuts a thought. [`StalePolicy::REPLY`] is read
+sdk/agent/src/run/stream/stale_meter.rs:64:use super::watch_report::StalePeak;
+sdk/agent/src/run/stream/stale_meter.rs:110:/// What makes text stale, and when the meter fires.
+sdk/agent/src/run/stream/stale_meter.rs:112:pub(in crate::run) struct StalePolicy {
+sdk/agent/src/run/stream/stale_meter.rs:137:impl StalePolicy {
+sdk/agent/src/run/stream/stale_meter.rs:164:pub(in crate::run) enum StaleBar {
+sdk/agent/src/run/stream/stale_meter.rs:172:pub(in crate::run) struct StaleFire {
+
+The grep result again, because I want to see where the budget is read:
+sdk/agent/src/run/stream/repetition.rs:12://! (the stale meter and the wordless run) read the raw thought.
+sdk/agent/src/run/stream/repetition.rs:68://! table row) are also read by a stale meter ([`StaleMeter`], reply policy),
+sdk/agent/src/run/stream/repetition.rs:103:use super::stale_meter::{StaleMeter, StalePolicy};
+sdk/agent/src/run/stream/repetition.rs:256:/// written as text began, the rule that found a loop, and the stale meter of
+sdk/agent/src/run/stream/repetition.rs:267:    /// The stale meter on the finished prose lines of a reply (not fenced,
+sdk/agent/src/run/stream/repetition.rs:270:    prose_meter: Option<StaleMeter>,
+sdk/agent/src/run/stream/repetition.rs:280:                prose_meter: Some(StaleMeter::new(StalePolicy::REPLY)),
+sdk/agent/src/run/stream/repetition.rs:415:            stale: self.notes.prose_meter.as_ref().and_then(StaleMeter::peak),
+sdk/agent/src/run/stream/stale_meter.rs:1://! The stale meter: whether a text has stopped saying anything new.
+sdk/agent/src/run/stream/stale_meter.rs:20://! - each **gram**, [`StalePolicy::gram`] words in a row, is hashed and
+sdk/agent/src/run/stream/stale_meter.rs:25://! - **the streak**: [`StalePolicy::streak_words`] words in a row, each closing
+sdk/agent/src/run/stream/stale_meter.rs:26://!   a gram the text had said [`StalePolicy::streak_said`] times already.
+sdk/agent/src/run/stream/stale_meter.rs:31://! - **the tally**: a gram said [`StalePolicy::tally_said`] times already adds
+sdk/agent/src/run/stream/stale_meter.rs:32://!   a word, any other takes [`StalePolicy::tally_cost`] away, never under
+sdk/agent/src/run/stream/stale_meter.rs:33://!   nothing, and the bar is [`StalePolicy::tally_words`]. It reads the loops
+sdk/agent/src/run/stream/stale_meter.rs:39://!   [`StalePolicy::chorus_words`] words or more (its words as the grams read
+sdk/agent/src/run/stream/stale_meter.rs:41://!   said [`StalePolicy::chorus_said`] times already adds one to the score, a
+sdk/agent/src/run/stream/stale_meter.rs:43://!   as it is, and the bar is [`StalePolicy::chorus_bar`]. It reads what the
+sdk/agent/src/run/stream/stale_meter.rs:56://! [`StalePolicy::THINKING`] cuts a thought. [`StalePolicy::REPLY`] is read
+sdk/agent/src/run/stream/stale_meter.rs:64:use super::watch_report::StalePeak;
+sdk/agent/src/run/stream/stale_meter.rs:110:/// What makes text stale, and when the meter fires.
+sdk/agent/src/run/stream/stale_meter.rs:112:pub(in crate::run) struct StalePolicy {
+sdk/agent/src/run/stream/stale_meter.rs:137:impl StalePolicy {
+sdk/agent/src/run/stream/stale_meter.rs:164:pub(in crate::run) enum StaleBar {
+sdk/agent/src/run/stream/stale_meter.rs:172:pub(in crate::run) struct StaleFire {
+
+One more look at the same grep result, for the streaming path:
+sdk/agent/src/run/stream/repetition.rs:12://! (the stale meter and the wordless run) read the raw thought.
+sdk/agent/src/run/stream/repetition.rs:68://! table row) are also read by a stale meter ([`StaleMeter`], reply policy),
+sdk/agent/src/run/stream/repetition.rs:103:use super::stale_meter::{StaleMeter, StalePolicy};
+sdk/agent/src/run/stream/repetition.rs:256:/// written as text began, the rule that found a loop, and the stale meter of
+sdk/agent/src/run/stream/repetition.rs:267:    /// The stale meter on the finished prose lines of a reply (not fenced,
+sdk/agent/src/run/stream/repetition.rs:270:    prose_meter: Option<StaleMeter>,
+sdk/agent/src/run/stream/repetition.rs:280:                prose_meter: Some(StaleMeter::new(StalePolicy::REPLY)),
+sdk/agent/src/run/stream/repetition.rs:415:            stale: self.notes.prose_meter.as_ref().and_then(StaleMeter::peak),
+sdk/agent/src/run/stream/stale_meter.rs:1://! The stale meter: whether a text has stopped saying anything new.
+sdk/agent/src/run/stream/stale_meter.rs:20://! - each **gram**, [`StalePolicy::gram`] words in a row, is hashed and
+sdk/agent/src/run/stream/stale_meter.rs:25://! - **the streak**: [`StalePolicy::streak_words`] words in a row, each closing
+sdk/agent/src/run/stream/stale_meter.rs:26://!   a gram the text had said [`StalePolicy::streak_said`] times already.
+sdk/agent/src/run/stream/stale_meter.rs:31://! - **the tally**: a gram said [`StalePolicy::tally_said`] times already adds
+sdk/agent/src/run/stream/stale_meter.rs:32://!   a word, any other takes [`StalePolicy::tally_cost`] away, never under
+sdk/agent/src/run/stream/stale_meter.rs:33://!   nothing, and the bar is [`StalePolicy::tally_words`]. It reads the loops
+sdk/agent/src/run/stream/stale_meter.rs:39://!   [`StalePolicy::chorus_words`] words or more (its words as the grams read
+sdk/agent/src/run/stream/stale_meter.rs:41://!   said [`StalePolicy::chorus_said`] times already adds one to the score, a
+sdk/agent/src/run/stream/stale_meter.rs:43://!   as it is, and the bar is [`StalePolicy::chorus_bar`]. It reads what the
+sdk/agent/src/run/stream/stale_meter.rs:56://! [`StalePolicy::THINKING`] cuts a thought. [`StalePolicy::REPLY`] is read
+sdk/agent/src/run/stream/stale_meter.rs:64:use super::watch_report::StalePeak;
+sdk/agent/src/run/stream/stale_meter.rs:110:/// What makes text stale, and when the meter fires.
+sdk/agent/src/run/stream/stale_meter.rs:112:pub(in crate::run) struct StalePolicy {
+sdk/agent/src/run/stream/stale_meter.rs:137:impl StalePolicy {
+sdk/agent/src/run/stream/stale_meter.rs:164:pub(in crate::run) enum StaleBar {
+sdk/agent/src/run/stream/stale_meter.rs:172:pub(in crate::run) struct StaleFire {
+
+Reading the grep result a last time, for the tests that pin a default:
+sdk/agent/src/run/stream/repetition.rs:12://! (the stale meter and the wordless run) read the raw thought.
+sdk/agent/src/run/stream/repetition.rs:68://! table row) are also read by a stale meter ([`StaleMeter`], reply policy),
+sdk/agent/src/run/stream/repetition.rs:103:use super::stale_meter::{StaleMeter, StalePolicy};
+sdk/agent/src/run/stream/repetition.rs:256:/// written as text began, the rule that found a loop, and the stale meter of
+sdk/agent/src/run/stream/repetition.rs:267:    /// The stale meter on the finished prose lines of a reply (not fenced,
+sdk/agent/src/run/stream/repetition.rs:270:    prose_meter: Option<StaleMeter>,
+sdk/agent/src/run/stream/repetition.rs:280:                prose_meter: Some(StaleMeter::new(StalePolicy::REPLY)),
+sdk/agent/src/run/stream/repetition.rs:415:            stale: self.notes.prose_meter.as_ref().and_then(StaleMeter::peak),
+sdk/agent/src/run/stream/stale_meter.rs:1://! The stale meter: whether a text has stopped saying anything new.
+sdk/agent/src/run/stream/stale_meter.rs:20://! - each **gram**, [`StalePolicy::gram`] words in a row, is hashed and
+sdk/agent/src/run/stream/stale_meter.rs:25://! - **the streak**: [`StalePolicy::streak_words`] words in a row, each closing
+sdk/agent/src/run/stream/stale_meter.rs:26://!   a gram the text had said [`StalePolicy::streak_said`] times already.
+sdk/agent/src/run/stream/stale_meter.rs:31://! - **the tally**: a gram said [`StalePolicy::tally_said`] times already adds
+sdk/agent/src/run/stream/stale_meter.rs:32://!   a word, any other takes [`StalePolicy::tally_cost`] away, never under
+sdk/agent/src/run/stream/stale_meter.rs:33://!   nothing, and the bar is [`StalePolicy::tally_words`]. It reads the loops
+sdk/agent/src/run/stream/stale_meter.rs:39://!   [`StalePolicy::chorus_words`] words or more (its words as the grams read
+sdk/agent/src/run/stream/stale_meter.rs:41://!   said [`StalePolicy::chorus_said`] times already adds one to the score, a
+sdk/agent/src/run/stream/stale_meter.rs:43://!   as it is, and the bar is [`StalePolicy::chorus_bar`]. It reads what the
+sdk/agent/src/run/stream/stale_meter.rs:56://! [`StalePolicy::THINKING`] cuts a thought. [`StalePolicy::REPLY`] is read
+sdk/agent/src/run/stream/stale_meter.rs:64:use super::watch_report::StalePeak;
+sdk/agent/src/run/stream/stale_meter.rs:110:/// What makes text stale, and when the meter fires.
+sdk/agent/src/run/stream/stale_meter.rs:112:pub(in crate::run) struct StalePolicy {
+sdk/agent/src/run/stream/stale_meter.rs:137:impl StalePolicy {
+sdk/agent/src/run/stream/stale_meter.rs:164:pub(in crate::run) enum StaleBar {
+sdk/agent/src/run/stream/stale_meter.rs:172:pub(in crate::run) struct StaleFire {

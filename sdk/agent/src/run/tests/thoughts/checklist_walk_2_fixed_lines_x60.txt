@@ -1,0 +1,185 @@
+The person wants the retry budget to be configurable per provider, and I should find out how settings reach a request before proposing where the new key lives. Configuration is described in docs/configuration.md: there is a global document, a project document and environment variables, and a capability owns its own defaults. Providers are declared under a providers table, each with a protocol, a base address and optional headers. The HTTP layer is in sdk/providers, and sdk/keyed-http holds the client that adds the key. Retries today look hard coded: I saw a constant in the transport module when I searched for backoff, and a second one in the streaming path that decides how many times a broken stream is asked again.
+
+Those are two different budgets, one for connection errors and one for streams that end early, and the person may mean either. The safest reading is the first, since the message mentions rate limits. So the plan is to look at how an existing per-provider setting, the request timeout, travels from the config document to the client, and to copy that path. I will check the config crate for the provider struct, then the place where a provider is built from it, then the tests that pin the defaults, and I will write down each file as I go so that the change list is complete.
+
+
+### capabilities/code/Cargo.toml
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/code/src/capability.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/code/src/golden_schemas.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/code/src/lib.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/code/src/prompts/INSPECT.md
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/code/src/tests.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/code/src/tools.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/code/src/tools/ast_search.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/code/src/tools/detect_languages.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/code/src/tools/repo_map.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/code/tests/golden/code.json
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/compaction/Cargo.toml
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/compaction/src/capability.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/compaction/src/compact.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/compaction/src/compact/tests.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/compaction/src/compactor.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/compaction/src/compactor/tests.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/compaction/src/lib.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/compaction/src/maintainer.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/compaction/src/maintainer/tests.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/Cargo.toml
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/capability.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/capability/finish.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/capability/tool_hooks.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/capability/turn.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/citations.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/citations/tests.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/claims.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/claims_pass.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/cut_claims.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/feedback.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/install.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/ledger.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/ledger/claimed.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/ledger/reads.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/ledger/runs.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/ledger/writes.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/lib.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/limits.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/limits/tests.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/private_registry.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/prompts/INSPECT.md
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/prompts/MODIFY.md
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/prompts/REPORT.md
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/prose.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/read_claims.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/registry.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/result_parse.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/rules.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/rules/missing_file.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/rules/partial_read.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/rules/partial_read/tests.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/rules/unread_spill.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/shell_line.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/shell_looked.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/shell_looked/tests.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/shell_search.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/shell_search/tests.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/shown.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no
+### capabilities/grounding/src/shown/tests.rs
+- Reads the retry budget: no
+- Needs a change for the new key: no

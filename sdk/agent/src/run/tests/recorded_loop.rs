@@ -1,5 +1,6 @@
-//! A reply a model really looped on, kept as a fixture, and the repeat
-//! watch's blind spot on it.
+//! A reply a model really looped on, kept as a fixture, and the reply watch's
+//! blind spot on it; and the thought a model looped on, which the thought
+//! watch's two readers cut.
 //!
 //! The fixtures are the two streams of one reply, recorded on 2026-10-08 with
 //! lulu itself (see `looping_replies/README.md`): a numbered list of 400 rare
@@ -31,6 +32,8 @@
 use std::fmt::Write as _;
 
 use crate::run::stream::repetition::RepeatWatch;
+use crate::run::stream::thought_watch::ThoughtWatch;
+use crate::run::stream::watch_report::RepeatRule;
 
 /// The first stream (the length limit ended it) and the continuation of it.
 const REQ1: &str = include_str!("looping_replies/recorded_nemotron_list_restart_req1.txt");
@@ -155,18 +158,58 @@ fn a_thought_that_says_its_paragraph_on_one_line_is_cut_too() {
     }
 }
 
-/// KNOWN BLIND SPOT: a counter that rises with each copy keeps every line
-/// different, so the thought is not cut here; the thinking limit (or the
-/// request's `max_tokens`, where the engine has no off switch) is what ends
-/// it.
-#[test]
-fn known_blind_spot_a_thought_whose_copies_count_up_is_not_cut() {
+/// The thought of the incident with a counter that rises with each copy.
+fn counting_thought() -> (String, usize) {
     let (lead, paragraph) = thinking_loop_parts();
     let mut text = lead.to_string();
     for copy in 1..=40 {
         let _ = write!(text, "({copy}) {paragraph}");
     }
+    (text, lead.len())
+}
+
+/// KNOWN BLIND SPOT of the exact rule, which is the reply's: a counter that
+/// rises with each copy keeps every line different, so no block of lines
+/// comes round. (A thought has a second reader, the stale meter, which cuts
+/// it: `a_thought_whose_copies_count_up_is_cut_by_the_stale_meter`.)
+#[test]
+fn known_blind_spot_the_exact_rule_does_not_cut_copies_that_count_up() {
+    let (text, _) = counting_thought();
     for step in [text.len(), 64, 7] {
         assert_eq!(fires_at(&text, step), None, "pieces of {step}");
+    }
+}
+
+/// A thought whose copies count up is cut by the thought watch's stale
+/// meter (its streak: a hundred words said four times already), in any pieces
+/// and at the same place: the words are the same, whatever the number.
+#[test]
+fn a_thought_whose_copies_count_up_is_cut_by_the_stale_meter() {
+    let (text, lead) = counting_thought();
+    let cut_at = |step: usize| {
+        let mut watch = ThoughtWatch::new();
+        let mut fed = 0;
+        for piece in text.as_bytes().chunks(step) {
+            fed += piece.len();
+            let piece = std::str::from_utf8(piece).expect("ASCII");
+            if let Some(keep) = watch.feed(piece) {
+                return Some((keep, fed, watch.fired().map(|hit| hit.rule)));
+            }
+        }
+        None
+    };
+    let (keep, fed, rule) = cut_at(1).expect("a cut");
+    assert_eq!(rule, Some(RepeatRule::StaleStreak));
+    assert!(keep >= lead && keep < fed, "kept {keep} of {fed}");
+    // (The loop began at once, and it takes the streak's hundred words, said
+    // four times already, to know it.)
+    assert!(fed < text.len() / 2, "cut after {fed} of {}", text.len());
+    for step in [text.len(), 64, 7] {
+        let (same, at, _) = cut_at(step).unwrap_or_else(|| panic!("no cut, pieces of {step}"));
+        assert_eq!(same, keep, "pieces of {step}");
+        assert!(
+            at >= fed && at < fed + step,
+            "pieces of {step}: {at} for {fed}"
+        );
     }
 }

@@ -1,0 +1,12 @@
+I have to decide how the repeat watch treats a thought before I change anything in sdk/agent/src/run/stream. The stream reader owns two watches, one for the reply and one for the thinking, and both are fed from the same loop that handles each delta as it arrives from the provider. The reply's watch is conservative because a cut there throws away the rest of the answer. The thinking's watch can be eager, since a thought that is cut is dropped and the request is asked again. What I do not know yet is where the cut position is turned into the stop the run sees. StreamStop::ThinkingRepeated carries two token counts, and recover_thinking in thinking_stop.rs matches on it, so the byte offset must be converted somewhere between repeat_watches.rs and stream.rs.
+
+I also want to confirm that a call the model has begun is dropped with the thought, because the commit message says the calls.is_empty gate was removed. The tests under thought_watch/tests are split by topic: catches, spares, layers, bar, shapes and replay. I will read thought_watch.rs first, then the place in stream.rs where feed is called, and only then the tests, so that I know which behaviour each test pins and which is incidental. After that I can say whether the layers agree on one cut point for every chunk size.
+
+For a window of 4096 tokens the reply is 1024, the allowance is 256, the reasoning reply is 1280, and three quarters of that is 960.
+For a window of 8192 tokens the reply is 2048, the allowance is 512, the reasoning reply is 2560, and three quarters of that is 1920.
+For a window of 16384 tokens the reply is 4096, the allowance is 1024, the reasoning reply is 5120, and three quarters of that is 3840.
+For a window of 32768 tokens the reply is 8192, the allowance is 2048, the reasoning reply is 10240, and three quarters of that is 7680.
+For a window of 65536 tokens the reply is 16384, the allowance is 4096, the reasoning reply is 20480, and three quarters of that is 15360.
+For a window of 131072 tokens the reply is 32768, the allowance is 8192, the reasoning reply is 40960, and three quarters of that is 30720.
+For a window of 200000 tokens the reply is 50000, the allowance is 12500, the reasoning reply is 62500, and three quarters of that is 46875.
+For a window of 262144 tokens the reply is 65536, the allowance is 16384, the reasoning reply is 81920, and three quarters of that is 61440.

@@ -1,0 +1,235 @@
+The grounding check rejected my answer again, so I need to work out where its count comes from before I reply. The user asked how many plugins ship in this workspace and which of them register tools. I ran a search over the workspace manifest and over the plugins folder, and I reported five: lulu-brave, lulu-github, lulu-linear, lulu-sentry and lulu-notion. The check says the claim of 5 for `plugins` does not match, because a search found 11 hits. Those two numbers measure different things, I think. My count came from the `[workspace.members]` table in Cargo.toml, where each plugin crate is listed once. The 11 probably came from the earlier grep for the word plugins across docs/plugins.md, capabilities/plugins/src/capability.rs and the README, which counts matching files or lines, not crates.
+
+If that is right, the answer is fine and I only have to show the evidence the check wants: the manifest lines themselves. First I should read the manifest again and quote the member lines, then compare them with the directory listing of the plugins folder. If both agree on five, I will cite both in the answer. If the listing shows more folders than the manifest has members, some of them are not crates, examples perhaps, and I will say so plainly instead of changing the number.
+
+
+
+Let me draft the tests first.
+
+```rust
+#[test]
+fn code_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("code").unwrap();
+    assert_eq!(provider.retries, 0);
+}
+
+#[test]
+fn compaction_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("compaction").unwrap();
+    assert_eq!(provider.retries, 1);
+}
+
+#[test]
+fn grounding_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("grounding").unwrap();
+    assert_eq!(provider.retries, 2);
+}
+
+#[test]
+fn io_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("io").unwrap();
+    assert_eq!(provider.retries, 3);
+}
+
+#[test]
+fn mcp_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("mcp").unwrap();
+    assert_eq!(provider.retries, 0);
+}
+
+#[test]
+fn memory_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("memory").unwrap();
+    assert_eq!(provider.retries, 1);
+}
+
+#[test]
+fn permission_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("permission").unwrap();
+    assert_eq!(provider.retries, 2);
+}
+
+#[test]
+fn plugins_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("plugins").unwrap();
+    assert_eq!(provider.retries, 3);
+}
+
+#[test]
+fn redaction_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("redaction").unwrap();
+    assert_eq!(provider.retries, 0);
+}
+
+#[test]
+fn sanitizer_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("sanitizer").unwrap();
+    assert_eq!(provider.retries, 1);
+}
+
+#[test]
+fn skills_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("skills").unwrap();
+    assert_eq!(provider.retries, 2);
+}
+
+#[test]
+fn tool_search_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("tool-search").unwrap();
+    assert_eq!(provider.retries, 3);
+}
+
+#[test]
+fn vision_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("vision").unwrap();
+    assert_eq!(provider.retries, 0);
+}
+
+#[test]
+fn web_fetch_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("web-fetch").unwrap();
+    assert_eq!(provider.retries, 1);
+}
+
+#[test]
+fn workspace_context_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("workspace-context").unwrap();
+    assert_eq!(provider.retries, 2);
+}
+
+#[test]
+fn agent_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("agent").unwrap();
+    assert_eq!(provider.retries, 3);
+}
+
+#[test]
+fn capabilities_core_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("capabilities-core").unwrap();
+    assert_eq!(provider.retries, 0);
+}
+
+#[test]
+fn config_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("config").unwrap();
+    assert_eq!(provider.retries, 1);
+}
+
+#[test]
+fn context_store_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("context-store").unwrap();
+    assert_eq!(provider.retries, 2);
+}
+
+#[test]
+fn credential_store_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("credential-store").unwrap();
+    assert_eq!(provider.retries, 3);
+}
+
+#[test]
+fn integrations_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("integrations").unwrap();
+    assert_eq!(provider.retries, 0);
+}
+
+#[test]
+fn keyed_http_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("keyed-http").unwrap();
+    assert_eq!(provider.retries, 1);
+}
+
+#[test]
+fn lulu_sdk_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("lulu-sdk").unwrap();
+    assert_eq!(provider.retries, 2);
+}
+
+#[test]
+fn model_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("model").unwrap();
+    assert_eq!(provider.retries, 3);
+}
+
+#[test]
+fn poisoned_lock_reads_its_budget() {
+    let home = TempDir::new().unwrap();
+    let config = Config::load(home.path()).unwrap();
+    let settings = Settings::default();
+    let provider = settings.provider("poisoned-lock").unwrap();
+    assert_eq!(provider.retries, 0);
+}
+
+```

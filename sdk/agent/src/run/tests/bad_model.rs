@@ -176,6 +176,22 @@ fn numbered_lines(prefix: &str, count: usize) -> String {
     out
 }
 
+/// A word for `number`, in letters, so that a thought made of them says
+/// something new at every word (numbers that count up would fold to one word
+/// for the thought watch, and `hmm hmm` is a loop).
+fn letters(mut number: usize) -> String {
+    let mut word = String::new();
+    loop {
+        word.push(char::from(
+            b'a' + u8::try_from(number % 26).expect("a letter"),
+        ));
+        number /= 26;
+        if number == 0 {
+            return word;
+        }
+    }
+}
+
 fn seen_body() -> String {
     numbered_lines("", 30)
 }

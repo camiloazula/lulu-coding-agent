@@ -1,0 +1,67 @@
+I have to decide how the repeat watch treats a thought before I change anything in sdk/agent/src/run/stream. The stream reader owns two watches, one for the reply and one for the thinking, and both are fed from the same loop that handles each delta as it arrives from the provider. The reply's watch is conservative because a cut there throws away the rest of the answer. The thinking's watch can be eager, since a thought that is cut is dropped and the request is asked again. What I do not know yet is where the cut position is turned into the stop the run sees. StreamStop::ThinkingRepeated carries two token counts, and recover_thinking in thinking_stop.rs matches on it, so the byte offset must be converted somewhere between repeat_watches.rs and stream.rs.
+
+I also want to confirm that a call the model has begun is dropped with the thought, because the commit message says the calls.is_empty gate was removed. The tests under thought_watch/tests are split by topic: catches, spares, layers, bar, shapes and replay. I will read thought_watch.rs first, then the place in stream.rs where feed is called, and only then the tests, so that I know which behaviour each test pins and which is incidental. After that I can say whether the layers agree on one cut point for every chunk size.
+
+running 60 tests
+test run::stream::thought_watch::tests::the_layer_that_decides_first_decides ... ok
+test run::stream::thought_watch::tests::the_exact_rule_wins_a_tie ... ok
+test run::stream::thought_watch::tests::after_a_call_began_the_meter_and_the_wordless_run_read_on ... ok
+test run::stream::thought_watch::tests::a_cut_names_its_rule_and_what_it_saw ... ok
+test run::stream::thought_watch::tests::the_view_holds_the_exact_watchs_and_the_meters_peak ... ok
+test run::stream::thought_watch::tests::every_loop_is_cut_within_the_bar ... ok
+test run::stream::thought_watch::tests::the_worst_negative_of_every_corpus_stays_under_the_line ... ok
+test run::stream::thought_watch::tests::a_container_marker_in_an_open_fence_is_content ... ok
+test run::stream::thought_watch::tests::a_unit_with_one_fence_marker_takes_the_copies_of_a_fence_every_time ... ok
+test run::stream::thought_watch::tests::a_continuation_that_reopens_the_fence_does_not_close_it ... ok
+test run::stream::thought_watch::tests::a_fence_that_ends_with_its_quote_or_its_glued_call_is_closed ... ok
+test run::stream::thought_watch::tests::a_line_that_starts_with_inline_code_is_prose ... ok
+test run::stream::thought_watch::tests::a_continuation_that_closes_the_fence_and_opens_another_is_not_cut ... ok
+test run::stream::thought_watch::tests::a_continuation_marker_is_read_as_a_marker_only_at_the_start_of_a_line ... ok
+test run::stream::thought_watch::tests::a_fence_that_ends_with_its_quote_or_its_item_is_not_left_open ... ok
+test run::stream::thought_watch::tests::a_fence_that_held_a_call_is_closed_by_a_run_as_long_as_its_own ... ok
+test run::stream::thought_watch::tests::a_continuation_that_restarts_the_fence_after_a_partial_line_is_not_cut ... ok
+test run::stream::thought_watch::tests::after_an_ambiguous_marker_an_unended_line_takes_a_fences_copies ... ok
+test run::stream::thought_watch::tests::a_quoted_fence_with_an_info_string_of_two_words_is_a_fence ... ok
+test run::stream::thought_watch::tests::a_tool_call_written_in_a_fence_is_not_watched ... ok
+test run::stream::thought_watch::tests::a_fence_is_closed_only_by_its_own_kind_of_marker ... ok
+test run::stream::thought_watch::tests::a_marker_with_an_info_string_does_not_close_a_fence ... ok
+test run::stream::thought_watch::tests::inline_code_at_the_start_of_a_line_does_not_open_a_fence ... ok
+test run::stream::thought_watch::tests::a_requested_log_or_list_in_a_fence_is_not_cut ... ok
+test run::stream::thought_watch::tests::a_bullet_of_one_name_said_a_hundred_times_is_a_loop ... ok
+test run::stream::thought_watch::tests::light_lines_that_repeat_for_good_reasons_are_not_a_loop ... ok
+test run::stream::thought_watch::tests::a_block_that_repeats_a_short_line_is_sized_by_its_different_lines ... ok
+test run::stream::thought_watch::tests::identical_short_code_blocks_in_a_row_are_not_a_loop ... ok
+test run::stream::thought_watch::tests::a_line_of_spaces_is_never_searched ... ok
+test run::stream::thought_watch::tests::copies_that_straddle_a_continuation_are_one_loop ... ok
+test run::stream::thought_watch::tests::a_continuation_that_does_not_repeat_the_text_before_it_is_not_a_loop ... ok
+test run::stream::thought_watch::tests::a_record_gives_back_its_whole_thoughts ... ok
+test run::stream::thought_watch::tests::every_shape_the_exact_rule_missed_is_cut ... ok
+test run::stream::thought_watch::tests::a_flood_of_nothing_is_cut_where_it_began ... ok
+test run::stream::thought_watch::tests::the_incident_paragraph_is_cut_at_its_third_copy_by_the_exact_rule ... ok
+test run::stream::thought_watch::tests::the_incident_paragraph_with_a_counter_is_cut_by_the_meter ... ok
+test run::stream::thought_watch::tests::the_recorded_sessions_loops_are_cut_by_the_exact_rule ... ok
+test run::stream::thought_watch::tests::the_recorded_nemotron_loops_are_cut_when_they_are_thoughts ... ok
+test run::stream::thought_watch::tests::the_kept_part_ends_where_the_stale_stretch_began ... ok
+test run::stream::thought_watch::tests::a_flood_after_a_short_lead_is_cut_without_the_word_floor ... ok
+test run::stream::thought_watch::tests::a_short_thought_is_not_cut_by_the_meter_whatever_it_says ... ok
+test run::stream::thought_watch::tests::the_engine_fixtures_thoughts_are_never_cut ... ok
+test run::stream::thought_watch::tests::lists_quotes_and_walks_are_never_cut ... ok
+test run::stream::thought_watch::tests::a_list_of_deep_paths_is_spared_by_its_new_names ... ok
+test run::stream::thought_watch::tests::a_draft_said_three_times_is_not_yet_a_loop_and_many_times_is ... ok
+test run::stream::thought_watch::tests::the_repositorys_markdown_is_never_cut ... ok
+test run::stream::thought_watch::tests::the_repositorys_rust_is_cut_only_in_its_tables_of_cases ... ok
+test run::stream::thought_watch::tests::each_rule_names_itself_with_its_period_and_copies ... ok
+test run::stream::thought_watch::tests::a_reply_that_is_not_a_loop_names_no_rule_and_a_carried_loop_is_not_this_streams ... ok
+test run::stream::thought_watch::tests::the_view_names_the_line_said_most_and_the_longest_blank_run ... ok
+test run::stream::thought_watch::tests::the_view_says_where_a_tool_call_written_as_text_switched_the_watch_off ... ok
+test run::stream::thought_watch::tests::the_view_says_a_call_in_a_fence_until_it_closes_and_a_fence_that_is_open ... ok
+test run::stream::thought_watch::tests::the_view_of_a_continuation_counts_only_what_the_stream_said ... ok
+test run::stream::thought_watch::tests::the_reply_meter_reads_prose_lines_and_not_fences_calls_or_tables ... ok
+test run::stream::thought_watch::tests::the_reply_meter_peak_of_a_continuation_is_the_streams_own ... ok
+test run::stream::thought_watch::tests::words_are_runs_of_letters_and_digits ... ok
+test run::stream::thought_watch::tests::a_run_of_digits_is_one_word_and_may_be_folded ... ok
+test run::stream::thought_watch::tests::each_character_of_a_script_with_no_spaces_is_a_word ... ok
+test run::stream::thought_watch::tests::the_verdict_is_the_same_in_every_piece_size ... ok
+test run::stream::thought_watch::tests::a_loop_with_nothing_exact_in_it_is_stale ... ok
+
+test result: ok. 60 passed

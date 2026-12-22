@@ -1,0 +1,160 @@
+The grounding check rejected my answer again, so I need to work out where its count comes from before I reply. The user asked how many plugins ship in this workspace and which of them register tools. I ran a search over the workspace manifest and over the plugins folder, and I reported five: lulu-brave, lulu-github, lulu-linear, lulu-sentry and lulu-notion. The check says the claim of 5 for `plugins` does not match, because a search found 11 hits. Those two numbers measure different things, I think. My count came from the `[workspace.members]` table in Cargo.toml, where each plugin crate is listed once. The 11 probably came from the earlier grep for the word plugins across docs/plugins.md, capabilities/plugins/src/capability.rs and the README, which counts matching files or lines, not crates.
+
+If that is right, the answer is fine and I only have to show the evidence the check wants: the manifest lines themselves. First I should read the manifest again and quote the member lines, then compare them with the directory listing of the plugins folder. If both agree on five, I will cite both in the answer. If the listing shows more folders than the manifest has members, some of them are not crates, examples perhaps, and I will say so plainly instead of changing the number.
+
+
+
+Progress so far:
+- [ ] Read the provider config struct
+- [ ] Find where the client is built
+- [ ] Add the retries key with a default
+- [ ] Thread it into the backoff
+- [ ] Update the configuration docs
+- [ ] Run the provider tests
+
+Hmm, the request type returns the protocol after the settings merge, and the stream reader logs the headers.
+Hmm, the retry path returns the protocol unless it is unset, and the default copies the budget.
+
+Progress so far:
+- [ ] Read the provider config struct
+- [ ] Find where the client is built
+- [ ] Add the retries key with a default
+- [ ] Thread it into the backoff
+- [ ] Update the configuration docs
+- [ ] Run the provider tests
+
+Hmm, the request type passes on the base address only in tests, and the stream reader validates the env var.
+Hmm, the loader logs the profile after the settings merge, and the test validates the document.
+
+Progress so far:
+- [x] Read the provider config struct
+- [ ] Find where the client is built
+- [ ] Add the retries key with a default
+- [ ] Thread it into the backoff
+- [ ] Update the configuration docs
+- [ ] Run the provider tests
+
+Hmm, the test copies the document before it builds the client, and the stream reader never touches the timeout.
+Hmm, the loader wraps the headers on every request, and the loader checks the backoff.
+
+Progress so far:
+- [x] Read the provider config struct
+- [ ] Find where the client is built
+- [ ] Add the retries key with a default
+- [ ] Thread it into the backoff
+- [ ] Update the configuration docs
+- [ ] Run the provider tests
+
+Hmm, the request type logs the headers in the async path, and that constant clones the key.
+Hmm, the request type reads the env var only in tests, and the request type clones the key.
+
+Progress so far:
+- [x] Read the provider config struct
+- [x] Find where the client is built
+- [ ] Add the retries key with a default
+- [ ] Thread it into the backoff
+- [ ] Update the configuration docs
+- [ ] Run the provider tests
+
+Hmm, the provider table returns the budget as far as I can tell, and the parser ignores the headers.
+Hmm, the stream reader passes on the timeout only in tests, and the default never touches the profile.
+
+Progress so far:
+- [x] Read the provider config struct
+- [x] Find where the client is built
+- [ ] Add the retries key with a default
+- [ ] Thread it into the backoff
+- [ ] Update the configuration docs
+- [ ] Run the provider tests
+
+Hmm, this helper passes on the profile only in tests, and the loader clones the timeout.
+Hmm, that constant wraps the timeout after the settings merge, and the provider table validates the profile.
+
+Progress so far:
+- [x] Read the provider config struct
+- [x] Find where the client is built
+- [x] Add the retries key with a default
+- [ ] Thread it into the backoff
+- [ ] Update the configuration docs
+- [ ] Run the provider tests
+
+Hmm, the provider table never touches the document unless it is unset, and that constant clones the key.
+Hmm, the builder never touches the key which matters for the plan, and the loader overrides the budget.
+
+Progress so far:
+- [x] Read the provider config struct
+- [x] Find where the client is built
+- [x] Add the retries key with a default
+- [ ] Thread it into the backoff
+- [ ] Update the configuration docs
+- [ ] Run the provider tests
+
+Hmm, the retry path wraps the model name only in tests, and the loader reads the protocol.
+Hmm, the request type copies the env var in the async path, and that constant checks the limit.
+
+Progress so far:
+- [x] Read the provider config struct
+- [x] Find where the client is built
+- [x] Add the retries key with a default
+- [x] Thread it into the backoff
+- [ ] Update the configuration docs
+- [ ] Run the provider tests
+
+Hmm, that constant validates the base address but only once, and the test overrides the budget.
+Hmm, the provider table overrides the headers before it builds the client, and the parser logs the key.
+
+Progress so far:
+- [x] Read the provider config struct
+- [x] Find where the client is built
+- [x] Add the retries key with a default
+- [x] Thread it into the backoff
+- [ ] Update the configuration docs
+- [ ] Run the provider tests
+
+Hmm, the loader wraps the base address but only once, and the default clones the document.
+Hmm, this helper reads the base address so nothing changes here, and the request type passes on the timeout.
+
+Progress so far:
+- [x] Read the provider config struct
+- [x] Find where the client is built
+- [x] Add the retries key with a default
+- [x] Thread it into the backoff
+- [x] Update the configuration docs
+- [ ] Run the provider tests
+
+Hmm, the default ignores the key but only once, and this helper never touches the budget.
+Hmm, that constant logs the env var so nothing changes here, and the loader logs the backoff.
+
+Progress so far:
+- [x] Read the provider config struct
+- [x] Find where the client is built
+- [x] Add the retries key with a default
+- [x] Thread it into the backoff
+- [x] Update the configuration docs
+- [ ] Run the provider tests
+
+Hmm, the builder logs the protocol when the stream breaks, and the default checks the document.
+Hmm, the retry path overrides the base address unless it is unset, and the retry path passes on the headers.
+
+Progress so far:
+- [x] Read the provider config struct
+- [x] Find where the client is built
+- [x] Add the retries key with a default
+- [x] Thread it into the backoff
+- [x] Update the configuration docs
+- [x] Run the provider tests
+
+Hmm, the default wraps the model name so nothing changes here, and the retry path validates the env var.
+Hmm, the stream reader wraps the env var but only once, and the request type logs the budget.
+
+Progress so far:
+- [x] Read the provider config struct
+- [x] Find where the client is built
+- [x] Add the retries key with a default
+- [x] Thread it into the backoff
+- [x] Update the configuration docs
+- [x] Run the provider tests
+
+Hmm, the provider table reads the budget only in tests, and the loader returns the key.
+Hmm, that constant validates the model name but only once, and the parser overrides the document.
+

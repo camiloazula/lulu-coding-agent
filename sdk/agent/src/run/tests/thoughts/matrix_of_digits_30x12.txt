@@ -1,0 +1,35 @@
+I have to decide how the repeat watch treats a thought before I change anything in sdk/agent/src/run/stream. The stream reader owns two watches, one for the reply and one for the thinking, and both are fed from the same loop that handles each delta as it arrives from the provider. The reply's watch is conservative because a cut there throws away the rest of the answer. The thinking's watch can be eager, since a thought that is cut is dropped and the request is asked again. What I do not know yet is where the cut position is turned into the stop the run sees. StreamStop::ThinkingRepeated carries two token counts, and recover_thinking in thinking_stop.rs matches on it, so the byte offset must be converted somewhere between repeat_watches.rs and stream.rs.
+
+I also want to confirm that a call the model has begun is dropped with the thought, because the commit message says the calls.is_empty gate was removed. The tests under thought_watch/tests are split by topic: catches, spares, layers, bar, shapes and replay. I will read thought_watch.rs first, then the place in stream.rs where feed is called, and only then the tests, so that I know which behaviour each test pins and which is incidental. After that I can say whether the layers agree on one cut point for every chunk size.
+
+The grid is:
+5 1 1 7 8 0 2 6 9 2 8 4
+2 8 6 5 8 3 1 5 9 9 8 2
+9 0 2 9 3 6 9 9 2 5 0 8
+8 9 0 0 7 7 1 9 3 5 0 6
+8 5 4 5 5 2 4 3 6 8 0 6
+9 0 3 5 0 2 8 4 7 4 5 5
+1 9 6 5 4 8 2 6 4 6 5 1
+0 9 9 3 3 3 7 0 9 4 8 5
+8 6 3 0 1 6 3 0 9 8 1 3
+4 7 7 4 4 4 8 9 4 3 9 8
+7 9 5 6 4 1 4 3 6 5 8 9
+2 2 2 9 7 2 1 9 0 3 7 1
+9 2 2 4 4 7 3 9 6 8 5 3
+1 0 0 1 7 1 2 1 3 4 2 7
+2 6 3 7 9 4 4 7 8 2 2 7
+8 1 5 7 3 6 9 2 4 0 8 1
+4 7 9 3 0 8 7 5 8 0 6 2
+7 6 0 3 6 4 0 9 5 8 4 1
+4 2 5 2 7 4 2 0 9 7 5 4
+3 6 9 0 7 4 5 0 3 3 6 1
+5 4 7 9 6 7 6 2 7 6 9 2
+4 7 5 8 1 6 7 7 1 3 3 3
+1 6 0 5 8 8 5 4 9 1 5 6
+9 0 6 3 4 7 0 4 4 6 3 4
+6 0 2 7 8 2 9 9 1 9 0 7
+5 8 3 5 9 4 7 5 8 9 2 4
+6 4 0 0 3 7 8 1 4 6 0 3
+6 1 0 4 7 4 5 7 2 9 9 7
+3 0 6 4 6 8 9 1 2 6 1 0
+9 7 0 4 6 3 7 7 5 4 2 8

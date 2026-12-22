@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 /// The version of the repeat rules that watched the stream. Bumped when a
 /// rule or a threshold changes, so a report is read against the rules that
 /// made it.
-pub const REPEAT_RULES: u32 = 1;
+pub const REPEAT_RULES: u32 = 4;
 
 /// The characters of the most said line a report keeps.
 pub const TOP_LINE_CHARS: usize = 80;
@@ -47,7 +47,8 @@ pub struct WatchReport {
 /// What one watch had seen when its stream ended.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WatchView {
-    /// Why the watch stopped reading, and where, when it did.
+    /// Why the watch stopped reading, and where, when it did (for a thought,
+    /// its exact rule: the other layers read on).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub off: Option<WatchOff>,
     /// The stream ended inside an open fenced code block, where a loop needs
@@ -59,6 +60,35 @@ pub struct WatchView {
     pub top_line: Option<TopLine>,
     /// The longest run of whitespace seen, in bytes.
     pub blank_run: usize,
+    /// The most the stale meter counted on its three bars, and where; the
+    /// thinking's cuts at a bar, the reply's only records.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale: Option<StalePeak>,
+}
+
+/// The most a stream's stale meter counted on each of its bars
+/// (`stale_meter.rs`), whether or not a bar was reached: a thought is cut at
+/// 100 on the streak, 300 on the tally or 35 on the chorus, a reply never.
+/// The streak and the tally count words (a character of a script written
+/// without spaces is half a word), the chorus lines.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StalePeak {
+    /// The longest streak of words in a row that each closed a gram the
+    /// stream had already said four times.
+    pub streak: usize,
+    /// The byte of the stream's own text (or thought) that streak's last word
+    /// began at.
+    pub streak_at: usize,
+    /// The highest the tally rose: a gram said three times already adds a
+    /// word, any other takes three away.
+    pub tally: usize,
+    /// The byte the word that made that tally began at.
+    pub tally_at: usize,
+    /// The highest the chorus rose: a line of three words or more said three
+    /// times already adds a line, a line never said takes one away.
+    pub chorus: usize,
+    /// The byte the line that made that chorus began at.
+    pub chorus_at: usize,
 }
 
 /// A watch that stopped reading.
@@ -81,7 +111,8 @@ pub enum WatchOffWhy {
     /// not closed.
     FencedCallText,
     /// The model began a call of its own: what follows is arguments, watched
-    /// by the arguments' watch, and the text and thought are not read.
+    /// by the arguments' watch, and the text is not read, nor is the thought
+    /// by its exact rule (its stale meter and wordless run read on).
     CallBegun,
 }
 
@@ -137,6 +168,26 @@ pub enum RepeatRule {
     UnendedLine,
     /// A run of whitespace.
     BlankRun,
+    /// A streak of words that each closed a gram of four the stream had
+    /// already said four times ([`StalePeak::streak`]): the same lines again,
+    /// whatever the line breaks, the blank lines and a counter do. `period`
+    /// is the bytes the streak spans and `copies` its words. Only a thought
+    /// is cut by it.
+    StaleStreak,
+    /// The stream kept saying what it had said, with too little new between
+    /// ([`StalePeak::tally`]): a loop that is not made of exact copies.
+    /// `period` is the bytes since the tally last rose from nothing and
+    /// `copies` its words. Only a thought is cut by it.
+    StaleTally,
+    /// The stream kept saying lines it had said, with a line or two that is
+    /// new in each copy ([`StalePeak::chorus`]): a short block coming round
+    /// with a name, a path, a counter or a hash that changes. `period` is the
+    /// bytes since the chorus last rose from nothing and `copies` its score
+    /// in lines. Only a thought is cut by it.
+    StaleChorus,
+    /// A run of bytes with no letter or digit in it: a thought that says
+    /// `....`, `***`, `✅✅` or `- - -` and nothing else. `period` is the run.
+    Wordless,
 }
 
 /// The rule that found a loop and what it saw of it, as the watch knows it.

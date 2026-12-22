@@ -343,6 +343,11 @@ retries for unfinished replies, a repeat guard, a limit on thinking, read before
 edit, and the evidence gates of `capability-grounding`. A message lulu writes to
 the model is labelled `<lulu_notice>`, never passed off as the user's.
 
+The repeat guard is stricter with thinking than with a reply. A false cut of a
+thought costs one more request, so `ThoughtWatch` also stops loops that are not
+exact copies. A false cut of a reply loses the rest of the answer, so
+`RepeatWatch` stops only exact copies and the stale meter only records there.
+
 The bad-model suite (`sdk/agent/src/run/tests/bad_model.rs`) runs a scripted
 model against the real capabilities. A new guard adds a case there.
 

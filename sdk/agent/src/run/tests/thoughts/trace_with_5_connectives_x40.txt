@@ -1,0 +1,45 @@
+I have to decide how the repeat watch treats a thought before I change anything in sdk/agent/src/run/stream. The stream reader owns two watches, one for the reply and one for the thinking, and both are fed from the same loop that handles each delta as it arrives from the provider. The reply's watch is conservative because a cut there throws away the rest of the answer. The thinking's watch can be eager, since a thought that is cut is dropped and the request is asked again. What I do not know yet is where the cut position is turned into the stop the run sees. StreamStop::ThinkingRepeated carries two token counts, and recover_thinking in thinking_stop.rs matches on it, so the byte offset must be converted somewhere between repeat_watches.rs and stream.rs.
+
+I also want to confirm that a call the model has begun is dropped with the thought, because the commit message says the calls.is_empty gate was removed. The tests under thought_watch/tests are split by topic: catches, spares, layers, bar, shapes and replay. I will read thought_watch.rs first, then the place in stream.rs where feed is called, and only then the tests, so that I know which behaviour each test pins and which is incidental. After that I can say whether the layers agree on one cut point for every chunk size.
+
+Let me trace the loop by hand.
+i = 1: i*i = 1, then sum is 1.
+i = 2: i*i = 4, which makes sum 5.
+i = 3: i*i = 9, thus sum equals 14.
+i = 4: i*i = 16, giving a sum of 30.
+i = 5: i*i = 25, so sum becomes 55.
+i = 6: i*i = 36, then sum is 91.
+i = 7: i*i = 49, which makes sum 140.
+i = 8: i*i = 64, thus sum equals 204.
+i = 9: i*i = 81, giving a sum of 285.
+i = 10: i*i = 100, so sum becomes 385.
+i = 11: i*i = 121, then sum is 506.
+i = 12: i*i = 144, which makes sum 650.
+i = 13: i*i = 169, thus sum equals 819.
+i = 14: i*i = 196, giving a sum of 1015.
+i = 15: i*i = 225, so sum becomes 1240.
+i = 16: i*i = 256, then sum is 1496.
+i = 17: i*i = 289, which makes sum 1785.
+i = 18: i*i = 324, thus sum equals 2109.
+i = 19: i*i = 361, giving a sum of 2470.
+i = 20: i*i = 400, so sum becomes 2870.
+i = 21: i*i = 441, then sum is 3311.
+i = 22: i*i = 484, which makes sum 3795.
+i = 23: i*i = 529, thus sum equals 4324.
+i = 24: i*i = 576, giving a sum of 4900.
+i = 25: i*i = 625, so sum becomes 5525.
+i = 26: i*i = 676, then sum is 6201.
+i = 27: i*i = 729, which makes sum 6930.
+i = 28: i*i = 784, thus sum equals 7714.
+i = 29: i*i = 841, giving a sum of 8555.
+i = 30: i*i = 900, so sum becomes 9455.
+i = 31: i*i = 961, then sum is 10416.
+i = 32: i*i = 1024, which makes sum 11440.
+i = 33: i*i = 1089, thus sum equals 12529.
+i = 34: i*i = 1156, giving a sum of 13685.
+i = 35: i*i = 1225, so sum becomes 14910.
+i = 36: i*i = 1296, then sum is 16206.
+i = 37: i*i = 1369, which makes sum 17575.
+i = 38: i*i = 1444, thus sum equals 19019.
+i = 39: i*i = 1521, giving a sum of 20540.
+i = 40: i*i = 1600, so sum becomes 22140.
