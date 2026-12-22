@@ -517,6 +517,12 @@ async fn fetch_redirected_to(target: &str) -> Result<fetch::FetchOk, FetchError>
 /// rules never see.
 #[tokio::test]
 async fn a_redirect_to_an_address_the_guard_finds_something_in_is_refused_at_the_hop() {
+    // `/etc` is no system folder of a Windows machine.
+    let system_file = if cfg!(windows) {
+        "file:///C:/Windows/win.ini"
+    } else {
+        "file:///etc/passwd"
+    };
     for (target, shown, reason) in [
         (
             "http://169.254.169.254/latest/meta-data",
@@ -548,7 +554,7 @@ async fn a_redirect_to_an_address_the_guard_finds_something_in_is_refused_at_the
             "http://example.com/private",
             "password",
         ),
-        ("file:///etc/passwd", "file:///etc/passwd", "system folder"),
+        (system_file, system_file, "system folder"),
         ("ftp://example.com/x", "ftp://example.com/x", "ftp"),
     ] {
         let Err(error) = fetch_redirected_to(target).await else {
