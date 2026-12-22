@@ -748,7 +748,7 @@ fn the_map_is_the_primarys_with_a_row_for_each_other_folder() {
     assert!(!both.map.contains("there"), "{}", both.map);
     let rows = both.other_folders.expect("a row for the other folder");
     assert!(
-        rows.starts_with(&format!("{}: ", source.path().display())),
+        rows.starts_with(&format!("{}: ", slash_spelled(source.path()))),
         "{rows}"
     );
     assert!(rows.to_lowercase().contains("rust"), "{rows}");

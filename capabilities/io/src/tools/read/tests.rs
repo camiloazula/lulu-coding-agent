@@ -1,5 +1,6 @@
 //! The read tool's tests: whole files, ranges, long and huge files, folders, saved outputs.
 use super::*;
+use capabilities_core::workspace_fs::slash_spelled;
 use capabilities_core::ToolCode;
 use std::path::PathBuf;
 
@@ -302,7 +303,7 @@ async fn a_huge_file_is_refused_without_a_range() {
     // `text_search` skips a file this large, so the remedy does not name it.
     let on_disk = dir.0.join("huge.bin");
     assert!(
-        next.contains(&format!("`grep -n <word> '{}'`", on_disk.display())),
+        next.contains(&format!("`grep -n <word> '{}'`", slash_spelled(&on_disk))),
         "{next}"
     );
     assert!(!next.contains("text_search"), "{next}");
@@ -375,7 +376,7 @@ async fn a_range_clamped_to_the_excerpt_budget_is_truncated() {
     assert!(
         next.contains(&format!(
             "`head -n 1 '{}' | tail -n 1 | head -c 11900 | tail -c 3000`",
-            on_disk.display()
+            slash_spelled(&on_disk)
         )),
         "{next}"
     );

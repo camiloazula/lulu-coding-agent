@@ -299,15 +299,16 @@ fn a_search_with_no_path_goes_on_into_the_projects_other_folders() {
     assert_eq!(data.count, 1);
     let wanted = source.path().join("lib.rs");
     assert!(
-        data.hits.starts_with(&format!("{}:1: ", wanted.display())),
+        data.hits
+            .starts_with(&format!("{}:1: ", slash_spelled(&wanted))),
         "{}",
         data.hits
     );
     assert_eq!(
         data.folders,
         [
-            format!("{}: 0", primary.path().display()),
-            format!("{}: 1", source.path().display()),
+            format!("{}: 0", slash_spelled(primary.path())),
+            format!("{}: 1", slash_spelled(source.path())),
         ]
     );
     // The primary's own function reads as it always did.
@@ -341,15 +342,15 @@ fn the_limit_is_spent_primary_first_and_the_next_names_the_folders() {
     assert!(data.truncated);
     let next = out.next.expect("next");
     assert!(
-        next.contains(&format!("`{}`", primary.path().display())),
+        next.contains(&format!("`{}`", slash_spelled(primary.path()))),
         "{next}"
     );
     // The folder the limit was spent before is said, not left out.
-    let skipped = source.path().display().to_string();
+    let skipped = slash_spelled(source.path());
     assert_eq!(
         data.folders,
         [
-            format!("{}: 3", primary.path().display()),
+            format!("{}: 3", slash_spelled(primary.path())),
             format!("{skipped}: not searched"),
         ]
     );
@@ -412,7 +413,7 @@ fn a_zero_hit_search_of_the_project_lists_its_folders() {
         data.zero_result_reason,
         Some(AstZeroReason::NoStructuralMatch)
     ));
-    assert_eq!(data.scanned_root, primary.path().display().to_string());
+    assert_eq!(data.scanned_root, slash_spelled(primary.path()));
     assert_eq!(data.folders.len(), 2, "{:?}", data.folders);
-    assert!(data.folders[1].starts_with(&source.path().display().to_string()));
+    assert!(data.folders[1].starts_with(&slash_spelled(source.path())));
 }

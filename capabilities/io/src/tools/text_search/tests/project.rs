@@ -131,7 +131,7 @@ fn the_limit_is_spent_primary_first_and_the_next_names_folders() {
     );
     let next = out.next.expect("a capped result says what to do");
     for folder in [&primary, &source] {
-        let folder = folder.path().display().to_string();
+        let folder = slash_spelled(folder.path());
         assert!(next.contains(&format!("`{folder}`")), "{next}");
     }
     assert!(next.contains("(3)") && next.contains("(2)"), "{next}");
