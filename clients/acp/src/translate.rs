@@ -66,7 +66,23 @@ fn file_path_of(uri: &str) -> Option<String> {
         rest.strip_prefix("localhost/")
             .map(|path| format!("/{path}"))?
     };
-    Some(percent_decode(&path))
+    Some(local_path(percent_decode(&path)))
+}
+
+/// A URI's decoded path as the file system reads it: on Windows the `/`
+/// before a drive letter is the URI's (`file:///C:/src` names `C:/src`), and
+/// some editors encode the drive's colon.
+fn local_path(mut path: String) -> String {
+    let bytes = path.as_bytes();
+    if cfg!(windows)
+        && bytes.len() > 2
+        && bytes[0] == b'/'
+        && bytes[1].is_ascii_alphabetic()
+        && bytes[2] == b':'
+    {
+        path.remove(0);
+    }
+    path
 }
 
 fn percent_decode(text: &str) -> String {

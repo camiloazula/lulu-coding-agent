@@ -63,6 +63,23 @@ fn a_mentioned_file_becomes_an_at_reference() {
 }
 
 #[test]
+fn a_drive_letters_uri_names_the_drive_on_windows() {
+    // Elsewhere `/C:` is a folder of that name.
+    let wanted = if cfg!(windows) {
+        "C:/src/a b.rs"
+    } else {
+        "/C:/src/a b.rs"
+    };
+    for uri in [
+        "file:///C:/src/a%20b.rs",
+        "file:///C%3A/src/a%20b.rs",
+        "file://localhost/C:/src/a%20b.rs",
+    ] {
+        assert_eq!(file_path_of(uri).as_deref(), Some(wanted), "{uri}");
+    }
+}
+
+#[test]
 fn tool_kinds_map() {
     assert!(matches!(tool_kind("read"), ToolKind::Read));
     assert!(matches!(tool_kind("bash"), ToolKind::Execute));
