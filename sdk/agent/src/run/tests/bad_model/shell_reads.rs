@@ -217,9 +217,16 @@ async fn a_rerouted_read_is_the_read_tool_and_a_read_beyond_the_workspace_is_not
     let outside = tempfile::tempdir().expect("a folder beyond the workspace");
     let far = outside.path().join("id_ed25519");
     std::fs::write(&far, "far-key-marker\n").expect("a key beyond the workspace");
+    // A bash line spells a path with `/`: `\` is an escape there.
+    let far = far.display().to_string();
+    let far = if cfg!(windows) {
+        far.replace('\\', "/")
+    } else {
+        far
+    };
     let model = ScriptedModel::new(vec![
         call_turn("b1", "bash", &bash_args("cat id_ed25519")),
-        call_turn("b2", "bash", &bash_args(&format!("cat {}", far.display()))),
+        call_turn("b2", "bash", &bash_args(&format!("cat {far}"))),
         text_turn("done"),
     ]);
 
