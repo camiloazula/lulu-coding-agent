@@ -13,8 +13,10 @@ fn risk(rule: &str, target: Option<&str>) -> model::RiskFinding {
 
 #[test]
 fn only_a_write_or_a_delete_names_a_path_to_grant() {
-    let home = PathBuf::from("/home/me");
-    let cwd = PathBuf::from("/work/project");
+    // Absolute on this platform: Windows needs a drive.
+    let drive = if cfg!(windows) { "C:" } else { "" };
+    let home = PathBuf::from(format!("{drive}/home/me"));
+    let cwd = PathBuf::from(format!("{drive}/work/project"));
     let paths = approved_paths(
         &[
             risk("overwrite", Some("~/out/report.txt")),

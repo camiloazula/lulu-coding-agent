@@ -340,24 +340,39 @@ fn for_folder(
     if !place.is_absolute() {
         return None;
     }
-    // A search names the folder it walks; a file's folder holds it.
-    let folder = match identity {
+    // A search names the folder it walks; a file's folder holds it. Built
+    // from its parts, so that it is named with the platform's one separator.
+    let folder: PathBuf = match identity {
         ToolIdentity::Read | ToolIdentity::Write | ToolIdentity::Edit => place.parent()?,
         _ => place,
-    };
+    }
+    .components()
+    .collect();
     let depth = folder
         .components()
         .filter(|part| matches!(part, Component::Normal(_)))
         .count();
-    if depth < 2 || home.is_some_and(|home| home.starts_with(folder)) {
+    if depth < 2 || home.is_some_and(|home| holds(&folder, &home)) {
         return None;
     }
     Some(SessionRule {
         tool: kind.to_string(),
         program: Some(format!("{verb} under {}", folder.display())),
-        folder: Some(folder.to_path_buf()),
+        folder: Some(folder),
         owner: None,
     })
+}
+
+/// Whether `home` is `folder` or lies below it. Windows finds a folder by its
+/// name in any case, so there the case is not compared: the wider answer only
+/// withholds a rule.
+fn holds(folder: &Path, home: &Path) -> bool {
+    if cfg!(windows) {
+        let folded = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+        folded(home).starts_with(folded(folder))
+    } else {
+        home.starts_with(folder)
+    }
 }
 
 /// The rule for a command of the positive shape: `program`, or `program
