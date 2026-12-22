@@ -160,6 +160,28 @@ contribute. These reach a setting:
 | `/logger`, `/telemetry` | Local logging and span export. |
 | `/project` | This project's folders (terminal and app). |
 
+### In the terminal
+
+| Type or press | What it does |
+| --- | --- |
+| `?` on an empty input, `/keys` | Lists every key and command. |
+| `ctrl+k` | The palette: commands, settings, skills and recent sessions. |
+| `ctrl+o`, `/expand` | The last step in full: output, diff, reasoning. |
+| `!<command>` | Runs your own shell command, without the approval gate and outside the sandbox. `enter` then saves its output into the conversation, `esc` leaves it out. |
+| `/aside <question>` | A side question, answered once on a card without touching the conversation. |
+| `/resume`, `/clear` | Browse saved sessions; start over. |
+| `/compact`, `/retry` | Free context; run the last question again from scratch. |
+
+A turn that stops before finishing says so, and your next message resumes it.
+
+### In an editor
+
+An editor that speaks the Agent Client Protocol launches `lulu acp`. It shows
+each step, an edit as a diff, and lulu's permission questions; rejecting one
+stops the turn. The permission mode, model, reasoning effort and profile are
+session settings there, most slash commands work under the same names, and saved
+sessions reopen from the editor's thread list.
+
 ## Environment variables
 
 | Variable | Effect |
