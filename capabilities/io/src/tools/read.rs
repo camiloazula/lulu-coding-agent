@@ -45,7 +45,7 @@ async fn read_at(
     // The file as a shell line names it: `bash` keeps the directory of an
     // earlier `cd`, so a path relative to the workspace root may not be one
     // there, and an absolute path never reads as an option.
-    let on_disk = inner.resolve(requested).display().to_string();
+    let on_disk = capabilities_core::workspace_fs::slash_spelled(&inner.resolve(requested));
     // Without a range a large file is refused on its size alone, before any
     // byte is read; with a range the whole file is still needed to count
     // lines, under the hard ceiling.

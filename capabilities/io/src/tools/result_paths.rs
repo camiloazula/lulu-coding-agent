@@ -21,7 +21,7 @@
 
 use std::path::{Path, PathBuf};
 
-use capabilities_core::workspace_fs::ToolSpelling;
+use capabilities_core::workspace_fs::{slash_spelled, ToolSpelling};
 
 /// The search root of one call, and how a path found under it is written.
 pub(crate) struct ResultPaths {
@@ -54,9 +54,14 @@ impl ResultPaths {
         }
     }
 
-    /// The search root, as a result echoes it (`scanned_root`, `root`).
+    /// The search root.
     pub(crate) fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// The search root as a result writes it (`scanned_root`, `folders`).
+    pub(crate) fn root_spelled(&self) -> String {
+        slash_spelled(&self.root)
     }
 
     /// `rel`, a path relative to the search root as the engine finds it, as a
@@ -106,6 +111,18 @@ impl ResultPaths {
             cfg_test_cache,
         )
     }
+}
+
+/// `path`, from `/`, as an absolute path of this system: on Windows, on a
+/// drive.
+#[cfg(test)]
+pub(crate) fn on_drive(path: &str) -> String {
+    let drive = if cfg!(windows) && path.starts_with('/') {
+        "C:"
+    } else {
+        ""
+    };
+    format!("{drive}{path}")
 }
 
 #[cfg(test)]

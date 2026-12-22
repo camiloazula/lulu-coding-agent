@@ -15,7 +15,7 @@
 
 use std::collections::BTreeMap;
 
-use capabilities_core::workspace_fs::{walk_nofollow, WalkEntryKind, WalkOptions};
+use capabilities_core::workspace_fs::{slash_spelled, walk_nofollow, WalkEntryKind, WalkOptions};
 use capabilities_core::MAX_SUMMARY_BYTES;
 use serde::{Deserialize, Serialize};
 use tool_macro::ToolResult;
@@ -202,7 +202,7 @@ pub(crate) fn run_detect_languages_with(
     let Ok(entries) = walk_nofollow(&root, options) else {
         return ToolResponse::error(
             "detect_languages path error",
-            format!("could not walk `{}`", root.display()),
+            format!("could not walk `{}`", slash_spelled(&root)),
         );
     };
     for entry in entries.flatten() {
@@ -287,7 +287,7 @@ pub(crate) fn run_detect_languages_with(
     });
 
     let data = LanguagesData {
-        root: root.display().to_string(),
+        root: slash_spelled(&root),
         languages,
         ecosystems,
         files_scanned,

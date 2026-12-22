@@ -63,9 +63,12 @@ async fn read_back(workspace: &[PathBuf], named: &str) -> String {
     out.data.expect("data").excerpt
 }
 
-/// The file of a hit line, `file:line: text`.
+/// The file of a hit line, `file:line: text`; on Windows an absolute one has
+/// a `:` after its drive.
 fn file_of(hit: &str) -> &str {
-    hit.split(':').next().unwrap()
+    let drive = if hit.get(1..3) == Some(":/") { 2 } else { 0 };
+    let end = hit[drive..].find(':').map_or(hit.len(), |at| drive + at);
+    &hit[..end]
 }
 
 fn text_search(workspace: &[PathBuf], path: Option<&str>) -> String {

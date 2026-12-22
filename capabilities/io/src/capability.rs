@@ -297,11 +297,9 @@ impl LocalIo {
         args: ReadArgs,
     ) -> Result<ToolResponse<ReadData>, ToolFault> {
         let record = changes::ChangeRecord::of(&ctx, &self.inner.workspace).await;
-        let on_disk = self
-            .inner
-            .resolve(std::path::Path::new(&args.path))
-            .display()
-            .to_string();
+        let on_disk = capabilities_core::workspace_fs::slash_spelled(
+            &self.inner.resolve(std::path::Path::new(&args.path)),
+        );
         let misplaced =
             tools::read::misplaced_spill(&self.inner, ctx.session_layout().as_ref(), &args.path)
                 .await;

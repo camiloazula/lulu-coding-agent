@@ -1,5 +1,6 @@
 //! The repo map's tests: languages, limits, the budget and its folds, and projects.
 use super::*;
+use crate::tools::result_paths::on_drive;
 use serde_json::Value;
 use std::path::Path;
 
@@ -258,7 +259,8 @@ fn map_of(root: &Path, path: Option<&str>) -> ToolResponse<RepoMapData> {
 
 /// The result paths of a scan of the workspace root (which need not exist).
 fn at_root() -> ResultPaths {
-    ResultPaths::new(&[std::path::PathBuf::from("/ws")], Path::new("/ws"))
+    let root = on_drive("/ws");
+    ResultPaths::new(&[(&root).into()], Path::new(&root))
 }
 
 /// `files` files under `dirs` directories, each with `symbols` symbols.

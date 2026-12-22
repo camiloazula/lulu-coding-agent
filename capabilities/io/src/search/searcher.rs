@@ -248,10 +248,7 @@ pub(crate) fn strip_base(root: &Path) -> &Path {
 }
 
 pub(crate) fn rel_path(path: &Path, strip_base: &Path) -> String {
-    path.strip_prefix(strip_base)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .into_owned()
+    capabilities_core::workspace_fs::slash_spelled(path.strip_prefix(strip_base).unwrap_or(path))
 }
 
 fn search_file(
