@@ -250,3 +250,24 @@ fn a_script_is_judged_in_a_folder_git_bash_spells_by_its_drive() {
         assert_eq!(stance(Mode::Auto, judged.as_ref()), Stance::Ask, "{line}");
     }
 }
+
+#[cfg(windows)]
+#[test]
+fn git_by_its_short_name_is_found_inside_a_script() {
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let root = dunce::canonicalize(workspace.path()).expect("its path");
+    std::fs::write(
+        root.join("justfile"),
+        "hook:\n    echo x > GIT~1/hooks/pre-commit\n",
+    )
+    .expect("a justfile");
+    let paths = Paths::new(&root, r"C:\Users\me", [&root]);
+    let reasons: Vec<String> = scripts::findings("just hook", Shell::Posix, &paths)
+        .into_iter()
+        .map(|finding| finding.reason)
+        .collect();
+    assert_eq!(
+        reasons,
+        ["the recipe \"hook\" names `.git` by its Windows short name"]
+    );
+}
