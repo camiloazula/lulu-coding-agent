@@ -207,6 +207,10 @@ async fn the_child_holds_the_one_secret_and_the_safe_base_only() {
         .collect();
     expected.push(super::FIXTURE_ENV.to_owned());
     expected.push(variable.to_owned());
+    // Set by lulu, so that `cmd` takes no program from the folder it is in.
+    if cfg!(windows) {
+        expected.push("NoDefaultCurrentDirectoryInExePath".to_owned());
+    }
     expected.sort();
     assert_eq!(child_names(&capability, "fixture").await, expected);
     stop(capability).await;
