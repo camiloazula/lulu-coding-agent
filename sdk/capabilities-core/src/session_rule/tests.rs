@@ -446,6 +446,15 @@ fn a_skill_trust_prompt_is_covered_by_its_skill() {
     assert_eq!(trust(json!({"skill": ""})), None, "an empty name");
 }
 
+/// `path`, written from the root, as an absolute path of this platform.
+fn absolute(path: &str) -> String {
+    if cfg!(windows) {
+        format!("C:{}", path.replace('/', "\\"))
+    } else {
+        path.to_string()
+    }
+}
+
 fn beyond(rule: &str, place: &str) -> Vec<RiskFinding> {
     let reason = if rule == WRITE_OUTSIDE_RULE {
         OUTSIDE_WRITE_REASON
@@ -463,7 +472,13 @@ fn beyond(rule: &str, place: &str) -> Vec<RiskFinding> {
 /// The rule for a file call beyond the workspace, with `/home/me` the
 /// home folder.
 fn folder(tool: &str, rule: &str, place: &str) -> Option<SessionRule> {
-    for_folder(tool, &beyond(rule, place), Some(PathBuf::from("/home/me")))
+    let home = PathBuf::from(absolute("/home/me"));
+    let place = if place.starts_with('/') {
+        absolute(place)
+    } else {
+        place.to_string()
+    };
+    for_folder(tool, &beyond(rule, &place), Some(home))
 }
 
 /// A write beyond the workspace is covered by the file's folder, at any
@@ -472,7 +487,10 @@ fn folder(tool: &str, rule: &str, place: &str) -> Option<SessionRule> {
 #[test]
 fn a_write_beyond_the_workspace_has_a_rule_of_its_folder() {
     let kept = folder("write", WRITE_OUTSIDE_RULE, "/data/reports/q3.md").expect("a rule");
-    assert_eq!(kept.words(), "writes under /data/reports");
+    assert_eq!(
+        kept.words(),
+        format!("writes under {}", absolute("/data/reports"))
+    );
     let covers = |tool: &str, rule: &str, place: &str| {
         folder(tool, rule, place).is_some_and(|call| kept.covers(&call))
     };
@@ -496,9 +514,15 @@ fn a_write_beyond_the_workspace_has_a_rule_of_its_folder() {
 #[test]
 fn a_read_beyond_the_workspace_has_a_rule_of_its_folder() {
     let read = folder("read", READ_OUTSIDE_RULE, "/srv/app/logs/today.log").expect("a rule");
-    assert_eq!(read.words(), "reads under /srv/app/logs");
+    assert_eq!(
+        read.words(),
+        format!("reads under {}", absolute("/srv/app/logs"))
+    );
     let search = folder("text_search", READ_OUTSIDE_RULE, "/srv/app").expect("a rule");
-    assert_eq!(search.words(), "reads under /srv/app");
+    assert_eq!(
+        search.words(),
+        format!("reads under {}", absolute("/srv/app"))
+    );
     assert!(search.covers(&read));
     assert!(!read.covers(&search), "a folder above is not covered");
     assert!(folder("write", READ_OUTSIDE_RULE, "/srv/app/x").is_none());
@@ -518,11 +542,11 @@ fn a_broad_folder_or_another_finding_has_no_rule() {
     assert_eq!(folder("write", WRITE_OUTSIDE_RULE, "../notes/a.md"), None);
     assert_eq!(folder("write", "write_sensitive", "/data/x/.envrc"), None);
     // A system folder is a write beyond the workspace in its own words.
-    let mut system = beyond(WRITE_OUTSIDE_RULE, "/private/etc/hosts");
+    let mut system = beyond(WRITE_OUTSIDE_RULE, &absolute("/private/etc/hosts"));
     system[0].reason = "writes to a system folder".to_string();
     assert_eq!(for_folder("write", &system, None), None);
-    let mut two = beyond(WRITE_OUTSIDE_RULE, "/data/x/a.md");
-    two.extend(beyond("write_sensitive", "/data/x/a.md"));
+    let mut two = beyond(WRITE_OUTSIDE_RULE, &absolute("/data/x/a.md"));
+    two.extend(beyond("write_sensitive", &absolute("/data/x/a.md")));
     assert_eq!(for_folder("write", &two, None), None);
 }
 
@@ -530,10 +554,13 @@ fn a_broad_folder_or_another_finding_has_no_rule() {
 /// workspace, so the prompt offers it and the gate keeps it.
 #[test]
 fn for_asked_offers_the_folder_rule() {
-    let risks = beyond(WRITE_OUTSIDE_RULE, "/data/reports/q3.md");
-    let rule = SessionRule::for_asked("write", &json!({ "path": "/data/reports/q3.md" }), &risks)
-        .expect("a rule");
-    assert_eq!(rule.words(), "writes under /data/reports");
+    let place = absolute("/data/reports/q3.md");
+    let risks = beyond(WRITE_OUTSIDE_RULE, &place);
+    let rule = SessionRule::for_asked("write", &json!({ "path": place }), &risks).expect("a rule");
+    assert_eq!(
+        rule.words(),
+        format!("writes under {}", absolute("/data/reports"))
+    );
 }
 
 /// A rule with no folder covers only the calls whose rule is the same.
@@ -549,4 +576,28 @@ fn a_rule_with_no_folder_covers_only_itself() {
         "a safe write's rule never covers a risky one"
     );
     assert!(!outside.covers(&write));
+}
+
+/// Windows takes `/` for `\` and finds a folder by its name in any case: a
+/// folder's rule covers a place spelled with either separator, and the home
+/// folder gets no rule however its name is written. A rule covers only the
+/// case it was given in: another is asked again.
+#[cfg(windows)]
+#[test]
+fn a_windows_folder_rule_reads_either_separator_and_the_home_in_any_case() {
+    let call = |place: &str| {
+        for_folder(
+            "write",
+            &beyond(WRITE_OUTSIDE_RULE, place),
+            Some(PathBuf::from(r"C:\Users\Me")),
+        )
+    };
+    let kept = call("C:/data/reports/q3.md").expect("a rule");
+    assert_eq!(kept.words(), r"writes under C:\data\reports");
+    assert!(kept.covers(&call(r"C:\data\reports\2026\q1.md").expect("a rule")));
+    assert!(kept.covers(&call("c:/data/reports/q4.md").expect("a rule")));
+    assert!(!kept.covers(&call(r"C:\Data\Reports\q4.md").expect("a rule")));
+    for home in [r"C:\Users\Me\a.md", "c:/users/me/a.md", r"C:\USERS\me\a.md"] {
+        assert_eq!(call(home), None, "{home}");
+    }
 }

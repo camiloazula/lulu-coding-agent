@@ -1,5 +1,6 @@
 use super::store::is_digest;
 use super::*;
+use capabilities_core::workspace_fs::slash_spelled;
 
 fn bytes(text: &str) -> Content {
     Content::from_bytes(text.as_bytes().to_vec())
@@ -161,35 +162,41 @@ fn a_saved_copy_that_cannot_be_used_is_skipped_line_by_line() {
     std::fs::create_dir_all(&folder).unwrap();
     let inside = dir.path().join("ok.txt");
     let digest = "a".repeat(64);
+    // Outside the workspace and absolute: a drive on Windows.
+    let secret = if cfg!(windows) {
+        "C:/etc/passwd"
+    } else {
+        "/etc/passwd"
+    };
     let lines = [
         "not json".to_string(),
         // A path outside the workspace, such as a forged entry for a secret.
-        r#"{"op":"begin","path":"/etc/passwd","base":"absent"}"#.to_string(),
-        r#"{"op":"begin","path":"/etc/passwd","base":null}"#.to_string(),
+        format!(r#"{{"op":"begin","path":"{secret}","base":"absent"}}"#),
+        format!(r#"{{"op":"begin","path":"{secret}","base":null}}"#),
         // Not a path under a root, not normalised, not absolute.
         format!(
             r#"{{"op":"begin","path":"{}/../escape","base":"absent"}}"#,
-            dir.path().display()
+            slash_spelled(dir.path())
         ),
         r#"{"op":"begin","path":"relative.txt","base":"absent"}"#.to_string(),
         // A digest that is not one (it would name another file).
         format!(
             r#"{{"op":"begin","path":"{}","base":{{"blob":{{"sha":"../../x","len":1}}}}}}"#,
-            inside.display()
+            slash_spelled(&inside)
         ),
         // Good.
         format!(
             r#"{{"op":"begin","path":"{}","base":{{"blob":{{"sha":"{digest}","len":1}}}}}}"#,
-            inside.display()
+            slash_spelled(&inside)
         ),
         format!(
             r#"{{"op":"settle","path":"{}","seen":{{"sha":"{digest}"}}}}"#,
-            inside.display()
+            slash_spelled(&inside)
         ),
         // A settle for a path the record does not know.
         format!(
             r#"{{"op":"settle","path":"{}/unknown.txt","seen":"absent"}}"#,
-            dir.path().display()
+            slash_spelled(dir.path())
         ),
     ];
     std::fs::write(folder.join(INDEX_FILE), lines.join("\n")).unwrap();

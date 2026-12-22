@@ -29,7 +29,6 @@
 //!
 //! Nothing here touches the developer's own folders: the Lulu home and the
 //! workspace are temporary.
-#![cfg(unix)]
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -40,12 +39,15 @@
 
 #[expect(dead_code, reason = "this test uses only some of the live helpers")]
 mod live_support;
+#[expect(dead_code, reason = "each test target uses its own part of it")]
+mod support;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use agent::AgentBundle;
+use capabilities_core::workspace_fs::slash_spelled;
 use capabilities_core::{CanonicalTool, Capability as _, CapabilityContext, Lifecycle};
 use capability_plugins::install;
 use capability_plugins::{PluginsCapability, RootSpec, Roots, Scope, Source};
@@ -198,7 +200,9 @@ async fn install_the_plugin(registry: &Path, home: &TempDir) -> PathBuf {
         data_root: home.path().join("plugins").join("data"),
         checks_root: home.path().join("plugin-checks"),
     };
-    let address = format!("file://{}", registry.display());
+    // `file:///C:/…` on Windows.
+    let root = if cfg!(windows) { "/" } else { "" };
+    let address = format!("file://{root}{}", slash_spelled(registry));
     let report = install::add(install::AddRequest {
         source: &Source::Name {
             name: PLUGIN.to_owned(),
@@ -257,14 +261,10 @@ fn swap_in_the_test_server(installed: &Path) -> DeclaredKey {
             .unwrap();
     assert!(declared["mcpServers"][server].is_object(), "{declared}");
     std::fs::create_dir_all(installed.join("bin")).unwrap();
-    // A link, not a copy, as in turns.rs: a file this process wrote can be
-    // open for writing in a child forked and not yet exec'd, and running it
-    // then fails with "Text file busy".
-    std::fs::hard_link(
+    support::place_program(
         env!("CARGO_BIN_EXE_test_mcp_server"),
-        installed.join("bin/server"),
-    )
-    .unwrap();
+        &installed.join("bin/server"),
+    );
     let mut swapped = declared;
     swapped["mcpServers"][server]["command"] = json!("./bin/server");
     swapped["mcpServers"][server]["args"] = json!(["search", tool]);

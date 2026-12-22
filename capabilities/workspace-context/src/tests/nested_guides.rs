@@ -1,6 +1,7 @@
 //! Nested guides, the project's guide scope, the fallback to the other
 //! convention's file, and what the prompt says of them (issue 891).
 
+use capabilities_core::workspace_fs::slash_spelled;
 use capabilities_core::{
     Capability, CapabilityContext, Held, ToolGate, ToolGates, ToolResultHooks,
 };
@@ -44,7 +45,7 @@ fn file(root: &std::path::Path, path: &str, body: &str) {
 /// A canonical temporary folder (the real path, as a guide is named by it).
 fn folder() -> (tempfile::TempDir, std::path::PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    let real = dir.path().canonicalize().unwrap();
+    let real = dunce::canonicalize(dir.path()).unwrap();
     (dir, real)
 }
 
@@ -169,7 +170,7 @@ async fn a_guide_is_known_by_its_path_not_its_name() {
     assert!(proceeds(&write(&capability, &ctx, "lib.rs").await));
     let (text, _) = reason(write(&capability, &ctx, &in_source).await);
     assert!(
-        text.contains(&source.join("AGENTS.md").display().to_string()),
+        text.contains(&slash_spelled(&source.join("AGENTS.md"))),
         "{text}"
     );
     read(
@@ -237,8 +238,7 @@ async fn a_source_folder_inside_the_primary_is_source_level() {
     let (capability, ctx) = over(&[&root, &lib], Profile::Agents, GuideScope::All, true);
     let (text, _) = reason(write(&capability, &ctx, "lib/x.rs").await);
     assert!(
-        text.contains(&lib.join("AGENTS.md").display().to_string())
-            || text.contains("`lib/AGENTS.md`"),
+        text.contains(&slash_spelled(&lib.join("AGENTS.md"))) || text.contains("`lib/AGENTS.md`"),
         "{text}"
     );
     assert!(!text.contains("`AGENTS.md`"), "{text}");
@@ -351,8 +351,8 @@ async fn the_scope_all_names_the_source_folders_guides() {
     assert!(
         block.contains(&format!(
             "- Guide of the source folder {}: `{}`",
-            source.display(),
-            source.join("AGENTS.md").display()
+            slash_spelled(&source),
+            slash_spelled(&source.join("AGENTS.md"))
         )),
         "{block}"
     );
@@ -390,7 +390,7 @@ async fn reading_a_source_folders_guide_carries_a_scope_line() {
     let value: Value = serde_json::from_str(&out).unwrap();
     let note = value["note"].as_str().expect("a note");
     assert!(note.contains("this guide is for the folder"), "{note}");
-    assert!(note.contains(&source.display().to_string()), "{note}");
+    assert!(note.contains(&slash_spelled(&source)), "{note}");
     // The primary's own guide, and the primary scope, carry none.
     let out = result(&capability, &ctx, "AGENTS.md".to_string()).await;
     assert_eq!(out, OK);
@@ -434,7 +434,7 @@ async fn status_has_a_guide_row() {
     let (capability, ctx) = over(&[&primary, &source], Profile::Agents, GuideScope::All, true);
     let all = row(&capability, &ctx).unwrap();
     assert!(
-        all.starts_with("AGENTS.md, ") && all.contains(&source.display().to_string()),
+        all.starts_with("AGENTS.md, ") && all.contains(&slash_spelled(&source)),
         "{all}"
     );
 }

@@ -47,6 +47,22 @@ fn blank_solid_cells(screen: Screen, buffer: &Buffer, colour: &Buffer) -> Buffer
     blanked
 }
 
+/// `golden` with the two folders a screen spells the platform's way: the
+/// approval's and the file picker's have `\` on Windows. A golden is one text,
+/// and both spellings are as wide.
+fn spelled_here(screen: Screen, golden: String) -> String {
+    match screen {
+        Screen::Approval => {
+            golden.replace("in /work/lulu-coding-agent", question_tests::IN_RUN_FOLDER)
+        }
+        Screen::Files => golden.replace(
+            "in ~/Development/lulu-coding-agent",
+            palette_tests::IN_PICKED_FOLDER,
+        ),
+        _ => golden,
+    }
+}
+
 /// Each screen at its size, in dark and light, 24-bit and 256-colour, and
 /// with `NO_COLOR`: its text is its golden's (under `NO_COLOR` a solid cell,
 /// which has no background to show, is a `█` and reads as the blank it is
@@ -57,6 +73,7 @@ fn every_screen_matches_its_golden_in_every_theme() {
     for screen in Screen::ALL {
         let golden = std::fs::read_to_string(screen.golden())
             .unwrap_or_else(|error| panic!("{}: {error}; bless the goldens", screen.as_str()));
+        let golden = spelled_here(screen, golden);
         let (colour, cursor) = with_theme(Theme::default(), || screen.draw());
         for (mode, depth) in [
             (Background::Dark, Depth::TrueColor),

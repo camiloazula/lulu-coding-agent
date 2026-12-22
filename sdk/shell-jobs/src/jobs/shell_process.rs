@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::{watch, Notify};
 
 use super::STOP_GRACE;
-use crate::process::{kill_process_group, GroupWatch, MAX_STREAM_BYTES};
+use crate::process::{GroupWatch, ProcessGroup, MAX_STREAM_BYTES};
 use crate::RecoverPoisonedLock;
 
 /// How long the pipes of a shell that has exited are given to drain before
@@ -138,7 +138,7 @@ pub(super) struct Shared {
     /// so a sink [`ShellProcess::attach`] installs is either finished by the close or
     /// told of it, and never left holding on to a run that has ended.
     closed: AtomicBool,
-    pub(super) group: Option<i32>,
+    pub(super) group: Option<ProcessGroup>,
 }
 
 impl Shared {
@@ -181,8 +181,8 @@ impl Shared {
             return;
         }
         self.killed.store(true, Ordering::Relaxed);
-        if let Some(group) = self.group {
-            kill_process_group(group);
+        if let Some(group) = &self.group {
+            group.kill();
         }
         self.kill.notify_one();
     }
@@ -213,9 +213,9 @@ pub struct ShellProcess(pub(super) Arc<Inner>);
 
 impl ShellProcess {
     /// Keep `child` as a run. Its pipes are read as it runs, and `sink`, when
-    /// there is one, sees the bytes as they come. `group` is the process group
-    /// the child leads ([`crate::process::process_group_id`]), which a kill
-    /// signals whole. Needs a tokio runtime.
+    /// there is one, sees the bytes as they come. `group` is the group the
+    /// child was spawned in ([`crate::process::spawn_grouped`]), which a kill
+    /// ends whole. Needs a tokio runtime.
     ///
     /// # Panics
     ///
@@ -223,7 +223,7 @@ impl ShellProcess {
     #[must_use]
     pub fn spawn(
         mut child: tokio::process::Child,
-        group: Option<i32>,
+        group: Option<ProcessGroup>,
         sink: Option<Box<dyn Sink>>,
     ) -> Self {
         let (phase_tx, phase_rx) = watch::channel(Phase::Running);
@@ -425,11 +425,22 @@ async fn drive(
         }
     };
     let code = status.ok().and_then(|status| status.code());
+    // A killed shell reports no code. A signal gives none; Windows gives what
+    // ended a process an exit code, so it is dropped here.
+    #[cfg(windows)]
+    let code = code.filter(|_| !shared.killed.load(Ordering::Relaxed));
     // What the shell wrote last is still in the pipes: they are given a
     // moment to drain, and one something else holds open is not waited for.
     let mut drained = tokio::time::timeout(PIPE_GRACE, &mut readers).await.is_ok();
-    let mut watch = shared.group.map(GroupWatch::new);
+    let mut watch = shared.group.as_ref().map(GroupWatch::new);
     let alive = |watch: &mut Option<GroupWatch>| watch.as_mut().is_some_and(GroupWatch::alive);
+    // A Windows job may count a process (the shell's console host too) a
+    // moment after it has ended: what is left is looked at again before it is
+    // reported.
+    #[cfg(windows)]
+    if alive(&mut watch) {
+        tokio::time::sleep(GROUP_POLL).await;
+    }
     if alive(&mut watch) {
         let _ = shared.phase.send(Phase::Left {
             code,
@@ -462,8 +473,8 @@ async fn drive(
                 // that joined the group after the kill (a child forked across
                 // it, which macOS does not stop) dies at the next look. The
                 // group is the run's while something runs in it.
-                if let Some(group) = shared.group {
-                    kill_process_group(group);
+                if let Some(group) = &shared.group {
+                    group.kill();
                 }
             }
             // A kill is looked at closely; a long-lived server is not.

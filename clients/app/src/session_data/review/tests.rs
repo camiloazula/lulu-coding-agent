@@ -67,7 +67,8 @@ fn the_commit_names_its_root_and_its_files_twice_so_nothing_else_goes_in() {
 
 /// Run `command` as the shell backend does, in `cwd`, with an identity.
 fn run_in(cwd: &Path, command: &str) -> String {
-    let output = std::process::Command::new("sh")
+    let shell = agent::capabilities_core::shell_program().expect("lulu has a shell");
+    let output = std::process::Command::new(shell)
         .arg("-c")
         .arg(command)
         .current_dir(cwd)
@@ -78,7 +79,7 @@ fn run_in(cwd: &Path, command: &str) -> String {
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_SYSTEM", "/dev/null")
         .output()
-        .expect("sh runs");
+        .expect("the shell runs");
     assert!(
         output.status.success(),
         "{command}: {}",
@@ -124,7 +125,7 @@ fn a_path_is_a_file_never_a_pattern() {
 #[test]
 fn the_commit_works_from_wherever_the_shell_was_left() {
     let dir = repository();
-    let canonical = dir.path().canonicalize().unwrap();
+    let canonical = dunce::canonicalize(dir.path()).unwrap();
     // The model ran `cd sub`: the shell's directory is no longer the root.
     let command = commit_command(&canonical, "Say two", &["x.rs".to_string()]);
     run_in(&canonical.join("sub"), &command);

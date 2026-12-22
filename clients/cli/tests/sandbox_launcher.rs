@@ -48,7 +48,7 @@ fn launch(plan: &str, cwd: &Path) -> Output {
 #[test]
 fn lulu_runs_a_planned_command_under_the_sandbox() {
     let source = tempfile::tempdir().expect("a temp source");
-    let source = source.path().canonicalize().expect("canonical");
+    let source = dunce::canonicalize(source.path()).expect("canonical");
     let home = std::env::home_dir().expect("a home");
     let outside = home.join(format!(".lulu-launcher-test-{}", std::process::id()));
 
@@ -70,7 +70,7 @@ fn lulu_runs_a_planned_command_under_the_sandbox() {
 #[test]
 fn a_plan_of_another_version_runs_nothing() {
     let source = tempfile::tempdir().expect("a temp source");
-    let source = source.path().canonicalize().expect("canonical");
+    let source = dunce::canonicalize(source.path()).expect("canonical");
     let mut newer: serde_json::Value =
         serde_json::from_str(&plan(&source, "echo ran")).expect("json");
     newer["version"] = serde_json::json!(4);
@@ -98,7 +98,7 @@ fn a_plan_lulu_cannot_read_runs_nothing_and_says_why() {
 
     // A plan of another lulu (a field this one does not know) still carries
     // its nonce on the failure line, so the parent knows it from a command's.
-    let source = cwd.path().canonicalize().expect("canonical");
+    let source = dunce::canonicalize(cwd.path()).expect("canonical");
     let mut other: serde_json::Value =
         serde_json::from_str(&plan(&source, "echo ran")).expect("json");
     other["a_newer_restriction"] = serde_json::json!(true);

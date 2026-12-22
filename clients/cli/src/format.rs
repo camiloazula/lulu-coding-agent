@@ -20,32 +20,30 @@ pub(crate) const GUTTER: &str = "  ";
 /// Between key hints on a hint row: `↑↓ move  ·  esc close`.
 pub(crate) const HINT_SEPARATOR: &str = "  ·  ";
 
+/// What separates the parts of a path a row shows: a folder is spelled with
+/// `\` on Windows, a path in what a tool did with `/`.
+pub(crate) const PATH_SEPARATORS: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
+
 /// A path as a row shows it: relative to `workspace` when inside it, then
 /// shortened from the left to `max_width` cells, keeping whole trailing
-/// components behind `…/` (`…/slash/status.rs`). A last component too long
-/// for the budget keeps its tail behind `…`.
+/// components behind `…/` (`…/slash/status.rs`), or `…\` where that is the
+/// path's separator. A last component too long for the budget keeps its tail
+/// behind `…`.
 pub(crate) fn path(path: &str, workspace: Option<&Path>, max_width: usize) -> String {
     let relative = relative(path, workspace);
     if crate::ui_text::display_width(&relative) <= max_width {
         return relative;
     }
-    let parts: Vec<&str> = relative.split('/').collect();
-    let mut kept = String::new();
-    for part in parts.iter().rev() {
-        let candidate = if kept.is_empty() {
-            (*part).to_string()
-        } else {
-            format!("{part}/{kept}")
-        };
-        if crate::ui_text::display_width(&candidate) + 2 > max_width {
-            break;
-        }
-        kept = candidate;
+    // The first separator whose tail fits keeps the most components.
+    let tail = relative
+        .match_indices(PATH_SEPARATORS)
+        .map(|(at, _)| at)
+        .find(|&at| crate::ui_text::display_width(&relative[at + 1..]) + 2 <= max_width)
+        .filter(|&at| at + 1 < relative.len());
+    match tail {
+        Some(at) => format!("…{}", &relative[at..]),
+        None => crate::ui_text::truncate_start_to_width(&relative, max_width),
     }
-    if kept.is_empty() {
-        return crate::ui_text::truncate_start_to_width(&relative, max_width);
-    }
-    format!("…/{kept}")
 }
 
 /// A path as a row of a narrower tier shows it (60–99 columns and

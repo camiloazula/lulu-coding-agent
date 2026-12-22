@@ -253,10 +253,18 @@ async fn wait_for_refresh(state: &RwLock<McpState>) {
 
 /// A folder of its own under the temp dir, in its canonical spelling (the one
 /// a child reports as its working directory).
+/// The text the fixture server answered, out of the result's JSON, where a
+/// Windows path's `\` is escaped.
+fn said(called: &str) -> String {
+    let envelope: serde_json::Value = serde_json::from_str(called).unwrap();
+    let text = &envelope["data"]["result"]["content"][0]["text"];
+    text.as_str().unwrap().to_string()
+}
+
 fn scratch_folder(name: &str) -> std::path::PathBuf {
     let folder = std::env::temp_dir().join(format!("lulu-mcp-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    folder.canonicalize().unwrap()
+    dunce::canonicalize(&folder).unwrap()
 }
 
 /// A capability bound to `folder`, with the fixture server configured and

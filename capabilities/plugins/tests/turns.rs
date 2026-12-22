@@ -6,7 +6,6 @@
 //! suite, because only this crate's tests are handed the path of `test_hook`
 //! (`CARGO_BIN_EXE_*` is set for the crate's own integration tests), and the
 //! agent must not depend on this crate.
-#![cfg(unix)]
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -36,6 +35,7 @@ mod finish;
 mod gates;
 #[path = "turns/hook_points.rs"]
 mod hook_points;
+mod support;
 #[path = "turns/trust.rs"]
 mod trust;
 
@@ -224,11 +224,7 @@ impl Fx {
             json!({ "protocol": 1, "hooks": hooks }).to_string(),
         )
         .unwrap();
-        // A link, not a copy: a file this process wrote may still be open for
-        // writing in a child another test's thread has forked and not yet
-        // exec'd, and running it then fails with "Text file busy". A link
-        // opens nothing for writing.
-        std::fs::hard_link(HOOK, dir.join("dev.lulu/hook")).unwrap();
+        support::place_program(HOOK, &dir.join("dev.lulu/hook"));
         dir.to_path_buf()
     }
 

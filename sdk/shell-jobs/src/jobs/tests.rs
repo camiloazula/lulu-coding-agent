@@ -1,13 +1,20 @@
 //! The jobs' tests: runs, their groups and handles, the board, results and news.
 
 use super::*;
-use crate::process::{group_alive, kill_process_group, own_process_group, process_group_id};
+use crate::process::spawn_grouped;
+use crate::shell_program::shell_program;
+use crate::witness::Witness;
 
 mod sinks;
 
-/// `script` run by `sh`, as a run.
+/// `script` run by the shell, as a run.
 fn start(script: &str) -> ShellProcess {
-    let mut command = tokio::process::Command::new("sh");
+    start_heard(script, None)
+}
+
+/// [`start`] with a sink attached.
+fn start_heard(script: &str, sink: Option<Box<dyn Sink>>) -> ShellProcess {
+    let mut command = tokio::process::Command::new(shell_program().expect("a shell"));
     command
         .arg("-c")
         .arg(script)
@@ -15,10 +22,8 @@ fn start(script: &str) -> ShellProcess {
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
-    own_process_group(&mut command);
-    let child = command.spawn().expect("sh starts");
-    let group = process_group_id(&child);
-    ShellProcess::spawn(child, group, None)
+    let (child, group) = spawn_grouped(&mut command).expect("the shell starts");
+    ShellProcess::spawn(child, group, sink)
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -73,7 +78,7 @@ async fn a_shell_that_leaves_a_process_with_closed_pipes_is_left_not_done() {
 async fn a_killed_run_kills_again_what_joined_its_group_after_the_kill() {
     let board = JobBoard::default();
     let run = start("sleep 300");
-    let group = run.0.shared.group.expect("a group of its own");
+    let group = run.0.shared.group.clone().expect("a group of its own");
     board
         .register(&run, "sleep 300", JobOrigin::Explicit, "run-1")
         .expect("a job");
@@ -85,7 +90,7 @@ async fn a_killed_run_kills_again_what_joined_its_group_after_the_kill() {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .process_group(group)
+        .process_group(group.id())
         .kill_on_drop(true)
         .spawn()
         .expect("a process joins the killed run's group");
@@ -96,7 +101,7 @@ async fn a_killed_run_kills_again_what_joined_its_group_after_the_kill() {
         // The run is not over, so the group is still its own to kill; a run
         // that is over is not killed, for its group id may be another
         // process's by now.
-        kill_process_group(group);
+        group.kill();
     }
     assert!(matches!(over, Phase::Done { killed: true, .. }), "{over:?}");
     // Nothing but the run killed the member: the first kill came before it
@@ -131,43 +136,60 @@ async fn a_background_process_holding_the_pipes_is_left_with_them_open() {
     assert!(run.is_done());
 }
 
+/// A kill reaches what the shell sent to the background, not the shell
+/// alone.
 #[tokio::test]
-async fn the_last_handle_dropped_kills_the_group_and_release_does_not() {
-    let dir = tempfile::tempdir().unwrap();
-    let pidfile = dir.path().join("pid");
-    let run = start(&format!("sleep 30 & echo $! > {}; wait", pidfile.display()));
-    let pid = loop {
-        if let Ok(text) = std::fs::read_to_string(&pidfile) {
-            if let Ok(pid) = text.trim().parse::<i32>() {
-                break pid;
+async fn a_kill_reaches_a_background_process() {
+    let mut witness = Witness::bind().await.expect("a port");
+    let run = start(&format!(
+        "{}\nsleep 30 > /dev/null 2>&1 & echo >&3; wait",
+        witness.line()
+    ));
+    witness.said().await.expect("the sleep is started");
+    let over = run.kill().await;
+    assert!(
+        matches!(
+            over,
+            Phase::Done {
+                code: None,
+                killed: true
             }
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    };
-    let group = run.0.shared.group.expect("a group");
-    let clone = run.clone();
-    drop(run);
-    assert!(group_alive(group), "a handle is left: nothing is killed");
-    drop(clone);
-    for _ in 0..200 {
-        if !group_alive(group) {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    panic!("the grandchild {pid} outlived the last handle");
+        ),
+        "{over:?}"
+    );
+    witness.gone().await.expect("the sleep is gone too");
 }
 
 #[tokio::test]
+async fn the_last_handle_dropped_kills_the_group() {
+    let mut witness = Witness::bind().await.expect("a port");
+    let run = start(&format!("{}\nsleep 30 & echo >&3; wait", witness.line()));
+    witness.said().await.expect("the sleep is started");
+    let clone = run.clone();
+    drop(run);
+    assert!(
+        witness.held().await.unwrap(),
+        "a handle is left: nothing is killed"
+    );
+    drop(clone);
+    witness
+        .gone()
+        .await
+        .expect("nothing outlives the last handle");
+}
+
+/// A released run's helper lives on: only a kill ends it.
+#[tokio::test]
 async fn a_released_run_outlives_its_handle() {
-    let run = start("sleep 30 > /dev/null 2>&1 &");
-    let group = run.0.shared.group.expect("a group");
+    let mut witness = Witness::bind().await.expect("a port");
+    let run = start(&format!("{}\nsleep 30 > /dev/null 2>&1 &", witness.line()));
+    let group = run.0.shared.group.clone().expect("a group");
     run.settled(Duration::from_secs(20)).await;
     run.release();
     drop(run);
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert!(group_alive(group), "released: left running");
-    kill_process_group(group);
+    assert!(witness.held().await.unwrap(), "released: left running");
+    group.kill();
+    witness.gone().await.expect("killed");
 }
 
 #[tokio::test]
@@ -298,27 +320,17 @@ impl Sink for Finishing {
 #[tokio::test]
 async fn a_released_run_stops_watching_its_group_and_finishes_its_sink() {
     let finished = Arc::new(AtomicBool::new(false));
-    let mut command = tokio::process::Command::new("sh");
-    command
-        .arg("-c")
-        .arg("sleep 30 > /dev/null 2>&1 &")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true);
-    own_process_group(&mut command);
-    let child = command.spawn().expect("sh starts");
-    let group = process_group_id(&child).expect("a group");
-    let run = ShellProcess::spawn(
-        child,
-        Some(group),
+    let mut witness = Witness::bind().await.expect("a port");
+    let run = start_heard(
+        &format!("{}\nsleep 30 > /dev/null 2>&1 &", witness.line()),
         Some(Box::new(Finishing(finished.clone()))),
     );
+    let group = run.0.shared.group.clone().expect("a group");
     let phase = run.settled(Duration::from_secs(20)).await;
     assert!(matches!(phase, Phase::Left { .. }), "{phase:?}");
     assert!(!finished.load(Ordering::Relaxed), "still attached");
     run.release();
-    for _ in 0..100 {
+    for _ in 0..1500 {
         if finished.load(Ordering::Relaxed) {
             break;
         }
@@ -329,8 +341,9 @@ async fn a_released_run_stops_watching_its_group_and_finishes_its_sink() {
         matches!(run.phase(), Phase::Left { .. }),
         "it is not followed to its end"
     );
-    assert!(group_alive(group), "what it left runs on");
-    kill_process_group(group);
+    assert!(witness.held().await.unwrap(), "what it left runs on");
+    group.kill();
+    witness.gone().await.expect("killed");
 }
 
 /// A stopped run takes its job with it: the whole group is killed, and
@@ -338,12 +351,15 @@ async fn a_released_run_stops_watching_its_group_and_finishes_its_sink() {
 #[tokio::test]
 async fn ending_a_run_kills_its_jobs_group_and_leaves_no_news() {
     let board = JobBoard::default();
-    let run = start("sleep 300 & sleep 300");
-    let group = run.0.shared.group.expect("a group");
+    let mut witness = Witness::bind().await.expect("a port");
+    let run = start(&format!(
+        "{}\nsleep 300 & echo >&3; sleep 300",
+        witness.line()
+    ));
     board
         .register(&run, "sleep 300 & sleep 300", JobOrigin::Explicit, "run-1")
         .expect("a job");
-    assert!(group_alive(group));
+    witness.said().await.expect("both run");
 
     let ended = board.end_run("run-1");
     assert_eq!(ended.len(), 1);
@@ -353,13 +369,10 @@ async fn ending_a_run_kills_its_jobs_group_and_leaves_no_news() {
     );
     ended[0].gone().await;
     assert!(run.is_done());
-    for _ in 0..200 {
-        if !group_alive(group) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(!group_alive(group), "the group is dead, not only the shell");
+    witness
+        .gone()
+        .await
+        .expect("the group is dead, not only the shell");
     assert!(board.running().is_none());
     assert_eq!(board.ended(), 1, "it is an end, in the world's terms");
     let news = board.take_news(&["run-1".to_string()]);
@@ -487,27 +500,22 @@ async fn ending_a_run_leaves_another_runs_job_running() {
 #[tokio::test]
 async fn ending_a_resuming_run_ends_the_jobs_of_the_turn_it_resumes() {
     let board = JobBoard::default();
-    let failed = start("sleep 300");
-    let group = failed.0.shared.group.expect("a group");
+    let mut witness = Witness::bind().await.expect("a port");
+    let failed = start(&format!("{}\nsleep 300", witness.line()));
     board
         .register(&failed, "sleep 300", JobOrigin::Explicit, "run-1")
         .expect("a job");
     board.join_turn("run-2", &["run-1".to_string()]);
+    witness.arrived().await.expect("it runs");
     // A run that does not resume the turn ends nothing of it.
     assert!(board.end_run("run-3").is_empty());
-    assert!(group_alive(group));
+    assert!(witness.held().await.unwrap());
 
     let ended = board.end_run("run-2");
     assert_eq!(ended.len(), 1, "the failed run's job ends with the turn");
     ended[0].gone().await;
     assert!(failed.is_done());
-    for _ in 0..200 {
-        if !group_alive(group) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(!group_alive(group), "the whole group is dead");
+    witness.gone().await.expect("the whole group is dead");
     let news = board.take_news(&["run-1".to_string(), "run-2".to_string()]);
     assert!(news.own.is_empty() && news.other.is_empty(), "no news");
     assert!(board.end_run("run-2").is_empty(), "once");

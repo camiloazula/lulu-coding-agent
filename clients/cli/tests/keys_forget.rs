@@ -9,6 +9,8 @@
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]
 
+mod common;
+
 use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -20,7 +22,7 @@ fn lulu(real_home: &Path) -> Command {
     command
         .env("LULU_KEYRING", "memory")
         .env_remove("LULU_HOME")
-        .env("HOME", real_home)
+        .envs(common::home_env(real_home))
         .current_dir(real_home);
     command
 }
@@ -71,7 +73,7 @@ fn code(output: &Output) -> i32 {
 fn service_of(home: &Path) -> String {
     format!(
         "lulu-coding-agent:{}",
-        std::fs::canonicalize(home)
+        dunce::canonicalize(home)
             .expect("the home exists")
             .display()
     )
@@ -304,10 +306,14 @@ fn a_home_flag_acts_on_that_homes_service_and_creates_nothing() {
     let output = run(command, None);
     assert_eq!(code(&output), 1, "{}", describe(&output));
     let text = stdout(&output);
+    let missing = dunce::canonicalize(scratch.path())
+        .expect("the scratch dir")
+        .join("deleted")
+        .join("sandbox");
     assert!(
         text.contains(&format!(
-            "Keyring service: {}/deleted/sandbox",
-            service_of(scratch.path()).trim_end_matches('/')
+            "Keyring service: lulu-coding-agent:{}",
+            missing.display()
         )),
         "{text}"
     );
@@ -358,7 +364,11 @@ fn without_a_home_flag_it_is_the_home_in_force_and_creates_nothing() {
     let output = run(command, None);
     let text = stdout(&output);
     assert!(
-        text.contains(&format!("{}/.lulu", service_of(&real_home))),
+        text.contains(&format!(
+            "{}{}.lulu",
+            service_of(&real_home),
+            std::path::MAIN_SEPARATOR
+        )),
         "{}",
         describe(&output)
     );

@@ -10,6 +10,24 @@ mod nofollow;
 mod path;
 mod walk;
 
+/// A link to the folder `target` at `link`: a symlink on Unix, a junction on
+/// Windows, which needs no privilege there.
+fn link_folder(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    symlink(target, link).unwrap();
+    #[cfg(windows)]
+    {
+        // `mklink` reads a `/` as the start of a switch.
+        let spelled = |path: &Path| path.components().collect::<PathBuf>();
+        let made = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .args([spelled(link), spelled(target)])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+    }
+}
+
 /// A repository as git lays it out: `<dir>/.git` is a folder holding a
 /// `config` and a `worktrees` folder. Returns the common git directory, as
 /// git writes it into a pointer: its real path.
@@ -17,7 +35,7 @@ fn repository(dir: &Path, config: &str) -> PathBuf {
     let common = dir.join(".git");
     std::fs::create_dir_all(common.join("worktrees")).unwrap();
     std::fs::write(common.join("config"), config).unwrap();
-    common.canonicalize().unwrap()
+    dunce::canonicalize(&common).unwrap()
 }
 
 const WORKING_TREE: &str = "[core]\n\tbare = false\n";

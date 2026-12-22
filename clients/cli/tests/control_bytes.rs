@@ -7,6 +7,8 @@
 //! test also checks the text it is about is there, so a run that printed
 //! nothing proves nothing.
 
+// Windows names no file with a control character.
+#![cfg(unix)]
 #![expect(
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
@@ -45,7 +47,7 @@ fn hostile_workspace(project: Option<&str>) -> (tempfile::TempDir, PathBuf) {
 async fn one_shot(home: &Path, workspace: &Path, prompt: &str) -> std::process::Output {
     let run = tokio::process::Command::new(env!("CARGO_BIN_EXE_lulu"))
         .args(["-1", prompt])
-        .env("HOME", home)
+        .envs(common::home_env(home))
         .env("LULU_HOME", home.join(".lulu"))
         .env("LULU_KEYRING", "memory")
         .env_remove("OPENAI_API_KEY")
@@ -138,7 +140,7 @@ async fn a_home_error_carries_no_control_byte() {
 
     let run = tokio::process::Command::new(env!("CARGO_BIN_EXE_lulu"))
         .args(["-1", "say hi"])
-        .env("HOME", parent.path())
+        .envs(common::home_env(parent.path()))
         .env("LULU_HOME", &file)
         .env("LULU_KEYRING", "memory")
         .env_remove("OPENAI_API_KEY")

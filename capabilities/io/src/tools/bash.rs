@@ -229,7 +229,7 @@ fn hint_note(
             .state
             .get_or_insert_with(STATE_OWNER, shell_hint::SLOT_NAME, ShellHint::default)
             .hint_for(&ctx.run.id, command, |word| {
-                inner.resolve(Path::new(word)).display().to_string()
+                capabilities_core::workspace_fs::slash_spelled(&inner.resolve(Path::new(word)))
             });
     }
 }

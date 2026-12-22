@@ -1,5 +1,7 @@
 //! Discovery: the order of plugins, shadowing, links, folders and namespaces.
 
+use capabilities_core::workspace_fs::slash_spelled;
+
 use super::*;
 
 // ---------------------------------------------------------------------------
@@ -59,7 +61,6 @@ fn a_directory_with_no_manifest_is_listed_as_unsupported() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn symlinked_plugin_dir_is_skipped() {
     let fixture = Fx::new();
@@ -75,7 +76,6 @@ fn symlinked_plugin_dir_is_skipped() {
     assert_eq!(names(&found), [(Scope::Global, "real")]);
 }
 
-#[cfg(unix)]
 #[test]
 fn symlinked_plugins_root_is_rejected() {
     let fixture = Fx::new();
@@ -239,8 +239,12 @@ fn a_folder_with_everything_loads_whole_with_its_findings_in_order() {
     write(&dir, "com.a/run.sh", "x");
     let found = fixture.discover();
     let plugin = loaded(&found, Scope::Global, "all");
-    let home = fixture.home.path().display().to_string();
-    let shown = format!("{plugin:#?}").replace(&home, "<home>");
+    let mut shown = format!("{plugin:#?}");
+    // Debug escapes a Windows `\`; the expected text spells paths with `/`.
+    if cfg!(windows) {
+        shown = shown.replace("\\\\", "/");
+    }
+    let shown = shown.replace(&slash_spelled(fixture.home.path()), "<home>");
     assert_eq!(
         plugin
             .findings

@@ -13,7 +13,7 @@ fn a_root_spelled_by_a_link_keys_a_file_as_its_real_folder_does() {
     let holder = tempfile::tempdir().expect("a folder");
     let link = holder.path().join("link");
     std::os::unix::fs::symlink(real.path(), &link).expect("a link");
-    let real_path = real.path().canonicalize().expect("canonical");
+    let real_path = dunce::canonicalize(real.path()).expect("canonical");
     let roots = [link.clone()];
     let args = json!({});
     let key = |cwd: Option<&Path>, spelled: &str| {

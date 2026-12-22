@@ -5,6 +5,8 @@
 
 use std::collections::HashMap;
 
+use capabilities_core::workspace_fs::slash_spelled;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tool_macro::ToolResult;
@@ -157,7 +159,7 @@ pub fn run_ast_search(
     // The folders the limit was spent before: they are said, not left out.
     let unsearched: Vec<String> = roots[searched.len()..]
         .iter()
-        .map(|root| root.to_string_lossy().into_owned())
+        .map(|root| slash_spelled(root))
         .collect();
     let mut response =
         format_hits_folders(&searched, &unsearched, language_str, limit, roots.len());
@@ -204,11 +206,7 @@ fn format_hits_across(
     let mut folders: Vec<String> = Vec::new();
     for (paths, outcome) in searched {
         let found = hit_lines(outcome, paths, &mut cfg_test_cache);
-        folders.push(format!(
-            "{}: {}",
-            paths.root().to_string_lossy(),
-            found.len()
-        ));
+        folders.push(format!("{}: {}", paths.root_spelled(), found.len()));
         hits.extend(found);
     }
     // A folder the limit was spent before is listed as such: a zero or a
@@ -246,7 +244,7 @@ fn format_hits_across(
         truncated,
         files_scanned,
         language: language.to_string(),
-        scanned_root: searched[0].0.root().to_string_lossy().into_owned(),
+        scanned_root: searched[0].0.root_spelled(),
         folders,
         zero_result_reason,
         worktrees_not_searched: None,
@@ -255,7 +253,7 @@ fn format_hits_across(
         let places: Vec<String> = searched
             .iter()
             .filter(|(_, outcome)| !outcome.hits.is_empty())
-            .map(|(paths, _)| format!("`{}`", paths.root().to_string_lossy()))
+            .map(|(paths, _)| format!("`{}`", paths.root_spelled()))
             .collect();
         let mut next = format!(
             "{} The hits are in these folders, each a `path` to search by itself: {}.",
@@ -364,7 +362,7 @@ fn format_hits_json(
         truncated,
         files_scanned: outcome.files_scanned,
         language: language.to_string(),
-        scanned_root: paths.root().to_string_lossy().into_owned(),
+        scanned_root: paths.root_spelled(),
         folders: Vec::new(),
         zero_result_reason,
         worktrees_not_searched: None,

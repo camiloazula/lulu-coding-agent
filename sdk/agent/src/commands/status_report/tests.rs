@@ -609,20 +609,38 @@ async fn a_defined_project_has_its_name_and_sources_after_cwd() {
 
 #[test]
 fn the_sources_row_counts_its_folders() {
-    let home = Path::new("/Users/me");
+    // Absolute on this platform, and named with its separator.
+    let at = |path: &str| PathBuf::from(if cfg!(windows) { "C:" } else { "" }.to_string() + path);
+    let shown = |words: &str| {
+        if cfg!(windows) {
+            words.replace('/', "\\")
+        } else {
+            words.to_string()
+        }
+    };
+    let home = at("/Users/me");
     assert_eq!(
-        crate::present::sources(&[PathBuf::from("/Users/me/dev/lulu")], Some(home)),
-        "1 folder: ~/dev/lulu"
+        crate::present::sources(&[at("/Users/me/dev/lulu")], Some(&home)),
+        shown("1 folder: ~/dev/lulu")
     );
     assert_eq!(
-        crate::present::sources(
-            &[
-                PathBuf::from("/Users/me/dev/lulu"),
-                PathBuf::from("/srv/guards")
-            ],
-            Some(home)
-        ),
-        "2 folders: ~/dev/lulu, /srv/guards"
+        crate::present::sources(&[at("/Users/me/dev/lulu"), at("/srv/guards")], Some(&home)),
+        shown(if cfg!(windows) {
+            "2 folders: ~/dev/lulu, C:/srv/guards"
+        } else {
+            "2 folders: ~/dev/lulu, /srv/guards"
+        })
     );
 }
 mod warnings;
+
+#[test]
+fn the_shell_row_names_the_shell_or_says_how_to_get_one() {
+    let found = shell_row(Ok("C:/Git/bin/bash.exe".to_string()));
+    assert_eq!(found, StatusRow::new("shell", "C:/Git/bin/bash.exe"));
+    let missing = shell_row(Err(ShellProgramError::NoGitBash));
+    assert_eq!(
+        missing,
+        StatusRow::new("shell", ShellProgramError::NoGitBash.to_string())
+    );
+}

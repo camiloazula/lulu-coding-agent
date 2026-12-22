@@ -58,6 +58,7 @@ fn facts(folder: &Path, global_cfg: Config, export_notice: Option<&str>) -> Star
         merged: global_cfg.clone(),
         global: global_cfg,
         key_notices: Vec::new(),
+        machine_notices: Vec::new(),
         export_notice: export_notice.map(str::to_string),
     }
 }
@@ -71,18 +72,24 @@ fn project_folder(parent: &Path, name: &str, text: &str) -> PathBuf {
     folder
 }
 
+/// A folder by an absolute path, which a project's folder must be: `/work`
+/// alone names no drive on Windows.
+fn work(name: &str) -> PathBuf {
+    Path::new(if cfg!(windows) { r"C:\work" } else { "/work" }).join(name)
+}
+
 /// A config whose second project has no name, which the SDK skips.
 fn skipping_a_project() -> Config {
     Config {
         projects: vec![
             agent::config::ProjectConfig {
                 name: "lulu".to_string(),
-                folders: vec![PathBuf::from("/work/lulu")],
+                folders: vec![work("lulu")],
                 guides: None,
             },
             agent::config::ProjectConfig {
                 name: String::new(),
-                folders: vec![PathBuf::from("/work/guards")],
+                folders: vec![work("guards")],
                 guides: None,
             },
         ],

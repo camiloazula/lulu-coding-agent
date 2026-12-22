@@ -1,5 +1,7 @@
 //! The discovery's tests: the folders read, their order and kinds, and each root's limits.
 
+use capabilities_core::workspace_fs::slash_spelled;
+
 use super::*;
 use crate::SkillsConfigExt as _;
 
@@ -89,7 +91,7 @@ fn a_plugins_folder_comes_after_the_users_global_folders_and_before_the_projects
     };
     let dirs = [workspace.path().to_path_buf()];
     let mut cfg = Config::default();
-    cfg.set_skill_folder("/srv/shared-skills", true);
+    cfg.set_skill_folder(&crate::tests::absolute("/srv/shared-skills"), true);
     let folders: Vec<(SkillRoot, Folder)> =
         folders_for_profile(&cfg, Profile::Claude, &dirs, std::slice::from_ref(&plugin))
             .into_iter()
@@ -271,7 +273,7 @@ fn added_folders_are_read_in_order_with_their_kind() {
         &fixture.workspace.path().join(".github/skills"),
         "added-hub",
     );
-    let absolute = elsewhere.path().join("skills").display().to_string();
+    let absolute = slash_spelled(&elsewhere.path().join("skills"));
     let mut cfg = Config::default();
     for path in [
         "~/extra/skills",

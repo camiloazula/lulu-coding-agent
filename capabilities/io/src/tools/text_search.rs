@@ -8,6 +8,8 @@ use tool_macro::ToolResult;
 
 use std::path::Path;
 
+use capabilities_core::workspace_fs::slash_spelled;
+
 use crate::response::ToolResponse;
 use crate::search::{text_search, TextSearchOptions, TextSearchOutcome};
 use crate::tools::result_paths::ResultPaths;
@@ -327,7 +329,7 @@ fn format_across_folders(
         .iter()
         .map(|folder| folder.outcome.files_scanned)
         .sum();
-    let named = |folder: &Searched| folder.paths.root().to_string_lossy().into_owned();
+    let named = |folder: &Searched| folder.paths.root_spelled();
     let folders: Vec<String> = searched
         .iter()
         .map(|folder| {
@@ -390,12 +392,7 @@ fn narrow_next_folders(count: usize, total: usize, searched: &[Searched]) -> Str
     );
     let mut listed: Vec<(String, usize)> = holding
         .iter()
-        .map(|folder| {
-            (
-                folder.paths.root().to_string_lossy().into_owned(),
-                folder.outcome.matches,
-            )
-        })
+        .map(|folder| (folder.paths.root_spelled(), folder.outcome.matches))
         .collect();
     // Most lines first; the folders' order (the workspace root first) keeps
     // equal ones.
@@ -625,7 +622,7 @@ fn zero_hit_scope(root: &Path, options: &TextSearchOptions, sub_path: bool) -> T
     let narrowed =
         sub_path || !options.include_globs.is_empty() || !options.exclude_globs.is_empty();
     TextSearchScope {
-        scanned_root: root.to_string_lossy().into_owned(),
+        scanned_root: slash_spelled(root),
         folders: Vec::new(),
         globs: options.include_globs.clone(),
         exclude: options.exclude_globs.clone(),

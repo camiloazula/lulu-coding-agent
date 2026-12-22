@@ -23,6 +23,7 @@
 use std::path::Path;
 use std::time::Instant;
 
+use capabilities_core::workspace_fs::is_unasked_share;
 use capabilities_core::ToolIdentity;
 use model::RiskFinding;
 use serde_json::Value;
@@ -339,6 +340,10 @@ fn preview(tool_name: &str, args: &Value, workspace: &Path) -> Preview {
                 return summary();
             };
             let file = workspace.join(path);
+            // The question is not answered yet: a share is not opened for it.
+            if is_unasked_share(&file, &[workspace.to_path_buf()]) {
+                return summary();
+            }
             let now = read_small(&file);
             let change = if identity == ToolIdentity::Edit {
                 edited(now, text("old_str"), text("new_str"))

@@ -236,12 +236,11 @@ async fn wait_and_stop_results_say_which_job_they_are_about() {
 #[tokio::test]
 async fn stop_kills_a_server_and_everything_it_started() {
     let env = Env::new(300, 150, 20_000);
-    let started = env
-        .bash("(sleep 300 & echo $! > child.pid; wait) & echo $! > shell.pid; echo listening; wait")
-        .await;
+    let (mut witness, script) =
+        witnessed("(sleep 300 & echo >&3; wait) & echo listening; wait").await;
+    let started = env.bash(&script).await;
     assert_eq!(data(&started).job, Some(1), "{started:?}");
-    let child = env.pid("child.pid").await;
-    assert!(runs(child));
+    witness.said().await.expect("the grandchild is started");
     let stopped = env.stop().await;
     assert_eq!(stopped.code, ToolCode::Ok, "{stopped:?}");
     assert!(
@@ -263,7 +262,10 @@ async fn stop_kills_a_server_and_everything_it_started() {
         "what `stop` cannot reach is said: {:?}",
         data(&stopped).notes
     );
-    assert!(gone(child).await, "the grandchild outlived `stop`");
+    witness
+        .gone()
+        .await
+        .expect("the grandchild is gone with `stop`");
     assert!(env.board().running().is_none());
     // Nothing is left to stop or to wait for.
     assert_eq!(env.stop().await.summary, "no job is running");
@@ -272,29 +274,30 @@ async fn stop_kills_a_server_and_everything_it_started() {
 #[tokio::test]
 async fn a_cancelled_call_kills_the_whole_process_group() {
     let env = Env::new(20_000, 20_000, 60_000);
-    let call = env.bash("sleep 300 & echo $! > child.pid; wait");
+    let (mut witness, script) = witnessed("sleep 300 & echo >&3; wait").await;
     // The call is dropped while its command runs, as a cancel does.
-    let cut = tokio::time::timeout(Duration::from_millis(600), call).await;
-    assert!(cut.is_err(), "the call was still running");
-    let child = env.pid("child.pid").await;
-    assert!(
-        gone(child).await,
-        "the grandchild outlived the cancelled call"
-    );
+    tokio::select! {
+        out = env.bash(&script) => panic!("the call ended: {out:?}"),
+        said = witness.said() => said.expect("the command runs"),
+    }
+    witness
+        .gone()
+        .await
+        .expect("nothing outlives the cancelled call");
     assert!(env.board().running().is_none());
 }
 
 #[tokio::test]
 async fn a_session_that_ends_kills_its_job() {
     let env = Env::new(300, 150, 20_000);
-    let started = env.bash("sleep 300 & echo $! > child.pid; wait").await;
+    let (mut witness, script) = witnessed("sleep 300 & echo >&3; wait").await;
+    let started = env.bash(&script).await;
     assert_eq!(data(&started).job, Some(1), "{started:?}");
-    let child = env.pid("child.pid").await;
-    assert!(runs(child));
+    witness.said().await.expect("the child is started");
     // The session's state is dropped (a session boundary): the job goes with it.
     let Env { ctx, inner, dir } = env;
     drop(ctx);
-    assert!(gone(child).await, "the job outlived its session");
+    witness.gone().await.expect("the job ends with its session");
     drop((inner, dir));
 }
 

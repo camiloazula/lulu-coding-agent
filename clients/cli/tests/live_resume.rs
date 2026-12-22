@@ -152,10 +152,7 @@ async fn one_message_after_a_stall_gets_the_model_reading_files() {
     let mut passed = 0;
     for words in WORDINGS {
         let workspace = replay_workspace(&repository);
-        let root = workspace
-            .path()
-            .canonicalize()
-            .expect("the replay workspace");
+        let root = dunce::canonicalize(workspace.path()).expect("the replay workspace");
         let id = stalled_session(&memory, &root).await;
         println!("── {id}: after the stall, the user says {words:?}");
         let mut lulu = Command::new(env!("CARGO_BIN_EXE_lulu"));

@@ -40,7 +40,7 @@ pub(crate) struct EditArgs {
 #[derive(Debug, Clone, Deserialize, ToolArgs)]
 pub(crate) struct BashArgs {
     #[field(
-        description = "Shell command line, run with bash from the workspace root (/bin/bash, else $SHELL, else /bin/sh; bash 3.2 on macOS: no mapfile or declare -A). A `cd` persists to later calls, not out of the workspace."
+        description = "Shell command line, run with bash from the workspace root (bash 3.2 on macOS: no mapfile or declare -A). A `cd` persists to later calls, not out of the workspace."
     )]
     pub(crate) command: String,
     #[field(

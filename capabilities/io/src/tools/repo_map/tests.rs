@@ -1,5 +1,6 @@
 //! The repo map's tests: languages, limits, the budget and its folds, and projects.
 use super::*;
+use crate::tools::result_paths::on_drive;
 use serde_json::Value;
 use std::path::Path;
 
@@ -258,7 +259,8 @@ fn map_of(root: &Path, path: Option<&str>) -> ToolResponse<RepoMapData> {
 
 /// The result paths of a scan of the workspace root (which need not exist).
 fn at_root() -> ResultPaths {
-    ResultPaths::new(&[std::path::PathBuf::from("/ws")], Path::new("/ws"))
+    let root = on_drive("/ws");
+    ResultPaths::new(&[(&root).into()], Path::new(&root))
 }
 
 /// `files` files under `dirs` directories, each with `symbols` symbols.
@@ -746,7 +748,7 @@ fn the_map_is_the_primarys_with_a_row_for_each_other_folder() {
     assert!(!both.map.contains("there"), "{}", both.map);
     let rows = both.other_folders.expect("a row for the other folder");
     assert!(
-        rows.starts_with(&format!("{}: ", source.path().display())),
+        rows.starts_with(&format!("{}: ", slash_spelled(source.path()))),
         "{rows}"
     );
     assert!(rows.to_lowercase().contains("rust"), "{rows}");

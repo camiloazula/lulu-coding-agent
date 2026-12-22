@@ -149,6 +149,8 @@ async fn a_save_never_opens_the_index() {
 
 /// An index moved or removed while it is open is not written on: the next
 /// list opens a new one at the path.
+// Windows lets no one move or remove a file SQLite holds open.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_moved_index_is_opened_again() {
     let (sessions, store) = saved_store(&["one"]).await;

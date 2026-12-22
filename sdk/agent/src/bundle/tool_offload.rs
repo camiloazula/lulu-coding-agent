@@ -30,6 +30,7 @@ pub use capabilities_core::spill::{
     deliverable_offload_budget, new_run_id, offload_budget, HEAD_CHARS, OFFLOAD_THRESHOLD,
     TAIL_CHARS,
 };
+use capabilities_core::workspace_fs::ToolSpelling;
 use capabilities_core::{spill, workspace_fs, SessionLayout};
 use tracing::warn;
 
@@ -215,13 +216,10 @@ async fn offload_if_large_to_for_run_with_basis(
         return result;
     }
 
-    // Path shown to the model is workspace-relative when possible —
-    // matches the rest of the agent's path conventions and avoids
-    // leaking absolute system paths into the context.
-    let display_path = spill_path.strip_prefix(workspace).map_or_else(
-        |_| spill_path.display().to_string(),
-        |relative| relative.display().to_string(),
-    );
+    // The model reads the path as a file tool takes it back: relative to the
+    // workspace with `/`, which also keeps the system's paths out of the
+    // context.
+    let display_path = ToolSpelling::new(workspace).of(&spill_path);
 
     // Record the spill in the manifest so it stays indexed on disk even after
     // compaction summarizes the in-history marker away (grounding checks
@@ -324,10 +322,7 @@ async fn spill_deliverable_to_for_run(
         return None;
     }
 
-    let display_path = path.strip_prefix(workspace).map_or_else(
-        |_| path.display().to_string(),
-        |relative| relative.display().to_string(),
-    );
+    let display_path = ToolSpelling::new(workspace).of(&path);
     let provenance = spill::finish_provenance_with_lineage(
         request.basis.clone(),
         request.basis,

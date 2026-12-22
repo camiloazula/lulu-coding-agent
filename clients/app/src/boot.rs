@@ -189,6 +189,7 @@ async fn boot_from(
         merged: cfg.clone(),
         key_notices,
         export_notice: telemetry.export_notice().map(str::to_string),
+        machine_notices: agent::start_notices::machine_notices(),
     };
     let notices = tokio::task::spawn_blocking(move || start_notices(facts)).await?;
     // The user's own config made explicit with each capability's defaults,

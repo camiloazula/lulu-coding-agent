@@ -421,7 +421,7 @@ impl LogsShown {
         cx: &mut Context<SettingsSheet>,
     ) -> AnyElement {
         let folder = agent::StorageDirs::lulu_home().logs();
-        let shown = format!("{}/logs", settings.backend.home);
+        let shown = agent::present::in_folder(&settings.backend.home, "logs");
         kit::rows(
             vec![
                 kit::row(

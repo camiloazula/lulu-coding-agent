@@ -2,10 +2,13 @@
 
 use super::file_access::is_env_file;
 use super::*;
+use capabilities_core::workspace_fs::slash_spelled;
+use milo_guards::shell::Shell;
 use milo_guards::Paths;
 use std::path::{Path, PathBuf};
 
 mod drive_mounts;
+mod git_bash;
 
 fn finding(rule: Rule, reason: &str, target: Option<&str>) -> Finding<Rule> {
     Finding {
@@ -305,7 +308,17 @@ fn judge_places_a_read_only_in_manual() {
     assert_eq!(read(Mode::Auto, spelled), None);
     assert_eq!(read(Mode::Bypass, spelled), None);
     assert_eq!(read(Mode::Manual, "src/main.rs"), None);
-    assert_eq!(read(Mode::Manual, "/tmp/scratch.json"), None);
+    // Windows' temporary folder is the user's: `/tmp` there is a folder of the
+    // drive.
+    let scratch = if cfg!(windows) {
+        std::env::temp_dir()
+            .join("scratch.json")
+            .display()
+            .to_string()
+    } else {
+        "/tmp/scratch.json".to_string()
+    };
+    assert_eq!(read(Mode::Manual, &scratch), None);
 }
 
 fn secret_finding(rule: secrets::Rule) -> Finding<secrets::Rule> {
@@ -681,7 +694,7 @@ fn the_shell_guard_calls_lulus_folders_its_settings() {
         "{delete:?}"
     );
     let overwrite = reasons("echo x > ~/.lulu/config.yaml");
-    let spelled = reasons(&format!("echo x > {}/config.yaml", lulu.display()));
+    let spelled = reasons(&format!("echo x > {}/config.yaml", slash_spelled(&lulu)));
     assert_eq!(overwrite, spelled, "~ and the path are one place");
     assert!(
         overwrite.iter().any(|(rule, _)| *rule == Rule::Overwrite),
@@ -727,4 +740,27 @@ fn the_file_guard_protects_lulus_folders() {
         );
     }
     assert!(found(Access::Write, "src/main.rs").is_empty());
+}
+
+/// The disk's name of a share is `\\?\UNC\…`: the finding still names the path
+/// as written, so nothing asked the file system about it.
+#[cfg(windows)]
+#[test]
+fn a_file_call_on_a_share_is_judged_without_looking_at_it() {
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let mut ctx = CapabilityContext::detached();
+    ctx.session.workspace_dirs = std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
+    // The machine's own disk, reached as a share.
+    let path = "//localhost/c$/Windows/win.ini";
+    for tool in ["read", "write"] {
+        let args = serde_json::json!({ "path": path, "content": "x" });
+        for mode in [Mode::Manual, Mode::Auto] {
+            let judged = judge(&ctx, mode, tool, tool == "read", &args).expect("a finding");
+            assert_eq!(stance(mode, Some(&judged)), Stance::Ask, "{tool}");
+            for finding in judged.risks() {
+                let target = finding.target.unwrap_or_default();
+                assert!(!target.starts_with(r"\\?\"), "{target}");
+            }
+        }
+    }
 }

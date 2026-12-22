@@ -1,5 +1,7 @@
 use std::path::{Component, Path, PathBuf};
 
+pub use shell_syntax::is_share_or_device;
+
 /// A path resolved against one of the configured workspace roots.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedWorkspacePath {
@@ -50,7 +52,7 @@ fn canonical_roots(roots: &[PathBuf]) -> std::io::Result<Vec<(PathBuf, PathBuf)>
     };
     let pair = |root: &PathBuf| -> std::io::Result<(PathBuf, PathBuf)> {
         let absolute = absolute(root)?;
-        let canonical = absolute.canonicalize()?;
+        let canonical = dunce::canonicalize(&absolute)?;
         Ok((absolute, canonical))
     };
     let mut pairs = vec![pair(primary)?];
@@ -93,12 +95,39 @@ pub fn tool_path(primary: &Path, home: Option<&Path>, spelled: &Path) -> PathBuf
     }
 }
 
+/// `path` as the model reads it: on Windows with `/` for `\`, which the
+/// shell lulu runs takes for an escape and Windows takes either way. A `\\?\`
+/// path is left as it is, since only `\` works in one. Elsewhere `\` is a
+/// character of a name and stays.
+#[must_use]
+pub fn slash_spelled(path: &Path) -> String {
+    let text = path.display().to_string();
+    if cfg!(windows) && !text.starts_with(r"\\?\") {
+        text.replace('\\', "/")
+    } else {
+        text
+    }
+}
+
+/// Whether looking at `place` on the disk may connect to a machine the user
+/// has not said yes to: on Windows a share or a device outside every folder of
+/// `known`. Opening `\\server\share`, or only asking the file system about it,
+/// sends that server the user's NTLM credentials, so nothing does before the
+/// user answered for the call. Never on another system, where `//x` is a
+/// folder of this disk.
+#[must_use]
+pub fn is_unasked_share(place: &Path, known: &[PathBuf]) -> bool {
+    cfg!(windows)
+        && is_share_or_device(&place.to_string_lossy())
+        && !known.iter().any(|folder| place.starts_with(folder))
+}
+
 /// How a result names a place so that the file tools take it as it stands:
 /// the inverse of [`tool_path`]. A place under the primary root is written
 /// relative to it (`.` for the root itself), whichever spelling of the root
 /// the place carries, the one it was given in or the one the file system names
 /// (`/var/…` and `/private/var/…` on macOS); any other place is written
-/// absolute, as the platform shows it.
+/// absolute. Either is [`slash_spelled`].
 #[derive(Debug, Clone)]
 pub struct ToolSpelling {
     given: PathBuf,
@@ -117,7 +146,9 @@ impl ToolSpelling {
                 |cwd| normalize_absolute(&cwd.join(primary)),
             )
         };
-        let canonical = given.canonicalize().ok().filter(|real| *real != given);
+        let canonical = dunce::canonicalize(&given)
+            .ok()
+            .filter(|real| *real != given);
         Self { given, canonical }
     }
 
@@ -131,7 +162,7 @@ impl ToolSpelling {
             .chain(self.canonical.as_ref())
             .find_map(|root| place.strip_prefix(root).ok());
         let Some(rest) = under else {
-            return place.display().to_string();
+            return slash_spelled(&place);
         };
         let parts: Vec<String> = rest
             .components()
@@ -208,10 +239,10 @@ fn existing(
             candidate.display()
         )));
     }
-    let canonical = candidate.canonicalize()?;
+    let canonical = dunce::canonicalize(&candidate)?;
     let root = root_pairs
         .into_iter()
-        .filter(|(_, canonical_root)| canonical.starts_with(canonical_root))
+        .filter(|(_, canonical_root)| super::lands_under(&canonical, canonical_root))
         .max_by_key(|(_, canonical_root)| canonical_root.components().count())
         .map(|(root, _)| root);
     match (root, bound) {
@@ -291,10 +322,10 @@ fn candidate(
             anchor.display()
         )));
     }
-    let canonical_anchor = anchor.canonicalize()?;
+    let canonical_anchor = dunce::canonicalize(anchor)?;
     let root = root_pairs
         .into_iter()
-        .filter(|(_, canonical_root)| canonical_anchor.starts_with(canonical_root))
+        .filter(|(_, canonical_root)| super::lands_under(&canonical_anchor, canonical_root))
         .max_by_key(|(_, canonical_root)| canonical_root.components().count())
         .map(|(root, _)| root);
     let lexically_inside = root

@@ -11,6 +11,8 @@ use tool_macro::ToolResult;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use capabilities_core::workspace_fs::slash_spelled;
+
 use crate::response::ToolResponse;
 use crate::search::{default_languages, search_all, Language, Query, SearchOptions};
 use crate::tools::result_paths::ResultPaths;
@@ -452,7 +454,7 @@ fn other_folders(workspace: &[std::path::PathBuf]) -> Option<String> {
             })
             .filter(|languages| !languages.is_empty())
             .unwrap_or_else(|| "no recognized source languages".to_string());
-            format!("{}: {languages}", folder.display())
+            format!("{}: {languages}", slash_spelled(folder))
         })
         .collect();
     (!rows.is_empty()).then(|| rows.join("\n"))
@@ -586,7 +588,7 @@ fn map_answer(
     // with zero symbols is suspicious, so surface the resolved root and whether
     // the caller supplied authoritative roots as a typed caveat.
     let zero_result_reason = (total_symbols == 0).then(|| RepoMapZeroReason {
-        scanned_root: root.to_string_lossy().into_owned(),
+        scanned_root: slash_spelled(root),
         workspace_roots_supplied: !workspace.is_empty(),
         worktrees_not_searched: not_searched(root, workspace),
     });
@@ -620,7 +622,7 @@ fn map_answer(
         _ => format!("{facts}{capped_note}"),
     };
     let data = RepoMapData {
-        root: root.to_string_lossy().into_owned(),
+        root: slash_spelled(root),
         file_count,
         symbol_count: total_symbols,
         map: fitted.map,

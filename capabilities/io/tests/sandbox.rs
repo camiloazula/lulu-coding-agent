@@ -29,7 +29,7 @@ struct Session {
 impl Session {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().canonicalize().unwrap();
+        let source = dunce::canonicalize(dir.path()).unwrap();
         let io = LocalIo::with_workspace(vec![source.clone()]).unwrap();
         let mut ctx = CapabilityContext::detached();
         ctx.session.id = Arc::from("sandbox-test");
@@ -48,7 +48,7 @@ impl Session {
     }
 
     fn source(&self) -> PathBuf {
-        self.dir.path().canonicalize().unwrap()
+        dunce::canonicalize(self.dir.path()).unwrap()
     }
 
     async fn run(&self, command: &str) -> Value {

@@ -1,6 +1,7 @@
 //! A `!cmd` and its cancel, and a cancel against a queued or a running prompt.
 
 use super::*;
+use witness_kit::witness::Witness;
 
 /// The calls a `!cmd` made, in order: each `tool_call` and `tool_call_update`
 /// as `(kind, id, title)`, the title being the one that update set.
@@ -122,24 +123,9 @@ async fn bang_then_cancel(
         .stop_reason)
 }
 
-/// Whether `pid` is a process that still runs.
-fn process_runs(pid: &str) -> bool {
-    std::process::Command::new("kill")
-        .args(["-0", pid])
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
-}
-
-/// Wait for `pid` to be gone, which a kill needs a moment for.
-async fn gone_soon(pid: &str) -> bool {
-    for _ in 0..100 {
-        if !process_runs(pid) {
-            return true;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    false
+/// `path` as a command line spells it: `\` is an escape to the shell.
+fn in_shell(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
 }
 
 /// A `session/cancel` while the fallback runs a `!cmd` kills the shell and what
@@ -148,36 +134,35 @@ async fn gone_soon(pid: &str) -> bool {
 /// `cancelled`, long before the 2 minutes of the command's timeout.
 #[tokio::test]
 async fn a_cancel_stops_a_bang_command_the_fallback_runs() {
+    let mut witness = Witness::bind().await.unwrap();
+    let opens = witness.line();
     let started = std::time::Instant::now();
-    let ((stop, pids), harness) = run(
+    let (stop, harness) = run(
         Script::new(),
         "allow",
         Some("openai:alpha"),
-        async |cx, harness| {
-            let (shell, child) = (harness.dir.0.join("shell"), harness.dir.0.join("child"));
+        async move |cx, harness| {
+            let child = harness.dir.0.join("child");
+            // `bash`, since a `!cmd`'s own `sh` on Linux has no `/dev/tcp`.
             let command = format!(
-                "!echo $$ > {}; sleep 30 & echo $! > {}; wait",
-                shell.display(),
-                child.display()
+                "!bash -c '{opens}; sleep 30 & echo up > {}; wait'",
+                in_shell(&child)
             );
             let thread = open_thread(&cx, false, &harness.dir.0).await?;
             let stop = bang_then_cancel(&cx, &thread, &thread, command, || {
-                std::fs::read_to_string(&child).is_ok_and(|pid| pid.ends_with('\n'))
+                std::fs::read_to_string(&child).is_ok_and(|up| up.ends_with('\n'))
             })
             .await?;
-            let pid = |file: &Path| std::fs::read_to_string(file).unwrap().trim().to_string();
-            Ok((stop, [pid(&shell), pid(&child)]))
+            Ok(stop)
         },
     )
     .await;
     assert_eq!(stop, StopReason::Cancelled);
     assert!(started.elapsed() < Duration::from_secs(10));
-    for pid in &pids {
-        assert!(
-            gone_soon(pid).await,
-            "{pid} is killed, the shell and its grandchild alike"
-        );
-    }
+    witness
+        .gone()
+        .await
+        .expect("the shell and its grandchild are killed alike");
     let client = harness.client.lock().unwrap();
     let calls = bang_calls(&client.updates);
     let kinds: Vec<&str> = calls.iter().map(|(kind, ..)| *kind).collect();
@@ -187,7 +172,7 @@ async fn a_cancel_stops_a_bang_command_the_fallback_runs() {
         ["in_progress", "failed"]
     );
     let ended = calls[1].2.as_deref().unwrap_or_default();
-    assert!(ended.starts_with("Run echo "), "{ended}");
+    assert!(ended.starts_with("Run bash "), "{ended}");
     assert_eq!(
         last_call_text(&client.updates).as_deref(),
         Some(agent::present::STEP_STOPPED)
@@ -282,11 +267,11 @@ async fn a_cancel_for_another_thread_does_not_stop_a_bang_command() {
             let (dir_a, dir_b) = (TempDir::new(), TempDir::new());
             let thread_a = open_thread(&cx, false, &dir_a.0).await?;
             let thread_b = new_thread(&cx, &dir_b.0).await?;
-            let command = format!("!echo up > {}; sleep 1; echo finished", started.display());
+            let command = format!("!echo up > {}; sleep 1; echo finished", in_shell(&started));
             // B's cancel arrives while A's command runs.
             let first = bang_then_cancel(&cx, &thread_a, &thread_b, command, ready).await?;
             std::fs::remove_file(&started).unwrap();
-            let command = format!("!echo up > {}; exec sleep 30", started.display());
+            let command = format!("!echo up > {}; exec sleep 30", in_shell(&started));
             let second = bang_then_cancel(&cx, &thread_a, &thread_a, command, ready).await?;
             Ok((first, second))
         },
@@ -344,8 +329,8 @@ async fn until(what: &str, ready: impl Fn() -> bool) {
 fn held_command(started: &Path, release: &Path) -> String {
     format!(
         "!echo up > {}; while [ ! -e {} ]; do sleep 0.02; done",
-        started.display(),
-        release.display()
+        in_shell(started),
+        in_shell(release)
     )
 }
 
@@ -376,7 +361,7 @@ async fn a_cancel_ends_a_queued_prompt_without_running_it() {
             let turn_b = send_prompt(
                 &cx,
                 &thread_b,
-                format!("!touch {}", dir.join("b-ran").display()),
+                format!("!touch {}", in_shell(&dir.join("b-ran"))),
             );
             until("B waits", || harness.state.queue.queued_prompts() == 1).await;
             cx.send_notification(CancelNotification::new(thread_b))?;
@@ -419,7 +404,7 @@ async fn a_cancel_does_not_carry_over_to_the_next_prompt() {
             harness
                 .state
                 .set_startup_notices(vec!["a boot notice".into()]);
-            let touch = format!("!touch {}", dir.join("b-ran").display());
+            let touch = format!("!touch {}", in_shell(&dir.join("b-ran")));
             let first = send_prompt(&cx, &thread_b, touch.clone());
             until("B waits", || harness.state.queue.queued_prompts() == 1).await;
             cx.send_notification(CancelNotification::new(thread_b.clone()))?;
@@ -457,7 +442,7 @@ async fn a_cancel_with_nothing_queued_is_not_kept() {
             let (started, release) = (dir.join("started"), dir.join("release"));
             let thread_a = open_thread(&cx, false, dir).await?;
             let thread_b = new_thread(&cx, dir).await?;
-            let touch = |name: &str| format!("!touch {}", dir.join(name).display());
+            let touch = |name: &str| format!("!touch {}", in_shell(&dir.join(name)));
             cx.send_notification(CancelNotification::new(thread_b.clone()))?;
             let idle = ends(send_prompt(&cx, &thread_b, touch("idle"))).await;
             let turn_a = send_prompt(&cx, &thread_a, held_command(&started, &release));
@@ -491,7 +476,7 @@ async fn a_cancel_right_behind_its_prompt_still_cancels_it() {
             let (started, release) = (dir.join("started"), dir.join("release"));
             let thread_a = open_thread(&cx, false, dir).await?;
             let thread_b = new_thread(&cx, dir).await?;
-            let touch = |name: &str| format!("!touch {}", dir.join(name).display());
+            let touch = |name: &str| format!("!touch {}", in_shell(&dir.join(name)));
             let idle = send_prompt(&cx, &thread_b, touch("idle"));
             cx.send_notification(CancelNotification::new(thread_b.clone()))?;
             let idle = ends(idle).await;
@@ -533,7 +518,7 @@ async fn a_cancel_skips_only_the_queued_prompt_of_its_thread() {
             let thread_c = new_thread(&cx, dir).await?;
             let turn_a = send_prompt(&cx, &thread_a, held_command(&started, &release));
             until("A's command runs", || started.exists()).await;
-            let touch = |name: &str| format!("!touch {}", dir.join(name).display());
+            let touch = |name: &str| format!("!touch {}", in_shell(&dir.join(name)));
             let turn_b = send_prompt(&cx, &thread_b, touch("b-ran"));
             until("B waits", || harness.state.queue.queued_prompts() == 1).await;
             let turn_c = send_prompt(&cx, &thread_c, touch("c-ran"));
@@ -600,7 +585,7 @@ async fn a_cancel_before_the_first_step_starts_nothing() {
                 let mut stops = Vec::new();
                 for text in [
                     "say hi".to_string(),
-                    format!("!touch {}", dir.join("ran").display()),
+                    format!("!touch {}", in_shell(&dir.join("ran"))),
                     "/aside why?".to_string(),
                     "/compact".to_string(),
                     "/clear".to_string(),
@@ -667,23 +652,26 @@ async fn a_cancel_after_the_chat_still_stops_the_turn() {
 /// one opened last does not take the other's commands.
 #[tokio::test]
 async fn a_bang_command_runs_in_the_folder_of_its_own_thread() {
-    let (wanted, harness) = run(
+    let ((), harness) = run(
         Script::new(),
         "allow",
         Some("openai:alpha"),
         async |cx, _| {
             let (first_dir, second_dir) = (TempDir::new(), TempDir::new());
+            // A name only the first folder holds, which `ls` lists whichever
+            // way the shell spells a folder.
+            std::fs::write(first_dir.0.join("only-here"), "").unwrap();
             let first = initialize_and_open(&cx, &first_dir.0).await?;
             cx.send_request(NewSessionRequest::new(second_dir.0.clone()))
                 .block_task()
                 .await?;
             cx.send_request(PromptRequest::new(
                 first,
-                vec![ContentBlock::Text(TextContent::new("!pwd".to_string()))],
+                vec![ContentBlock::Text(TextContent::new("!ls".to_string()))],
             ))
             .block_task()
             .await?;
-            Ok(first_dir.0.canonicalize().unwrap())
+            Ok(())
         },
     )
     .await;
@@ -707,5 +695,5 @@ async fn a_bang_command_runs_in_the_folder_of_its_own_thread() {
             _ => None,
         })
         .collect();
-    assert_eq!(shown, [wanted.to_string_lossy().into_owned()]);
+    assert_eq!(shown, ["only-here"]);
 }

@@ -253,8 +253,8 @@ impl Settings {
     /// that holds it, a folder that holds the Lulu home).
     #[must_use]
     pub fn skipped_writable(&self) -> Vec<String> {
-        let home = std::env::home_dir().and_then(|home| home.canonicalize().ok());
-        let lulu_home = config::StorageDirs::lulu_home().root().canonicalize().ok();
+        let home = std::env::home_dir().and_then(|home| dunce::canonicalize(&home).ok());
+        let lulu_home = dunce::canonicalize(config::StorageDirs::lulu_home().root()).ok();
         self.writable
             .iter()
             .filter_map(|path| skip_reason(path, home.as_deref(), lulu_home.as_deref()))
@@ -265,12 +265,12 @@ impl Settings {
     /// [`Self::skipped_writable`].
     #[must_use]
     pub fn usable_writable(&self) -> Vec<PathBuf> {
-        let home = std::env::home_dir().and_then(|home| home.canonicalize().ok());
-        let lulu_home = config::StorageDirs::lulu_home().root().canonicalize().ok();
+        let home = std::env::home_dir().and_then(|home| dunce::canonicalize(&home).ok());
+        let lulu_home = dunce::canonicalize(config::StorageDirs::lulu_home().root()).ok();
         self.writable
             .iter()
             .filter(|path| skip_reason(path, home.as_deref(), lulu_home.as_deref()).is_none())
-            .filter_map(|path| path.canonicalize().ok())
+            .filter_map(|path| dunce::canonicalize(path).ok())
             .collect()
     }
 
@@ -337,7 +337,7 @@ fn skip_reason(
     if !path.is_absolute() {
         return Some(format!("{} is not an absolute path", path.display()));
     }
-    let Ok(place) = path.canonicalize() else {
+    let Ok(place) = dunce::canonicalize(path) else {
         return Some(format!("{} is not a folder", path.display()));
     };
     if !place.is_dir() {
@@ -374,6 +374,12 @@ fn switch(value: &serde_json::Value) -> Option<bool> {
     }
 }
 
+/// The place `~/rest` names. `rest` may start with more separators
+/// (`~//x`), which joined as they are would drop the home folder.
+fn under_home(home: &std::path::Path, rest: &str) -> PathBuf {
+    home.join(rest.trim_start_matches(std::path::is_separator))
+}
+
 /// `sandbox_writable` as folders: one per line or comma-separated, blanks
 /// dropped, `~/` read as the home folder.
 #[must_use]
@@ -383,7 +389,7 @@ pub fn parse_writable(text: &str) -> Vec<PathBuf> {
         .map(str::trim)
         .filter(|entry| !entry.is_empty())
         .map(|entry| match (entry.strip_prefix("~/"), &home) {
-            (Some(rest), Some(home)) => home.join(rest),
+            (Some(rest), Some(home)) => under_home(home, rest),
             _ => PathBuf::from(entry),
         })
         .collect()
@@ -530,7 +536,7 @@ pub fn approved_paths(
                 return None;
             }
             let path = match (target.strip_prefix("~/"), home) {
-                (Some(rest), Some(home)) if !quoted => home.join(rest),
+                (Some(rest), Some(home)) if !quoted => under_home(home, rest),
                 _ if target == "~" && !quoted => home.map(PathBuf::from)?,
                 _ => cwd.join(target),
             };

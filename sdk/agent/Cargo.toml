@@ -37,6 +37,7 @@ tracing            = { workspace = true }
 tracing-opentelemetry = { workspace = true }
 opentelemetry      = { workspace = true }
 thiserror          = { workspace = true }
+dunce              = { workspace = true }
 unicode-width      = "0.2"
 # Counts the lines an edit added and removed (a turn's `+A −D`).
 similar            = "3"
@@ -50,6 +51,8 @@ uuid               = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
+# The `Witness`: a test's word that a command's processes are gone.
+capabilities-core = { path = "../capabilities-core", features = ["test-support"] }
 tempfile = "3"
 capability-memory = { path = "../../capabilities/memory" }
 capability-code = { path = "../../capabilities/code" }

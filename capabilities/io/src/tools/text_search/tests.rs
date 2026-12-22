@@ -1,5 +1,6 @@
 //! The text search's tests: limits, remedies, hints, test markers, worktrees and projects.
 use super::*;
+use crate::tools::result_paths::on_drive;
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -173,7 +174,8 @@ fn the_places_to_narrow_to_split_the_matches() {
 /// The result paths of a search of `root`, in a workspace whose primary
 /// root is `primary` (neither has to exist).
 fn paths(primary: &str, root: &str) -> ResultPaths {
-    ResultPaths::new(&[std::path::PathBuf::from(primary)], Path::new(root))
+    let root = on_drive(root);
+    ResultPaths::new(&[on_drive(primary).into()], Path::new(&root))
 }
 
 /// The remedy is the next call: the places as `path` values the tools
@@ -194,8 +196,9 @@ fn a_capped_search_names_where_the_rest_is() {
     assert!(next.contains("`agent` (300), `model` (100)"), "{next}");
     // Beyond the workspace they are absolute.
     let next = narrow_next(200, 400, &spread, &paths("/ws", "/other/sdk"));
+    let (agent, model) = (on_drive("/other/sdk/agent"), on_drive("/other/sdk/model"));
     assert!(
-        next.contains("`/other/sdk/agent` (300), `/other/sdk/model` (100)"),
+        next.contains(&format!("`{agent}` (300), `{model}` (100)")),
         "{next}"
     );
 
@@ -283,7 +286,7 @@ fn a_capped_search_of_one_file_says_to_read_it() {
     let beyond = other.path().join("big.rs");
     let next = narrow_next(200, 900, &big, &paths(primary, beyond.to_str().unwrap()));
     assert!(
-        next.contains(&format!("all in `{}`", beyond.display())),
+        next.contains(&format!("all in `{}`", slash_spelled(&beyond))),
         "{next}"
     );
 }

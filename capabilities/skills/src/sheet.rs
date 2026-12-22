@@ -14,6 +14,7 @@
 
 use std::path::{Path, PathBuf};
 
+use capabilities_core::workspace_fs::slash_spelled;
 use capabilities_core::PluginSkillRoot;
 use config::{Config, Profile};
 
@@ -402,12 +403,12 @@ pub(crate) fn folder_label(
     if matches!(whose, Folder::Plugin(_)) && !folder.starts_with(homes.lulu.root()) {
         if let Some(workspace) = folder.ancestors().nth(4) {
             if let Ok(relative) = folder.strip_prefix(workspace) {
-                return relative.display().to_string();
+                return slash_spelled(relative);
             }
         }
     }
     if let Some(relative) = workspace.and_then(|workspace| folder.strip_prefix(workspace).ok()) {
-        return relative.display().to_string();
+        return slash_spelled(relative);
     }
     tilde(homes, folder)
 }
@@ -418,8 +419,8 @@ fn tilde(homes: &SkillHomes, path: &Path) -> String {
         .user_dir()
         .and_then(|home| path.strip_prefix(home).ok())
     {
-        Some(rest) => Path::new("~").join(rest).display().to_string(),
-        None => path.display().to_string(),
+        Some(rest) => slash_spelled(&Path::new("~").join(rest)),
+        None => slash_spelled(path),
     }
 }
 

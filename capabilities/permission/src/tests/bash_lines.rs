@@ -1,6 +1,7 @@
 //! Tests of how the gate judges a shell line: its findings, and the folders it reads.
 
 use super::*;
+use capabilities_core::workspace_fs::slash_spelled;
 
 /// An approval channel that answers every ask the same way and records
 /// each: the command and the risks it carried.
@@ -530,7 +531,8 @@ async fn a_missing_second_folder_is_outside_the_workspace() {
 }
 
 fn write_line(folder: &std::path::Path) -> String {
-    format!("echo hi > {}", folder.join("notes.txt").display())
+    // `\` is an escape in a line.
+    format!("echo hi > {}", slash_spelled(&folder.join("notes.txt")))
 }
 
 fn assert_outside(risks: &[RiskFinding], folder: &std::path::Path) {
@@ -539,7 +541,7 @@ fn assert_outside(risks: &[RiskFinding], folder: &std::path::Path) {
         risks[0].reason.contains("outside the workspace"),
         "{risks:?}"
     );
-    let target = folder.join("notes.txt").display().to_string();
+    let target = slash_spelled(&folder.join("notes.txt"));
     assert_eq!(risks[0].target.as_deref(), Some(target.as_str()));
 }
 

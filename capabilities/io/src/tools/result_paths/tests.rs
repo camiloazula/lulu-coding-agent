@@ -20,11 +20,12 @@ fn roots() -> (tempfile::TempDir, tempfile::TempDir, Vec<PathBuf>) {
 /// `read` does, then as the disk names it.
 fn placed(workspace: &[PathBuf], named: &str) -> PathBuf {
     let placed = tool_path(&workspace[0], None, Path::new(named));
-    resolve_existing_anywhere(workspace, Some(&placed))
-        .unwrap()
-        .path
-        .canonicalize()
-        .unwrap()
+    dunce::canonicalize(
+        &resolve_existing_anywhere(workspace, Some(&placed))
+            .unwrap()
+            .path,
+    )
+    .unwrap()
 }
 
 #[test]
@@ -37,11 +38,7 @@ fn a_search_of_a_sub_path_names_files_from_the_primary_root() {
     assert_eq!(paths.name("."), "sdk");
     assert_eq!(
         placed(&workspace, &paths.name("agent/a.rs")),
-        primary
-            .path()
-            .join("sdk/agent/a.rs")
-            .canonicalize()
-            .unwrap(),
+        dunce::canonicalize(primary.path().join("sdk/agent/a.rs")).unwrap(),
     );
 }
 
@@ -66,7 +63,7 @@ fn a_search_of_a_second_root_names_files_absolute() {
     assert!(named.ends_with("lib/b.rs"), "{named}");
     assert_eq!(
         placed(&workspace, &named),
-        second.path().join("lib/b.rs").canonicalize().unwrap(),
+        dunce::canonicalize(second.path().join("lib/b.rs")).unwrap(),
     );
 }
 
@@ -77,7 +74,7 @@ fn a_search_of_a_second_root_names_files_absolute() {
 #[test]
 fn a_file_is_relative_whichever_spelling_the_root_and_the_primary_carry() {
     let (primary, _second, _workspace) = roots();
-    let real = primary.path().canonicalize().unwrap();
+    let real = dunce::canonicalize(primary.path()).unwrap();
     let alias_dir = tempfile::tempdir().unwrap();
     let alias = alias_dir.path().join("alias");
     std::os::unix::fs::symlink(&real, &alias).unwrap();
@@ -114,7 +111,7 @@ fn a_search_above_the_primary_root_writes_each_file_by_the_rule() {
     // The tree under `sdk` is the primary root: `agent/a.rs` from there.
     let inside = paths.name("sdk/agent/a.rs");
     assert_eq!(inside, "agent/a.rs");
-    let outside = std::fs::canonicalize(primary.path()).unwrap();
+    let outside = dunce::canonicalize(primary.path()).unwrap();
     std::fs::create_dir(outside.join("docs")).unwrap();
     let beside = paths.name("docs/x.md");
     assert!(Path::new(&beside).is_absolute(), "{beside}");

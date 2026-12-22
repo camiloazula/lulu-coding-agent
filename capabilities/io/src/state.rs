@@ -10,7 +10,8 @@ use std::sync::RwLock;
 use std::time::Duration;
 
 use capabilities_core::jobs::{JobBoard, JobOrigin, Output, Phase, ShellProcess, Sink};
-use capabilities_core::process::{own_process_group, process_group_id};
+use capabilities_core::process::{spawn_group_leader, spawn_grouped};
+use capabilities_core::program_path::no_current_folder_search;
 use capabilities_core::sandbox::Refusal;
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{CapabilityContext, ShellFlavor, ShellLine};
@@ -263,13 +264,13 @@ impl Inner {
     /// the shell reports the real path (`/private/var/...` for a macOS temp
     /// dir), which a lexical check against a non-canonical root would miss.
     fn contains_dir(&self, dir: &Path) -> bool {
-        let Ok(canonical) = dir.canonicalize() else {
+        let Ok(canonical) = dunce::canonicalize(dir) else {
             return false;
         };
         let roots: Vec<PathBuf> = self
             .workspace
             .iter()
-            .filter_map(|root| root.canonicalize().ok())
+            .filter_map(|root| dunce::canonicalize(root).ok())
             .collect();
         capabilities_core::workspace_fs::workspace_root_for(&roots, &canonical).is_ok()
     }
@@ -336,7 +337,7 @@ impl Inner {
     /// one, and hold it as a [`ShellProcess`]: the pipes are read as it goes, and a
     /// call that lets go of the run kills what it started.
     fn spawn_command(&self, ctx: &CapabilityContext, command: &str) -> SandboxResult<Spawned> {
-        let shell = capabilities_core::shell_program();
+        let shell = capabilities_core::shell_program()?;
         let bash_cwd = capabilities_core::shell_cwd(ctx, &self.workspace[0]);
         let cwd = bash_cwd.lock().recover_poisoned().clone();
 
@@ -395,6 +396,15 @@ impl Inner {
             // If the run is dropped (the whole turn is cancelled), reap the
             // shell instead of orphaning it; the run kills the rest.
             .kill_on_drop(true);
+        // `~` in the model's shell is the folder the gate and the file tools
+        // read `~` as; Git's wrapper would else make one from `HOMEDRIVE`.
+        #[cfg(windows)]
+        if let Some(home) = std::env::home_dir() {
+            process.env("HOME", home);
+        }
+        // Nor does a `.cmd` the line starts (`npm`) take `node` from the
+        // workspace.
+        no_current_folder_search(process.as_std_mut());
         // The child inherits lulu's environment for PATH, HOME, locale and
         // the like — but not the provider/search credentials, which a
         // model-written `env` or `printenv` would otherwise read straight
@@ -410,16 +420,14 @@ impl Inner {
                 }
             }
         }
-        // Put the shell in its own process group so a kill can signal the
-        // entire tree — backgrounded children included — not just the shell.
-        // The launcher makes its own (`setsid`, which a group leader may not
-        // call), whose group is its pid all the same.
-        if !sandboxed {
-            own_process_group(&mut process);
-        }
-
-        let child = process.spawn().map_err(SandboxError::Io)?;
-        let group = process_group_id(&child);
+        // Put the shell in a group of its own so a kill reaches the entire
+        // tree, backgrounded children included. The launcher makes its own.
+        let spawn = if sandboxed {
+            spawn_group_leader
+        } else {
+            spawn_grouped
+        };
+        let (child, group) = spawn(&mut process).map_err(SandboxError::Io)?;
         // A call run by the run loop also reports the lines as they come
         // (`ToolProgress`); the result stays the one record of them.
         let sink = ctx

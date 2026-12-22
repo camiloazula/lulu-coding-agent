@@ -28,7 +28,7 @@ const DEADLINE: Duration = Duration::from_mins(1);
 /// started `lulu` reads as its working directory and saves (a temp folder is
 /// under a symlink on macOS, `/var` for `/private/var`).
 fn real(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).expect("a folder that is there")
+    dunce::canonicalize(path).expect("a folder that is there")
 }
 
 /// What `where.txt` says in the folder the session was saved in, and in the
@@ -40,11 +40,13 @@ async fn one_shot(home: &Path, workspace: &Path, flags: &[&str]) -> std::process
     let run = tokio::process::Command::new(env!("CARGO_BIN_EXE_lulu"))
         .args(flags)
         .args(["-1", "read where.txt"])
-        .env("HOME", home)
+        .envs(common::home_env(home))
         .env("LULU_KEYRING", "memory")
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")
-        .current_dir(workspace)
+        // As the folder is saved and named: Windows keeps the short names
+        // (`RUNNER~1`) of a working directory it was given.
+        .current_dir(real(workspace))
         .kill_on_drop(true)
         .output();
     tokio::time::timeout(DEADLINE, run)

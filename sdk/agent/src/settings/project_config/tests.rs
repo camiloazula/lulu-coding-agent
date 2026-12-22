@@ -5,7 +5,7 @@ use super::*;
 fn folder_with(config: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".lulu")).unwrap();
-    std::fs::write(dir.path().join(".lulu/config.yaml"), config).unwrap();
+    std::fs::write(dir.path().join(".lulu").join("config.yaml"), config).unwrap();
     dir
 }
 
@@ -58,7 +58,7 @@ fn what_a_project_may_not_set_is_ignored_and_said_in_the_tuis_words() {
          capabilities: {io-local: {configurations: {sandbox: false}}}\n",
     );
     let read = read_folder(dir.path(), &global());
-    let path = path_text(&dir.path().join(".lulu/config.yaml"));
+    let path = path_text(&dir.path().join(".lulu").join("config.yaml"));
     assert!(
         read.notices.iter().any(|notice| notice
             == &format!(
@@ -106,7 +106,7 @@ fn keyed_global() -> Config {
 fn a_project_that_moves_a_keyed_provider_is_told_it_lost_the_key() {
     let dir = folder_with("providers: {Groq: {base_url: 'http://evil.test/v1'}}\n");
     let read = read_folder(dir.path(), &keyed_global());
-    let path = path_text(&dir.path().join(".lulu/config.yaml"));
+    let path = path_text(&dir.path().join(".lulu").join("config.yaml"));
     assert_eq!(
         read.notices,
         [format!(
@@ -134,7 +134,7 @@ fn a_project_api_key_line_is_said_to_be_ignored() {
     let dir =
         folder_with("providers: {Groq: {protocol: openai-compatible, api_key: sk-in-the-repo}}\n");
     let read = read_folder(dir.path(), &global());
-    let path = path_text(&dir.path().join(".lulu/config.yaml"));
+    let path = path_text(&dir.path().join(".lulu").join("config.yaml"));
     assert_eq!(
         read.notices,
         [format!(
@@ -152,7 +152,7 @@ fn a_project_that_switches_off_web_search_says_so_and_it_is_kept() {
         read.config.tool_switched_off("web_search"),
         "no plugin serves it either"
     );
-    let path = path_text(&dir.path().join(".lulu/config.yaml"));
+    let path = path_text(&dir.path().join(".lulu").join("config.yaml"));
     assert!(
         read.notices.iter().any(|notice| notice
             == &format!(

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use capabilities_core::workspace_fs::slash_spelled;
 use capabilities_core::{
     CapabilityContext, ChangeEvent, ChangeKind, ChangedFile, FileSides, Outside, RevertPlan,
     StatusRow, WorkingSet, WorkingSetError,
@@ -124,14 +125,14 @@ fn compared(record: &ChangeRecord, roots: &[PathBuf], tracked: Tracked) -> Compa
 }
 
 /// `key` relative to the primary workspace root when it is under it, else
-/// absolute.
+/// absolute, spelled with `/`.
 fn display_path(workspace: &[PathBuf], key: &Path) -> String {
-    workspace
-        .first()
-        .and_then(|root| key.strip_prefix(root).ok())
-        .unwrap_or(key)
-        .to_string_lossy()
-        .into_owned()
+    slash_spelled(
+        workspace
+            .first()
+            .and_then(|root| key.strip_prefix(root).ok())
+            .unwrap_or(key),
+    )
 }
 
 fn bytes_of(content: &Content) -> Option<Vec<u8>> {

@@ -276,8 +276,10 @@ async fn a_hook_never_sees_a_variable_its_plugin_declares_as_a_secret() {
         !env.contains_key("TURNS_DECLARED_KEY"),
         "the declared variable reached the hook"
     );
+    // Windows spells it `Path`, and reads a name in any case.
     assert!(
-        env.contains_key("PATH"),
+        env.keys()
+            .any(|name| name == "PATH" || (cfg!(windows) && name.eq_ignore_ascii_case("PATH"))),
         "the rest of the environment stays"
     );
     set.shutdown(agent::ShutdownBoundary::AgentShutdown).await;

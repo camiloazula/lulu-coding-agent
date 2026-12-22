@@ -331,7 +331,7 @@ fn a_plugins_skill_loses_to_lulus_own_and_beats_a_project_skill() {
 #[test]
 fn a_frontend_reads_the_plugin_roots_the_agent_reads() {
     let fixture = Fx::new();
-    let home_plugin = lulu_home().join("plugins/notes");
+    let home_plugin = lulu_home().join("plugins").join("notes");
     write_plugin(&home_plugin, "notes", &["one"]);
     let project = fixture.plugin(true, "proj", &["two"]);
     let dirs = [fixture.workspace.path().to_path_buf()];

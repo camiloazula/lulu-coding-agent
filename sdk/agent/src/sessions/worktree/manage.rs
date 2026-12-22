@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+use capabilities_core::program_path::no_window;
 use capabilities_core::SessionMemory;
 
 use super::{
@@ -44,6 +45,7 @@ fn command(dir: &Path, args: &[&str]) -> Command {
         // a repository's programs.
         .args(["-c", "core.fsmonitor=false"])
         .args(args);
+    no_window(&mut command);
     command
 }
 
@@ -239,9 +241,7 @@ pub fn list(workspace: &Path) -> Vec<Worktree> {
     let Ok(listing) = git(workspace, &["worktree", "list", "--porcelain"]) else {
         return Vec::new();
     };
-    let root = workspace
-        .canonicalize()
-        .unwrap_or_else(|_| workspace.to_path_buf());
+    let root = dunce::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
     let mut found = Vec::new();
     for block in listing.split("\n\n") {
         let mut folder = None;

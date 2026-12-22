@@ -80,18 +80,22 @@ fn a_worktree_writes_its_repositorys_objects_and_not_its_config() {
     )
     .unwrap();
     let plan = plan(&dirs, &Settings::default());
-    let common = common.canonicalize().unwrap();
+    let common = dunce::canonicalize(&common).unwrap();
     assert!(plan.writes(&common.join("objects/ab/cdef")));
     assert!(plan.writes(&common.join("refs/heads/main")));
-    assert!(plan.writes(&gitdir.canonicalize().unwrap().join("index")));
+    assert!(plan.writes(&dunce::canonicalize(&gitdir).unwrap().join("index")));
     assert!(!plan.writes(&common.join("config")));
     assert!(!plan.writes(&common.join("hooks/post-commit")));
-    assert!(!plan.writes(&gitdir.canonicalize().unwrap().join("config.worktree")));
+    assert!(!plan.writes(
+        &dunce::canonicalize(&gitdir)
+            .unwrap()
+            .join("config.worktree")
+    ));
     assert!(
         !plan.writes(&dirs.source.join(".git")),
         "the pointer itself"
     );
-    assert!(!plan.writes(&repo.canonicalize().unwrap().join("README.md")));
+    assert!(!plan.writes(&dunce::canonicalize(&repo).unwrap().join("README.md")));
 }
 
 #[test]
@@ -111,9 +115,9 @@ fn a_worktree_added_with_relative_paths_gets_the_same_grants() {
     std::fs::write(&pointer, "gitdir: ../home/repo/.git/worktrees/w1\n").unwrap();
     std::fs::write(gitdir.join("gitdir"), "../../../../../project/.git\n").unwrap();
     let relative = plan(&dirs, &Settings::default());
-    let common = common.canonicalize().unwrap();
+    let common = dunce::canonicalize(&common).unwrap();
     assert!(relative.writes(&common.join("objects/ab/cdef")));
-    assert!(relative.writes(&gitdir.canonicalize().unwrap().join("index")));
+    assert!(relative.writes(&dunce::canonicalize(&gitdir).unwrap().join("index")));
     assert!(!relative.writes(&common.join("config")));
     assert!(!relative.writes(&pointer), "the pointer itself");
     assert_eq!(relative.write_dirs, absolute.write_dirs);
@@ -140,7 +144,7 @@ fn a_relative_back_link_to_another_folder_grants_nothing() {
     .unwrap();
     let after = plan(&dirs, &Settings::default());
     assert_eq!(after.write_dirs, before, "a pointer granted a folder");
-    assert!(!after.writes(&gitdir.canonicalize().unwrap().join("index")));
+    assert!(!after.writes(&dunce::canonicalize(&gitdir).unwrap().join("index")));
 }
 
 #[test]

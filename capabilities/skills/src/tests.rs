@@ -69,6 +69,16 @@ fn ctx_with_approval(approval: Arc<dyn ApprovalProvider>) -> CapabilityContext {
     ctx
 }
 
+/// `path`, written as Unix writes an absolute one, as this platform does: on a
+/// drive on Windows, where `/x` alone is no absolute path.
+pub(crate) fn absolute(path: &str) -> String {
+    if cfg!(windows) {
+        format!("C:{path}")
+    } else {
+        path.to_string()
+    }
+}
+
 /// A Lulu home of the test process's own, so no test reads or writes the
 /// developer's `~/.lulu/skills`. Every test that discovers skills calls it
 /// first; the first call picks the folder for the whole process.

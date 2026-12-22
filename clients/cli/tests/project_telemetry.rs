@@ -91,7 +91,7 @@ fn home_with_extra(base_url: &str, extra: &str) -> tempfile::TempDir {
 async fn one_shot(home: &Path, workspace: &Path) -> std::process::Output {
     let run = tokio::process::Command::new(env!("CARGO_BIN_EXE_lulu"))
         .args(["-1", "say hi"])
-        .env("HOME", home)
+        .envs(common::home_env(home))
         .env("LULU_HOME", home)
         .env("LULU_KEYRING", "memory")
         .env_remove("OPENAI_API_KEY")
@@ -136,7 +136,7 @@ async fn a_project_config_cannot_send_telemetry_anywhere() {
     );
     // One notice, naming the file and the keys.
     assert_eq!(stderr.matches("which lulu ignores").count(), 1, "{stderr}");
-    assert!(stderr.contains(".lulu/config.yaml"), "{stderr}");
+    assert!(stderr.contains(common::LULU_CONFIG), "{stderr}");
     for key in [
         "telemetry.enabled",
         "telemetry.endpoint",

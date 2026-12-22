@@ -378,6 +378,7 @@ Linux and x86_64 Windows), a superset of what any one build links. Written by
 | naga | 29.0.4 | MIT OR Apache-2.0 |
 | new_debug_unreachable | 1.0.6 | MIT |
 | nix | 0.31.3 | MIT |
+| nix | 0.32.0 | MIT |
 | nohash-hasher | 0.2.0 | Apache-2.0 OR MIT |
 | nono | 0.81.0 | Apache-2.0 |
 | normpath | 1.5.2 | MIT OR Apache-2.0 |
@@ -465,6 +466,7 @@ Linux and x86_64 Windows), a superset of what any one build links. Written by
 | proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 |
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
 | process-wrap | 10.0.1 | Apache-2.0 OR MIT |
+| process-wrap | 11.1.0 | Apache-2.0 OR MIT |
 | profiling | 1.0.18 | MIT OR Apache-2.0 |
 | profiling-procmacros | 1.0.18 | MIT OR Apache-2.0 |
 | prost | 0.14.4 | Apache-2.0 |
@@ -747,26 +749,38 @@ Linux and x86_64 Windows), a superset of what any one build links. Written by
 | wgpu-naga-bridge | 29.0.4 | MIT OR Apache-2.0 |
 | wgpu-types | 29.0.4 | MIT OR Apache-2.0 |
 | which | 8.0.6 | MIT |
+| win32job | 2.1.0 | MIT OR Apache-2.0 |
 | winapi | 0.3.9 | MIT OR Apache-2.0 |
 | winapi-util | 0.1.11 | Unlicense OR MIT |
 | windows | 0.58.0 | MIT OR Apache-2.0 |
 | windows | 0.62.2 | MIT OR Apache-2.0 |
+| windows | 0.101.0 | MIT OR Apache-2.0 |
 | windows-collections | 0.3.2 | MIT OR Apache-2.0 |
+| windows-collections | 0.101.0 | MIT OR Apache-2.0 |
 | windows-core | 0.58.0 | MIT OR Apache-2.0 |
 | windows-core | 0.62.2 | MIT OR Apache-2.0 |
+| windows-core | 0.101.0 | MIT OR Apache-2.0 |
 | windows-future | 0.3.2 | MIT OR Apache-2.0 |
+| windows-future | 0.101.0 | MIT OR Apache-2.0 |
 | windows-implement | 0.58.0 | MIT OR Apache-2.0 |
 | windows-implement | 0.60.2 | MIT OR Apache-2.0 |
+| windows-implement | 0.101.0 | MIT OR Apache-2.0 |
 | windows-interface | 0.58.0 | MIT OR Apache-2.0 |
 | windows-interface | 0.59.3 | MIT OR Apache-2.0 |
+| windows-interface | 0.101.0 | MIT OR Apache-2.0 |
 | windows-link | 0.2.1 | MIT OR Apache-2.0 |
+| windows-link | 0.101.0 | MIT OR Apache-2.0 |
 | windows-native-keyring-store | 1.1.0 | MIT OR Apache-2.0 |
 | windows-numerics | 0.3.1 | MIT OR Apache-2.0 |
+| windows-numerics | 0.101.0 | MIT OR Apache-2.0 |
+| windows-reference | 0.101.0 | MIT OR Apache-2.0 |
 | windows-registry | 0.6.1 | MIT OR Apache-2.0 |
 | windows-result | 0.2.0 | MIT OR Apache-2.0 |
 | windows-result | 0.4.1 | MIT OR Apache-2.0 |
+| windows-result | 0.101.0 | MIT OR Apache-2.0 |
 | windows-strings | 0.1.0 | MIT OR Apache-2.0 |
 | windows-strings | 0.5.1 | MIT OR Apache-2.0 |
+| windows-strings | 0.101.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.48.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.59.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.60.2 | MIT OR Apache-2.0 |
@@ -775,6 +789,8 @@ Linux and x86_64 Windows), a superset of what any one build links. Written by
 | windows-targets | 0.52.6 | MIT OR Apache-2.0 |
 | windows-targets | 0.53.5 | MIT OR Apache-2.0 |
 | windows-threading | 0.2.1 | MIT OR Apache-2.0 |
+| windows-threading | 0.101.0 | MIT OR Apache-2.0 |
+| windows-time | 0.101.0 | MIT OR Apache-2.0 |
 | windows-version | 0.1.7 | MIT OR Apache-2.0 |
 | windows_x86_64_gnu | 0.48.5 | MIT OR Apache-2.0 |
 | windows_x86_64_gnu | 0.52.6 | MIT OR Apache-2.0 |
@@ -11697,20 +11713,30 @@ Used by:
 - tree-sitter-ruby 0.23.1
 - tree-sitter-toml-ng 0.7.0
 - tree-sitter-typescript 0.23.2
+- windows-collections 0.101.0
 - windows-collections 0.3.2
+- windows-core 0.101.0
 - windows-core 0.58.0
 - windows-core 0.62.2
+- windows-future 0.101.0
 - windows-future 0.3.2
+- windows-implement 0.101.0
 - windows-implement 0.58.0
 - windows-implement 0.60.2
+- windows-interface 0.101.0
 - windows-interface 0.58.0
 - windows-interface 0.59.3
+- windows-link 0.101.0
 - windows-link 0.2.1
+- windows-numerics 0.101.0
 - windows-numerics 0.3.1
+- windows-reference 0.101.0
 - windows-registry 0.6.1
+- windows-result 0.101.0
 - windows-result 0.2.0
 - windows-result 0.4.1
 - windows-strings 0.1.0
+- windows-strings 0.101.0
 - windows-strings 0.5.1
 - windows-sys 0.48.0
 - windows-sys 0.59.0
@@ -11719,8 +11745,11 @@ Used by:
 - windows-targets 0.48.5
 - windows-targets 0.52.6
 - windows-targets 0.53.5
+- windows-threading 0.101.0
 - windows-threading 0.2.1
+- windows-time 0.101.0
 - windows-version 0.1.7
+- windows 0.101.0
 - windows 0.58.0
 - windows 0.62.2
 - windows_x86_64_gnu 0.48.5
@@ -12301,6 +12330,7 @@ Used by:
 - proc-macro-crate 3.5.0
 - proc-macro2 1.0.107
 - process-wrap 10.0.1
+- process-wrap 11.1.0
 - quote 1.0.47
 - ref-cast-impl 1.0.27
 - ref-cast 1.0.27
@@ -12399,6 +12429,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 - allocator-api2 0.2.21
+- win32job 2.1.0
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -12897,6 +12928,7 @@ THE SOFTWARE.
 
 Used by:
 - nix 0.31.3
+- nix 0.32.0
 
 ```text
 The MIT License (MIT)

@@ -10,11 +10,13 @@
 //!
 //! Nothing here reads or writes the developer's own folders: every root is a
 //! temporary folder.
-#![cfg(unix)]
 #![expect(
     clippy::unwrap_used,
     reason = "tests: a failed step should fail the test loudly"
 )]
+
+#[expect(dead_code, reason = "each test target uses its own part of it")]
+mod support;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -99,7 +101,8 @@ impl Fx {
             json!({"protocol": 1, "hooks": declared}).to_string(),
         )
         .unwrap();
-        std::fs::copy(HOOK, dir.join("dev.lulu/hook")).unwrap();
+        let hook = format!("dev.lulu/hook{}", std::env::consts::EXE_SUFFIX);
+        std::fs::copy(HOOK, dir.join(hook)).unwrap();
         dir
     }
 
@@ -125,7 +128,7 @@ impl Fx {
     fn installed(&self, scope: Scope, name: &str) -> PathBuf {
         match scope {
             Scope::Global => self.home.join("plugins").join(name),
-            Scope::Project => self.work.join(".lulu/plugins").join(name),
+            Scope::Project => self.work.join(".lulu").join("plugins").join(name),
         }
     }
 }
@@ -382,14 +385,19 @@ async fn what_is_not_a_plugin_is_refused_and_nothing_is_installed() {
 
     // A link inside is refused, never followed.
     let dir = fixture.source("linky", "0.1.0", &json!({}));
+    // Unix links a file; Windows gives that only to the privileged, so there
+    // the link is a junction to a folder.
+    #[cfg(unix)]
     std::os::unix::fs::symlink("/etc/hosts", dir.join("hosts")).unwrap();
+    #[cfg(windows)]
+    capabilities_core::link_folder(&fixture.sources, &dir.join("hosts"));
     let error = fixture.add(&dir, Scope::Global, false).await.unwrap_err();
     assert!(error.contains("is a link"), "{error}");
 
     // A link as the source itself.
     let real = fixture.source("real", "0.1.0", &json!({}));
     let link = fixture.sources.join("link");
-    std::os::unix::fs::symlink(&real, &link).unwrap();
+    capabilities_core::link_folder(&real, &link);
     let error = fixture.add(&link, Scope::Global, false).await.unwrap_err();
     assert!(error.contains("is a link"), "{error}");
 

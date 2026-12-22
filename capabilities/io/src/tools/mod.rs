@@ -121,7 +121,7 @@ mod tests {
     fn resolve_path_reaches_beyond_the_workspace() {
         let roots = workspace_dirs();
         let outside = tempfile::tempdir().unwrap();
-        let canonical = outside.path().canonicalize().unwrap();
+        let canonical = dunce::canonicalize(outside.path()).unwrap();
         let given = outside.path().to_str().unwrap();
         assert_eq!(resolve_path_in(&roots, Some(given)).unwrap(), canonical);
         // `..` that leaves the workspace lands where it leads.
@@ -173,10 +173,9 @@ mod tests {
         let roots = [workspace.path().to_path_buf()];
         assert!(resolve_path_in(&roots, Some("link.txt")).is_err());
         assert!(resolve_path_in(&roots, Some("escape")).is_err());
-        assert_eq!(
-            resolve_path_in(&roots, Some("escape/secret.txt")).unwrap(),
-            outside.path().canonicalize().unwrap().join("secret.txt"),
-        );
+        let through = resolve_path_in(&roots, Some("escape/secret.txt")).unwrap();
+        let real = dunce::canonicalize(outside.path()).unwrap();
+        assert_eq!(through, real.join("secret.txt"));
         // A genuine in-workspace file is allowed.
         std::fs::write(workspace.path().join("real.rs"), b"fn x() {}").unwrap();
         assert!(resolve_path_in(&roots, Some("real.rs")).is_ok());

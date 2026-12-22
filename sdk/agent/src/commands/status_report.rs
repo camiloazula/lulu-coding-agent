@@ -6,8 +6,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use capabilities_core::program_path::no_window;
 use capabilities_core::CodeIntelligence;
 pub use capabilities_core::StatusRow;
+use capabilities_core::{shell_program, ShellProgramError};
 use config::Config;
 use model::{BackendProtocol, ModelRef, ProviderName};
 
@@ -108,6 +110,11 @@ pub(crate) fn keyring_label(cfg: &Config) -> std::borrow::Cow<'static, str> {
     }
 }
 
+/// The `shell` row: the program commands run with, or why none can.
+fn shell_row(shell: Result<String, ShellProgramError>) -> StatusRow {
+    StatusRow::new("shell", shell.unwrap_or_else(|error| error.to_string()))
+}
+
 /// The `keyring service` row: where provider keys are kept, for a client that
 /// uses the OS keyring (every home has a service of its own).
 pub(crate) fn keyring_service_label(cfg: &Config) -> String {
@@ -174,6 +181,11 @@ pub async fn status_report(
             ),
         ),
     ]);
+
+    // Windows runs commands with Git Bash, which may not be there.
+    if cfg!(windows) {
+        workspace_rows.push(shell_row(shell_program()));
+    }
 
     // `ModelRef` cannot carry an empty id, so the former "invalid" / "unset"
     // rows describe a state that no longer exists. Either there is a selection
@@ -548,27 +560,22 @@ fn default_endpoint(protocol: BackendProtocol) -> String {
 /// itself handles linked worktrees and workspace roots below the repository
 /// root without hand-walking `.git` internals.
 fn git_status(dir: &Path) -> Option<(String, bool)> {
-    let branch = std::process::Command::new("git")
-        .current_dir(dir)
-        .args(["-c", "core.fsmonitor=false"])
-        .args(["branch", "--show-current"])
-        .output()
-        .ok()
-        .filter(|out| out.status.success())?;
+    let git = |args: &[&str]| {
+        let mut command = std::process::Command::new("git");
+        command
+            .current_dir(dir)
+            .args(["-c", "core.fsmonitor=false"])
+            .args(args);
+        no_window(&mut command);
+        command.output().ok().filter(|out| out.status.success())
+    };
+    let branch = git(&["branch", "--show-current"])?;
     let branch = String::from_utf8(branch.stdout).ok()?;
     let branch = match branch.trim() {
         "" => "detached HEAD".to_string(),
         branch => branch.to_string(),
     };
-    let clean = std::process::Command::new("git")
-        .current_dir(dir)
-        .args(["-c", "core.fsmonitor=false"])
-        .args(["status", "--porcelain"])
-        .output()
-        .ok()
-        .filter(|out| out.status.success())?
-        .stdout
-        .is_empty();
+    let clean = git(&["status", "--porcelain"])?.stdout.is_empty();
     Some((branch, clean))
 }
 

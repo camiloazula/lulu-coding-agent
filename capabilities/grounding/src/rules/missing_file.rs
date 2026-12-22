@@ -339,7 +339,8 @@ pub(crate) fn listed_folders(command: &str, cwd: &Path) -> Vec<Listed> {
             folders.extend(
                 operands
                     .into_iter()
-                    .filter(|operand| !line.moves || Path::new(operand).is_absolute())
+                    // The shell's `/x` is whole, on Windows too.
+                    .filter(|operand| !line.moves || Path::new(operand).has_root())
                     .map(|operand| norm_at(operand, cwd)),
             );
         }

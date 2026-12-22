@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// A folder by an absolute path, which a project's folder must be: `/work`
+/// alone names no drive on Windows.
+fn work(name: &str) -> PathBuf {
+    Path::new(if cfg!(windows) { r"C:\work" } else { "/work" }).join(name)
+}
+
 fn defined(primary: &Path, other: &Path) -> Config {
     Config {
         projects: vec![ProjectConfig {
@@ -15,10 +21,10 @@ fn defined(primary: &Path, other: &Path) -> Config {
 
 #[test]
 fn a_folder_with_no_project_creates_one_named_after_it() {
-    let draft = Draft::of(&Config::default(), Path::new("/work/coco-mcp"));
+    let draft = Draft::of(&Config::default(), &work("coco-mcp"));
     assert!(!draft.editing);
     assert_eq!(draft.name, "coco-mcp");
-    assert_eq!(draft.folders, [PathBuf::from("/work/coco-mcp")]);
+    assert_eq!(draft.folders, [work("coco-mcp")]);
     assert_eq!(
         (draft.title(), draft.confirm()),
         ("Create project", "Create")
@@ -42,11 +48,11 @@ fn a_worktree_of_the_primary_is_the_primarys_dialog_even_with_no_record() {
 
 #[test]
 fn a_projects_primary_edits_its_record() {
-    let (lulu, guards) = (Path::new("/work/lulu"), Path::new("/work/guards"));
+    let (lulu, guards) = (&work("lulu"), &work("guards"));
     let draft = Draft::of(&defined(lulu, guards), lulu);
     assert!(draft.editing);
     assert_eq!(draft.name, "lulu");
-    assert_eq!(draft.folders, [lulu.to_path_buf(), guards.to_path_buf()]);
+    assert_eq!(draft.folders, [lulu.clone(), guards.clone()]);
     assert_eq!((draft.title(), draft.confirm()), ("Edit project", "Save"));
 }
 
@@ -56,22 +62,19 @@ fn the_first_folder_added_is_the_primary_and_the_rest_follow_it_once() {
         name: "mine".to_string(),
         ..Draft::default()
     };
-    draft.add(&Config::default(), PathBuf::from("/work/a"));
+    draft.add(&Config::default(), work("a"));
     assert_eq!(draft.name, "mine", "a name typed is kept");
-    draft.add(&Config::default(), PathBuf::from("/work/b"));
-    draft.add(&Config::default(), PathBuf::from("/work/b"));
-    assert_eq!(
-        draft.folders,
-        [PathBuf::from("/work/a"), PathBuf::from("/work/b")]
-    );
+    draft.add(&Config::default(), work("b"));
+    draft.add(&Config::default(), work("b"));
+    assert_eq!(draft.folders, [work("a"), work("b")]);
 
     let mut empty = Draft::default();
-    empty.add(&Config::default(), PathBuf::from("/work/c"));
+    empty.add(&Config::default(), work("c"));
     assert_eq!(empty.name, "c", "no name typed: the folder's");
 
-    let (lulu, guards) = (Path::new("/work/lulu"), Path::new("/work/guards"));
+    let (lulu, guards) = (&work("lulu"), &work("guards"));
     let mut found = Draft::default();
-    found.add(&defined(lulu, guards), lulu.to_path_buf());
+    found.add(&defined(lulu, guards), lulu.clone());
     assert!(found.editing, "a primary with a record edits it");
     assert_eq!(found.folders.len(), 2);
 }
@@ -81,13 +84,13 @@ fn open_project_cannot_open_until_its_main_folder_is_chosen() {
     let none = Config::default();
     let mut draft = Draft::opening();
     assert!(!draft.can_confirm());
-    draft.choose_main(&none, PathBuf::from("/work/a"));
+    draft.choose_main(&none, work("a"));
     assert!(draft.can_confirm());
     // The other folders and a name are the dialog's; Choose… again starts
     // over with the folder chosen, still Open project's.
-    draft.add(&none, PathBuf::from("/work/b"));
-    draft.choose_main(&none, PathBuf::from("/work/c"));
-    assert_eq!(draft.folders, [PathBuf::from("/work/c")]);
+    draft.add(&none, work("b"));
+    draft.choose_main(&none, work("c"));
+    assert_eq!(draft.folders, [work("c")]);
     assert_eq!(draft.name, "c");
     assert!(draft.opening && !draft.writes_record());
     // Create and Edit are always ready.
@@ -96,18 +99,18 @@ fn open_project_cannot_open_until_its_main_folder_is_chosen() {
 
 #[test]
 fn the_primary_cannot_be_removed_and_the_others_can() {
-    let mut draft = Draft::of(&Config::default(), Path::new("/work/a"));
-    draft.add(&Config::default(), PathBuf::from("/work/b"));
+    let mut draft = Draft::of(&Config::default(), &work("a"));
+    draft.add(&Config::default(), work("b"));
     draft.remove(0);
     draft.remove(5);
     assert_eq!(draft.folders.len(), 2);
     draft.remove(1);
-    assert_eq!(draft.folders, [PathBuf::from("/work/a")]);
+    assert_eq!(draft.folders, [work("a")]);
 }
 
 #[test]
 fn only_a_change_of_folders_changes_what_new_sessions_get() {
-    let (lulu, guards) = (Path::new("/work/lulu"), Path::new("/work/guards"));
+    let (lulu, guards) = (&work("lulu"), &work("guards"));
     let mut renamed = Draft::of(&defined(lulu, guards), lulu);
     renamed.name = "lulu, renamed".to_string();
     assert!(!renamed.folders_changed(), "a rename alone");
@@ -122,7 +125,7 @@ fn only_a_change_of_folders_changes_what_new_sessions_get() {
 
 #[test]
 fn a_refusal_is_said_in_the_sdks_words_and_a_change_clears_it() {
-    let mut draft = Draft::of(&Config::default(), Path::new("/work/a"));
+    let mut draft = Draft::of(&Config::default(), &work("a"));
     draft.name = "  ".to_string();
     let mut config = Config::default();
     let refused = agent::project::set(&mut config, draft.record()).unwrap_err();
@@ -132,7 +135,7 @@ fn a_refusal_is_said_in_the_sdks_words_and_a_change_clears_it() {
         Some("The project is not saved: it has no name.")
     );
     assert!(config.projects.is_empty());
-    draft.add(&Config::default(), PathBuf::from("/work/b"));
+    draft.add(&Config::default(), work("b"));
     assert_eq!(draft.error, None);
 }
 
@@ -146,14 +149,14 @@ fn open_project_writes_a_record_only_when_something_was_changed() {
     assert_eq!((draft.title(), draft.confirm()), ("Open project", "Open"));
     assert!(draft.folders.is_empty() && !draft.editing);
 
-    draft.add(&none, PathBuf::from("/work/coco-mcp"));
+    draft.add(&none, work("coco-mcp"));
     assert_eq!(draft.name, "coco-mcp", "named after the folder");
     assert!(draft.opening, "still the Open dialog");
     assert!(!draft.writes_record(), "the folder alone: nothing written");
 
     // A folder added: the record is written.
     let mut more = draft.clone();
-    more.add(&none, PathBuf::from("/work/guards"));
+    more.add(&none, work("guards"));
     assert!(more.writes_record());
     // A name given, one folder.
     let mut named = draft.clone();
@@ -166,18 +169,18 @@ fn open_project_writes_a_record_only_when_something_was_changed() {
 
     // A primary that has a record: filled in, Open's button, and written
     // only for a change.
-    let (lulu, guards) = (Path::new("/work/lulu"), Path::new("/work/guards"));
+    let (lulu, guards) = (&work("lulu"), &work("guards"));
     let mut found = Draft::opening();
-    found.add(&defined(lulu, guards), lulu.to_path_buf());
+    found.add(&defined(lulu, guards), lulu.clone());
     assert!(found.editing && found.opening);
     assert_eq!(found.name, "lulu");
-    assert_eq!(found.folders, [lulu, guards]);
+    assert_eq!(found.folders, [lulu.as_path(), guards.as_path()]);
     assert_eq!((found.title(), found.confirm()), ("Open project", "Open"));
     assert!(!found.writes_record());
     found.remove(1);
     assert!(found.writes_record(), "a folder taken off");
 
     // Create and Edit always write.
-    assert!(Draft::of(&none, Path::new("/work/x")).writes_record());
+    assert!(Draft::of(&none, &work("x")).writes_record());
     assert!(Draft::of(&defined(lulu, guards), lulu).writes_record());
 }

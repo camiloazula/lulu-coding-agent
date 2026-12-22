@@ -42,17 +42,19 @@ mod common;
 use std::path::Path;
 use std::time::Duration;
 
+use agent::capabilities_core::workspace_fs::slash_spelled;
 use common::fake_openai::{home_with, FakeOpenAi};
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// The system message's bytes, with the workspace path as [`WORKSPACE`].
-const SYSTEM_BYTES: usize = 4_759;
+/// Windows adds the line that says `bash` is Git Bash there.
+const SYSTEM_BYTES: usize = 4_759 + if cfg!(windows) { 100 } else { 0 };
 /// The tool-search note's bytes, inside the system message: the hidden tools
 /// by name.
 const NOTE_BYTES: usize = 491;
 /// The `tools` array's bytes, as compact JSON: the advertised schemas.
-const TOOLS_BYTES: usize = 5_200;
+const TOOLS_BYTES: usize = 5_162;
 /// How far a part may move from its constant, either way, before this fails.
 const MARGIN_PERCENT: usize = 1;
 
@@ -123,7 +125,7 @@ async fn first_request() -> Floor {
     .expect("write the guide");
     let run = tokio::process::Command::new(env!("CARGO_BIN_EXE_lulu"))
         .args(["-1", "read the guide"])
-        .env("HOME", home.path())
+        .envs(common::home_env(home.path()))
         .env("LULU_KEYRING", "memory")
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")
@@ -151,10 +153,11 @@ async fn first_request() -> Floor {
 
 /// `system` with the workspace's path, as lulu found it, written [`WORKSPACE`].
 fn normalise_workspace(system: &str, workspace: &Path) -> String {
-    let canonical = workspace.canonicalize().expect("the workspace's real path");
+    let canonical = dunce::canonicalize(workspace).expect("the workspace's real path");
     let mut out = system.to_string();
     for path in [canonical.as_path(), workspace] {
-        out = out.replace(&*path.to_string_lossy(), WORKSPACE);
+        // As the prompt spells a folder: with `/` on Windows too.
+        out = out.replace(&slash_spelled(path), WORKSPACE);
     }
     assert!(
         out.contains(&format!("Working directory: {WORKSPACE}")),

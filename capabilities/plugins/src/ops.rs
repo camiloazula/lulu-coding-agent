@@ -26,6 +26,7 @@ use crate::plugin::{Discovered, Found, Scope};
 use crate::skill_roots::session_skill_roots_in;
 use crate::status::{state_of, PluginState};
 use crate::trust::{content_hash, hash_pinned};
+use capabilities_core::workspace_fs::slash_spelled;
 use capabilities_core::PluginSkillRoot;
 
 /// What `/plugins` was asked.
@@ -233,7 +234,12 @@ impl Removal {
             return PluginFormNext::Refuse(error.to_string());
         }
         let skills_before = place.skill_names(place.config);
-        if let Err(error) = std::fs::remove_dir_all(&self.dir) {
+        // Windows deletes no running program's file, and no folder a program
+        // runs in: the plugin's servers end first.
+        if cfg!(windows) {
+            capabilities_core::stop_programs_in(&self.dir);
+        }
+        if let Err(error) = delete_folder(&self.dir, &self.name) {
             return PluginFormNext::Refuse(format!("Not removed: {error}."));
         }
         // What a check found was of the folder that is gone.
@@ -256,6 +262,24 @@ impl Removal {
             changes,
         })
     }
+}
+
+/// Delete the plugin folder `dir`. Windows deletes no folder a program still
+/// runs in (an `async` hook of the plugin may), and a delete that fails half
+/// way can take the manifest, so that no retry finds the plugin. It renames no
+/// such folder either, and a refused rename changes nothing: there the folder
+/// is first renamed to a name discovery skips.
+fn delete_folder(dir: &Path, name: &str) -> std::io::Result<()> {
+    if !cfg!(windows) {
+        return std::fs::remove_dir_all(dir);
+    }
+    let aside = dir.with_file_name(format!(".remove-{name}-{}", std::process::id()));
+    std::fs::rename(dir, &aside)?;
+    // The plugin is gone from its root whatever happens now.
+    if let Err(error) = std::fs::remove_dir_all(&aside) {
+        tracing::warn!(folder = %aside.display(), "a removed plugin's files are left: {error}");
+    }
+    Ok(())
 }
 
 /// What a client asks before it removes a plugin.
@@ -334,15 +358,15 @@ pub fn folder_label(dir: &Path, scope: Scope) -> String {
     if scope == Scope::Project {
         if let Some(workspace) = folder.parent().and_then(Path::parent) {
             if let Ok(relative) = folder.strip_prefix(workspace) {
-                return relative.display().to_string();
+                return slash_spelled(relative);
             }
         }
     }
     match std::env::home_dir()
         .and_then(|home| folder.strip_prefix(home).ok().map(Path::to_path_buf))
     {
-        Some(rest) => Path::new("~").join(rest).display().to_string(),
-        None => folder.display().to_string(),
+        Some(rest) => slash_spelled(&Path::new("~").join(rest)),
+        None => slash_spelled(folder),
     }
 }
 

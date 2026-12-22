@@ -79,7 +79,7 @@ fn impl_violations(workspace: &Workspace, package: &Package) -> Vec<String> {
         .iter()
         .map(|(file, line)| {
             let file = file.strip_prefix(&workspace.root).unwrap_or(file);
-            format!("{}:{line}", file.display())
+            format!("{}:{line}", file.to_string_lossy().replace('\\', "/"))
         })
         .collect::<Vec<_>>();
     let found = if at.is_empty() {

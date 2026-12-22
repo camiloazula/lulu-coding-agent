@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use base64::Engine as _;
+use capabilities_core::workspace_fs::slash_spelled;
 use capabilities_core::{
     Capability, CapabilityContext, MemoryError, SessionLayout, SessionMemory, SessionMeta,
 };
@@ -159,7 +160,7 @@ async fn a_png_block_is_a_file_in_the_session_folder_and_its_path() {
     assert_eq!(blocks.len(), 1, "{envelope}");
     let block = blocks[0];
     let expected = folder.join(".lulu/sessions/s1/images/echo-1.png");
-    assert_eq!(block["path"], expected.display().to_string());
+    assert_eq!(block["path"], slash_spelled(&expected));
     assert_eq!(block["mimeType"], "image/png");
     assert!(
         block["note"].as_str().unwrap().contains("describe_image"),
@@ -188,10 +189,7 @@ async fn a_png_block_is_a_file_in_the_session_folder_and_its_path() {
     let again = call(&capability, session_ctx(folder), "png").await;
     assert_eq!(
         image_blocks(&again)[0]["path"],
-        folder
-            .join(".lulu/sessions/s1/images/echo-2.png")
-            .display()
-            .to_string()
+        slash_spelled(&folder.join(".lulu/sessions/s1/images/echo-2.png"))
     );
     assert_eq!(files_in(folder).len(), 2);
 }
@@ -211,8 +209,8 @@ async fn each_image_block_is_named_by_its_media_type() {
     assert_eq!(
         paths,
         [
-            images.join("echo-1.png").display().to_string(),
-            images.join("echo-2.jpg").display().to_string(),
+            slash_spelled(&images.join("echo-1.png")),
+            slash_spelled(&images.join("echo-2.jpg")),
         ]
     );
 }

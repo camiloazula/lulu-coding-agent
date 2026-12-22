@@ -1,6 +1,6 @@
 //! The shell line's tests: words, pipelines, redirects, writes, scratch and commands.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::{
     shell_line_redirects_to_file, shell_line_words, sole_plain_command, ShellLine, ShellScope,
@@ -11,6 +11,11 @@ mod tokens;
 /// [`super::shell_line_writes_file`] with no workspace known.
 fn shell_line_writes_file(line: &str) -> bool {
     super::shell_line_writes_file(line, ShellScope::NONE)
+}
+
+/// `path` as a bash line spells it: `\` is an escape there.
+fn in_line(path: &Path) -> String {
+    path.display().to_string().replace('\\', "/")
 }
 
 /// The raw words keep the quotes and escapes of the line, one for each
@@ -246,7 +251,7 @@ fn a_descriptor_move_is_not_a_file() {
 #[test]
 fn scratch_folders_are_not_the_workspace() {
     let temp = std::env::temp_dir().join("lulu-scratch-check");
-    let in_temp = format!("grep -rn foo . > {}", temp.display());
+    let in_temp = format!("grep -rn foo . > {}", in_line(&temp));
     for line in [
         "grep -rn foo . > /tmp/g.txt && cat /tmp/g.txt",
         "ls > /tmp/x",
@@ -287,7 +292,7 @@ fn a_target_inside_the_workspace_is_never_scratch() {
     let dir = tempfile::tempdir().unwrap();
     // The workspace lives in the temp folder: scratch by place.
     let given: PathBuf = dir.path().to_path_buf();
-    let canonical = given.canonicalize().unwrap();
+    let canonical = dunce::canonicalize(&given).unwrap();
     let sibling = tempfile::tempdir().unwrap();
     for root in [&given, &canonical] {
         let roots = [root.clone()];
@@ -296,19 +301,19 @@ fn a_target_inside_the_workspace_is_never_scratch() {
             cwd: Some(root.as_path()),
         };
         for spelled in [&given, &canonical] {
-            let inside = format!("cat > {}/main.c << 'EOF'\nint x;\nEOF", spelled.display());
+            let inside = format!("cat > {}/main.c << 'EOF'\nint x;\nEOF", in_line(spelled));
             assert!(super::shell_line_writes_file(&inside, scope), "{inside}");
             // A file not yet there, in a folder not yet there.
-            let deep = format!("ls > {}/new/dir/x", spelled.display());
+            let deep = format!("ls > {}/new/dir/x", in_line(spelled));
             assert!(super::shell_line_writes_file(&deep, scope), "{deep}");
             // The root itself is not a file to write, nor scratch.
             assert!(super::shell_line_writes_file(
-                &format!("ls > {}", spelled.display()),
+                &format!("ls > {}", in_line(spelled)),
                 scope
             ));
         }
         // Another folder of the temp folder is scratch still.
-        let elsewhere = format!("ls > {}/x", sibling.path().display());
+        let elsewhere = format!("ls > {}/x", in_line(sibling.path()));
         assert!(
             !super::shell_line_writes_file(&elsewhere, scope),
             "{elsewhere}"
@@ -328,7 +333,7 @@ fn a_target_inside_the_workspace_is_never_scratch() {
     }
     // With no workspace known, nothing is inside it: the same line is
     // scratch, which is why callers pass the roots.
-    let inside = format!("ls > {}/main.c", given.display());
+    let inside = format!("ls > {}/main.c", in_line(&given));
     assert!(!super::shell_line_writes_file(&inside, ShellScope::NONE));
     // A shell in a scratch folder that is not the workspace: a relative
     // target is scratch.
@@ -341,6 +346,39 @@ fn a_target_inside_the_workspace_is_never_scratch() {
         "ls > /work/app/out.txt",
         outside
     ));
+}
+
+// Git Bash's `/tmp` is the temp folder: only Windows has two names for it.
+#[cfg(windows)]
+#[test]
+fn a_workspace_in_the_temp_folder_is_no_scratch_as_git_bashs_tmp() {
+    let dir = tempfile::tempdir().unwrap();
+    let roots = [dir.path().to_path_buf()];
+    let scope = ShellScope {
+        roots: &roots,
+        cwd: Some(dir.path()),
+    };
+    let name = dir.path().file_name().unwrap().to_str().unwrap();
+    let inside = format!("ls > /tmp/{name}/main.c");
+    assert!(super::shell_line_writes_file(&inside, scope), "{inside}");
+    assert!(!super::shell_line_writes_file(
+        "ls > /tmp/lulu-elsewhere/x",
+        scope
+    ));
+}
+
+// A share is not looked at before the call is asked. `\\.\C:\…` is the temp
+// folder by its device spelling: asking the disk about it would find it
+// scratch.
+#[cfg(windows)]
+#[test]
+fn a_share_or_a_device_is_not_looked_at() {
+    let temp = std::env::temp_dir()
+        .display()
+        .to_string()
+        .replace('\\', "/");
+    let device = format!("ls > //./{}/lulu-x", temp.trim_end_matches('/'));
+    assert!(shell_line_writes_file(&device), "{device}");
 }
 
 /// A heredoc's body is text for the program, never scanned: a `>` or a

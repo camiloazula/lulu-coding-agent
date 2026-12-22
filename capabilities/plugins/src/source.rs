@@ -11,6 +11,8 @@ use std::path::{Component, Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
+use capabilities_core::program_path::no_window;
+
 use crate::manifest::valid_name;
 use crate::trust::{MAX_HASHED_BYTES, MAX_HASHED_ENTRIES};
 
@@ -223,6 +225,7 @@ pub fn clone_shallow(url: &str, git_ref: Option<&str>, dest: &Path) -> Result<()
         return Err(SourceError::CloneDash);
     }
     let mut command = Command::new("git");
+    no_window(&mut command);
     command.args([
         "-c",
         "advice.detachedHead=false",

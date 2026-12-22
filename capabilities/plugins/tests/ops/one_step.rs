@@ -204,6 +204,38 @@ async fn remove_takes_the_three_parts_with_the_folder() {
         .await;
 }
 
+/// What a removal does on Windows before it deletes a folder, asked here on
+/// every platform: the servers that run from the folder are closed, and no
+/// other plugin's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stopping_a_folders_programs_closes_that_plugins_server_alone() {
+    let fixture = Fx::new();
+    let folder = fixture.full_plugin(false, "bundle");
+    fixture.full_plugin(false, "other");
+    let _bundle = fixture.build(&config());
+    fixture.settled();
+    let connected = || -> Vec<(String, bool)> {
+        fixture
+            .mcp
+            .server_statuses()
+            .into_iter()
+            .map(|server| (server.id, server.connected))
+            .collect()
+    };
+    let server = |plugin: &str, up: bool| (format!("{plugin}/local"), up);
+    assert_eq!(connected(), [server("bundle", true), server("other", true)]);
+
+    capabilities_core::stop_programs_in(&folder);
+    assert_eq!(
+        connected(),
+        [server("bundle", false), server("other", true)]
+    );
+    fixture
+        .mcp
+        .shutdown(capabilities_core::SessionEndReason::AgentShutdown)
+        .await;
+}
+
 /// The capability's own `/plugins` (a run with no client of its own) lists
 /// the plugins and reloads; the forms that change one are the clients'.
 #[tokio::test]

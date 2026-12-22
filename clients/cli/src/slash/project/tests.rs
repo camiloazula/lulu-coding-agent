@@ -80,7 +80,7 @@ fn add_saves_a_record_to_the_users_config_only_and_says_to_restart() {
         projects[0].folders,
         [
             app_dir.path().to_path_buf(),
-            lib.path().canonicalize().unwrap()
+            dunce::canonicalize(lib.path()).unwrap()
         ]
     );
     // The in-memory configs hold it too, and the repository's file is not made.
@@ -92,11 +92,14 @@ fn add_saves_a_record_to_the_users_config_only_and_says_to_restart() {
     // `/project` now shows the saved folders and, differing, those in effect.
     project(&mut app, "");
     let (_, shown) = last(&app);
+    // Under the home folder, as a temporary folder is on Windows, it shows
+    // `~`.
+    let source = agent::present::folder(
+        &dunce::canonicalize(lib.path()).unwrap(),
+        std::env::home_dir().as_deref(),
+    );
     assert!(
-        shown.contains(&format!(
-            "Source folders: {}",
-            lib.path().canonicalize().unwrap().display()
-        )),
+        shown.contains(&format!("Source folders: {source}")),
         "{shown}"
     );
     assert!(shown.contains("In effect in this session:"), "{shown}");
@@ -146,7 +149,7 @@ fn a_save_keeps_what_another_process_wrote_to_the_projects_meanwhile() {
         .iter()
         .find(|listed_project| listed_project.folders[0] == app_dir.path())
         .expect("this folder's record");
-    assert_eq!(mine.folders[1], lib.path().canonicalize().unwrap());
+    assert_eq!(mine.folders[1], dunce::canonicalize(lib.path()).unwrap());
 }
 
 #[test]
@@ -216,7 +219,7 @@ fn remove_keeps_the_project_and_its_other_folders() {
         projects[0].folders,
         [
             dirs[0].path().to_path_buf(),
-            dirs[2].path().canonicalize().unwrap()
+            dunce::canonicalize(dirs[2].path()).unwrap()
         ]
     );
 }
@@ -250,14 +253,31 @@ fn new_in_a_worktree_makes_the_owning_primary_the_projects_primary() {
 
 #[test]
 fn a_leading_tilde_is_the_home_folder() {
-    let home = Path::new("/home/me");
+    let home = Path::new(if cfg!(windows) {
+        r"C:\Users\me"
+    } else {
+        "/home/me"
+    });
+    let lib = home.join("lib").display().to_string();
     assert_eq!(
         with_home(ProjectRequest::Add("~/lib".to_string()), Some(home)),
-        ProjectRequest::Add("/home/me/lib".to_string())
+        ProjectRequest::Add(lib.clone())
+    );
+    // More separators after the `~` are the same folder, not one at the top.
+    assert_eq!(
+        with_home(ProjectRequest::Add("~//lib".to_string()), Some(home)),
+        ProjectRequest::Add(lib.clone())
+    );
+    // A `\` after the `~` separates on Windows and is a name's character
+    // elsewhere.
+    let typed = r"~\lib".to_string();
+    assert_eq!(
+        with_home(ProjectRequest::Add(typed.clone()), Some(home)),
+        ProjectRequest::Add(if cfg!(windows) { lib } else { typed })
     );
     assert_eq!(
         with_home(ProjectRequest::Remove("~".to_string()), Some(home)),
-        ProjectRequest::Remove("/home/me".to_string())
+        ProjectRequest::Remove(home.display().to_string())
     );
     for untouched in ["~lib", "lib/~", "/a/~/b"] {
         assert_eq!(

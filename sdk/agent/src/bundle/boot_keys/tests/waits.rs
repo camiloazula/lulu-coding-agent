@@ -77,7 +77,7 @@ fn the_default_home_has_a_service_named_after_its_path() {
     let root = tempfile::tempdir().expect("a temp dir");
     let default_home = root.path().join("real").join(".lulu");
     std::fs::create_dir_all(&default_home).unwrap();
-    let canonical = std::fs::canonicalize(&default_home).unwrap();
+    let canonical = dunce::canonicalize(&default_home).unwrap();
     let expected = format!("{DEFAULT_SERVICE}:{}", canonical.display());
     assert_eq!(service_for_home(&default_home), expected);
     assert_eq!(

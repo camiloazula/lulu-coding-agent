@@ -130,7 +130,8 @@ repository, under MIT or Apache-2.0.
   for it. With a local model, your code stays on your machine unless a tool or a
   command the model runs sends it out ([what leaves](SECURITY.md#what-leaves-your-machine)).
 - **You hold the gate.** Choose when LULU asks before it edits or runs
-  something. On macOS and Linux its commands run in an OS sandbox
+  something. On macOS and Linux its commands run in an OS sandbox; on Windows
+  there is none, so the gate is all that holds them
   ([what is guaranteed](SECURITY.md)).
 
 ## Install
@@ -158,6 +159,9 @@ Then run `lulu` or `lulu-app` in a project:
    guards find safe and asks about the rest.
 4. Type a request. In the terminal, `?` lists every key and command.
 
+On Windows, also install [Git for Windows](https://gitforwindows.org): LULU runs
+commands with [its `bash`](docs/configuration.md#the-shell).
+
 On Linux the app needs the system libraries that the `apt-get install` line in
 [`ci.yml`](.github/workflows/ci.yml) names. On a Mac,
 [`just bundle`](CONTRIBUTING.md#the-app-bundle) builds `Lulu.app` from a clone,
@@ -169,7 +173,7 @@ for the Dock and for notifications.
 | --- | --- | --- |
 | macOS | yes | yes |
 | Linux | yes | builds and opens, tested mostly on macOS |
-| Windows | builds, but cannot run commands ([#924](https://github.com/camiloazula/lulu-coding-agent/issues/924)) | builds, not tested |
+| Windows | yes, with Git for Windows and no OS sandbox | builds and passes its tests, not tried by hand |
 
 ## Learn more
 

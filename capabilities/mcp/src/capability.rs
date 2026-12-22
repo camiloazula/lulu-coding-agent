@@ -61,7 +61,7 @@ impl Default for McpCapability {
     fn default() -> Self {
         Self {
             published: Published::default(),
-            manager: Arc::new(McpServers::new()),
+            manager: McpServers::shared(),
             max_image_bytes: Arc::new(AtomicU64::new(DEFAULT_MAX_IMAGE_BYTES)),
         }
     }

@@ -25,6 +25,27 @@ pub(crate) fn home_dir() -> tempfile::TempDir {
     tempfile::TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).expect("a home under target")
 }
 
+/// The variables that make `home` the home of a child: `HOME`, which Unix
+/// reads, and `USERPROFILE`, which Windows does.
+pub(crate) fn home_env(home: &Path) -> [(&'static str, &Path); 2] {
+    [("HOME", home), ("USERPROFILE", home)]
+}
+
+/// A workspace folder's name with a terminal control sequence in it, where the
+/// platform allows one: Windows names no file with a control character.
+pub(crate) const HOSTILE_REPOSITORY: &str = if cfg!(windows) {
+    "repo[31mred"
+} else {
+    "repo\u{1b}[31mred"
+};
+
+/// A config file in its `.lulu` folder, as this platform's notices spell it.
+pub(crate) const LULU_CONFIG: &str = if cfg!(windows) {
+    r".lulu\config.yaml"
+} else {
+    ".lulu/config.yaml"
+};
+
 /// Copy `from` (a file or a directory, without build output) to `to`.
 pub(crate) fn copy_tree(from: &Path, to: &Path) {
     if from.is_file() {

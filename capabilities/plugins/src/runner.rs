@@ -16,8 +16,8 @@
 //! reading the plugin's folder, writing its data folder, with no network. A
 //! sandbox that cannot be applied runs nothing, and the hook fails safe.
 //!
-//! Each hook process leads a process group of its own, and the whole group is
-//! killed when the run ends, however it ends: a program that started another
+//! Each hook process has a group of its own (a job object on Windows), and the
+//! whole group is killed when the run ends, however it ends: a program that started another
 //! and exited leaves nothing behind, and a child that keeps the output pipe
 //! open cannot outlive the timeout.
 
@@ -28,8 +28,9 @@ use std::time::Duration;
 
 use capabilities_core::plugin_wire::{DescribeReply, HookPoint, HookRequest};
 use capabilities_core::process::{
-    own_process_group, process_group_id, terminate_and_reap, KillGroupOnDrop,
+    spawn_group_leader, spawn_grouped, terminate_and_reap, KillGroupOnDrop, ProcessGroup,
 };
+use capabilities_core::program_path::{no_current_folder_search, program_file, program_to_start};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
@@ -194,7 +195,9 @@ where
 }
 
 /// Resolve `command[0]`: a `./`-relative path against the plugin folder, with
-/// links followed, refused when it leaves the folder; a bare name as it is.
+/// links followed, refused when it leaves the folder; a bare name as it is. On
+/// Windows `./hook` is `hook.exe` when only that is there, and a bare name is
+/// the file `PATH` holds for it.
 fn resolve_program(spec: &HookSpec, dir: &Path) -> Result<OsString, ProgramError> {
     let program = spec.command.first().ok_or(ProgramError::Empty)?;
     if spec.command_outside_root {
@@ -203,18 +206,16 @@ fn resolve_program(spec: &HookSpec, dir: &Path) -> Result<OsString, ProgramError
         });
     }
     let Some(relative) = program.strip_prefix("./") else {
-        return Ok(OsString::from(program));
+        let path = std::env::var_os("PATH");
+        return Ok(program_to_start(program, path.as_deref()));
     };
-    let root = dir
-        .canonicalize()
-        .map_err(|error| ProgramError::FolderUnreadable { error })?;
-    let path = root.join(relative);
-    let resolved = path
-        .canonicalize()
-        .map_err(|error| ProgramError::Unresolved {
-            program: program.clone(),
-            error,
-        })?;
+    let root =
+        dunce::canonicalize(dir).map_err(|error| ProgramError::FolderUnreadable { error })?;
+    let path = root.join(program_file(&root, relative));
+    let resolved = dunce::canonicalize(&path).map_err(|error| ProgramError::Unresolved {
+        program: program.clone(),
+        error,
+    })?;
     if !resolved.starts_with(&root) {
         return Err(ProgramError::ResolvesOutside {
             program: program.clone(),
@@ -303,11 +304,6 @@ fn prepare(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    // The launcher leads a session of its own (`setsid`, which a group
-    // leader may not call), whose group is its pid all the same.
-    if launch.is_none() {
-        own_process_group(&mut command);
-    }
     for name in scrubbed_names(std::env::vars_os().map(|(name, _)| name), &ctx.secret_env) {
         command.env_remove(name);
     }
@@ -329,6 +325,7 @@ fn prepare(
         .env("LULU_HOOK", method)
         .env("PLUGIN_ROOT", &ctx.dir)
         .env("PLUGIN_DATA", &ctx.data_dir);
+    no_current_folder_search(command.as_std_mut());
     if let Some(launch) = &launch {
         launch.arm(&mut command);
     }
@@ -498,6 +495,20 @@ async fn converse(child: &mut Child, line: String) -> Result<Vec<u8>, Reason> {
     }
 }
 
+/// Spawn the hook's `command` in a group of its own. The launcher leads a
+/// session of its own (`setsid`, which a group leader may not call), whose
+/// group is its pid all the same.
+fn spawn_hook(
+    command: &mut Command,
+    launch: Option<&Launch>,
+) -> std::io::Result<(Child, Option<ProcessGroup>)> {
+    if launch.is_some() {
+        spawn_group_leader(command)
+    } else {
+        spawn_grouped(command)
+    }
+}
+
 /// Start `prepared`, drain its stderr, and run the conversation under
 /// `timeout`. When this returns, or is dropped, the child and every process
 /// it started are dead, and the child is reaped.
@@ -512,17 +523,16 @@ async fn run_conversation<R: DeserializeOwned>(
         line,
         launch,
     } = prepared;
-    let mut child = match command.spawn() {
-        Ok(child) => child,
+    let (mut child, group) = match spawn_hook(&mut command, launch.as_ref()) {
+        Ok(spawned) => spawned,
         Err(error) => {
             tracing::debug!(plugin = %ctx.plugin, hook = %method, "spawn failed: {error}");
             return HookOutcome::Failed(Reason::Spawn);
         }
     };
-    let group = process_group_id(&child);
     // A dropped run (a cancelled turn) kills the group too; `kill_on_drop`
     // ends the child itself.
-    let mut guard = KillGroupOnDrop::new(group);
+    let mut guard = KillGroupOnDrop::new(group.clone());
     if let Some(stderr) = child.stderr.take() {
         tokio::spawn(drain_to_log(
             stderr,
@@ -540,7 +550,7 @@ async fn run_conversation<R: DeserializeOwned>(
     // group is signalled by an id the system could in theory hand out again;
     // it does not while any process of the group lives, and a new group
     // leader would need that very id within these microseconds.
-    terminate_and_reap(&mut child, group).await;
+    terminate_and_reap(&mut child, group.as_ref()).await;
     guard.disarm();
     match result {
         Ok(stdout) => validate(&stdout),

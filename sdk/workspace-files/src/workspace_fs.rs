@@ -15,9 +15,9 @@ mod walk;
 pub use git::{git_core_config, nested_worktrees, GitCoreConfig, LinkedWorktrees};
 pub use locked_jsonl::{append_jsonl_locked, LockedJsonlOptions, LockedJsonlOutcome};
 pub use path::{
-    normalize_absolute, resolve_candidate_anywhere, resolve_existing, resolve_existing_anywhere,
-    resolve_workspace_candidate, tool_path, workspace_root_for, ResolvedWorkspacePath,
-    ToolSpelling,
+    is_share_or_device, is_unasked_share, normalize_absolute, resolve_candidate_anywhere,
+    resolve_existing, resolve_existing_anywhere, resolve_workspace_candidate, slash_spelled,
+    tool_path, workspace_root_for, ResolvedWorkspacePath, ToolSpelling,
 };
 pub use walk::{walk_nofollow, WalkEntry, WalkEntryKind, WalkOptions, WorkspaceWalk};
 
@@ -33,7 +33,24 @@ fn validate_workspace(workspace: &Path, label: &str) -> std::io::Result<PathBuf>
             _ => "workspace must be absolute",
         }));
     }
-    workspace.canonicalize()
+    dunce::canonicalize(workspace)
+}
+
+/// Whether `place` lies under `root` ([`rest_under`]).
+fn lands_under(place: &Path, root: &Path) -> bool {
+    rest_under(place, root).is_some()
+}
+
+/// What of `place` is below `root`, both as [`dunce::canonicalize`] names
+/// them; `None` when it is not under it. On Windows a place too long for the
+/// plain spelling keeps its `\\?\` while its root has none, so the root is
+/// tried with it too.
+fn rest_under<'place>(place: &'place Path, root: &Path) -> Option<&'place Path> {
+    place.strip_prefix(root).ok().or_else(|| {
+        let mut verbatim = std::ffi::OsString::from(r"\\?\");
+        verbatim.push(root);
+        place.strip_prefix(verbatim).ok()
+    })
 }
 
 fn validate_relative(relative: &Path, label: &str) -> std::io::Result<()> {
@@ -157,15 +174,72 @@ fn tighten_private_dir(path: &Path) {
     let _ = path;
 }
 
-/// Add `O_NOFOLLOW` to a standard open options value on Unix.
+/// Make `options` open a link itself, never the file it names: `O_NOFOLLOW`
+/// on Unix, where the open then fails, and `FILE_FLAG_OPEN_REPARSE_POINT` on
+/// Windows, where it gives a handle on the link. That handle is no regular
+/// file, so whoever opens a file that may be there asks that of the handle.
 pub fn set_nofollow(options: &mut std::fs::OpenOptions) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt as _;
         options.custom_flags(libc::O_NOFOLLOW);
     }
-    #[cfg(not(unix))]
-    let _ = options;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+}
+
+/// Open `path` with `options`, never following a link that is its last part.
+///
+/// On Windows the flag that does so ([`set_nofollow`]) also opens any other
+/// reparse point as itself: a file `OneDrive` keeps in the cloud, or one NTFS
+/// deduplicated, whose content is not behind that handle. Such a file is
+/// opened again as any program opens it, and taken only if it is the file the
+/// first handle is on. `options` must not truncate: the file is not known to be
+/// the right one until this returns.
+fn open_nofollow(path: &Path, mut options: std::fs::OpenOptions) -> std::io::Result<std::fs::File> {
+    #[cfg(windows)]
+    let followed = {
+        let mut followed = options.clone();
+        followed.create(false).create_new(false);
+        followed
+    };
+    set_nofollow(&mut options);
+    let file = options.open(path)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+
+        let metadata = file.metadata()?;
+        if content_is_elsewhere(
+            metadata.file_attributes(),
+            metadata.file_type().is_symlink(),
+        ) {
+            let through = followed.open(path)?;
+            if same_file::Handle::from_file(through.try_clone()?)?
+                != same_file::Handle::from_file(file)?
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    format!("workspace target changed while opened: {}", path.display()),
+                ));
+            }
+            return Ok(through);
+        }
+    }
+    Ok(file)
+}
+
+/// Whether a handle opened as itself, with these Windows `attributes`, holds
+/// less than the file: a reparse point (`0x400`) that is not a link (a symlink
+/// or a junction, which `is_link` says).
+#[cfg(any(windows, test))]
+const fn content_is_elsewhere(attributes: u32, is_link: bool) -> bool {
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+    attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 && !is_link
 }
 
 /// Open an absolute file path for reading, without following a symlink
@@ -191,11 +265,10 @@ pub fn open_or_create_nofollow(path: &Path) -> std::io::Result<std::fs::File> {
 /// only as a regular file.
 fn open_regular_nofollow(
     path: &Path,
-    mut options: std::fs::OpenOptions,
+    options: std::fs::OpenOptions,
 ) -> std::io::Result<std::fs::File> {
     reject_symlink(path, "workspace")?;
-    set_nofollow(&mut options);
-    let file = options.open(path)?;
+    let file = open_nofollow(path, options)?;
     if !file.metadata()?.is_file() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
@@ -260,7 +333,7 @@ pub fn ensure_dir_nofollow(
         }
     }
 
-    if !current.canonicalize()?.starts_with(&canonical_workspace) {
+    if !lands_under(&dunce::canonicalize(&current)?, &canonical_workspace) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
             format!("{label} path resolves outside workspace"),
@@ -306,7 +379,7 @@ pub fn existing_dir_nofollow(
         }
     }
 
-    if !current.canonicalize()?.starts_with(&canonical_workspace) {
+    if !lands_under(&dunce::canonicalize(&current)?, &canonical_workspace) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
             format!("{label} path resolves outside workspace"),
@@ -336,7 +409,7 @@ pub fn list_dir_nofollow(
         if metadata.file_type().is_symlink() || !metadata.is_dir() {
             continue;
         }
-        if !path.canonicalize()?.starts_with(&canonical_workspace) {
+        if !lands_under(&dunce::canonicalize(&path)?, &canonical_workspace) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::PermissionDenied,
                 format!("{label} path resolves outside workspace"),
@@ -369,7 +442,7 @@ pub fn open_file_nofollow(
             )
         })?
     };
-    if !current.canonicalize()?.starts_with(&canonical_workspace) {
+    if !lands_under(&dunce::canonicalize(&current)?, &canonical_workspace) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
             format!("{label} path resolves outside workspace"),
@@ -396,16 +469,16 @@ pub fn write_file_nofollow(path: &Path, content: &[u8], label: &str) -> std::io:
 
     reject_symlink(path, label)?;
     let mut options = std::fs::OpenOptions::new();
-    options.create(true).write(true).truncate(true);
-    set_nofollow(&mut options);
+    options.create(true).write(true).truncate(false);
     set_private_mode(&mut options);
-    let mut file = options.open(path)?;
+    let mut file = open_nofollow(path, options)?;
     if !file.metadata()?.is_file() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             format!("{label} target is not a regular file"),
         ));
     }
+    file.set_len(0)?;
     file.write_all(content)
 }
 

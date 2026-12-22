@@ -1,5 +1,6 @@
 //! The other hook points of a turn and a session: context, tools, results, start and end.
 
+use super::support::alive;
 use super::*;
 
 fn pid_of(path: &Path) -> u32 {
@@ -8,13 +9,6 @@ fn pid_of(path: &Path) -> u32 {
         .trim()
         .parse()
         .unwrap()
-}
-
-fn alive(pid: u32) -> bool {
-    use nix::errno::Errno;
-    use nix::sys::signal::kill;
-    use nix::unistd::Pid;
-    kill(Pid::from_raw(i32::try_from(pid).unwrap()), None) != Err(Errno::ESRCH)
 }
 
 async fn wait_for(path: &Path) {

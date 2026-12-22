@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use capabilities_core::plugin_wire::{HookPoint, HookRequest};
-use capabilities_core::process::{process_group_id, terminate_and_reap, KillGroupOnDrop};
+use capabilities_core::process::{terminate_and_reap, KillGroupOnDrop, ProcessGroup};
 use capabilities_core::RecoverPoisonedLock;
 use serde::Serialize;
 use tokio::process::Child;
@@ -15,7 +15,10 @@ use tokio::task::JoinHandle;
 
 use crate::hooks::HookSpec;
 
-use super::{drain_to_log, feed, prepare, Prepared, Reason, RunContext, ASYNC_LIFETIME, MAX_ASYNC};
+use super::{
+    drain_to_log, feed, prepare, spawn_hook, Prepared, Reason, RunContext, ASYNC_LIFETIME,
+    MAX_ASYNC,
+};
 
 /// What starting an `async` hook came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,8 +109,8 @@ impl AsyncProcesses {
             line,
             launch,
         } = prepared;
-        let mut child = match command.spawn() {
-            Ok(child) => child,
+        let (mut child, group) = match spawn_hook(&mut command, launch.as_ref()) {
+            Ok(spawned) => spawned,
             Err(error) => {
                 tracing::debug!(plugin = %ctx.plugin, hook = %method, "spawn failed: {error}");
                 return failed(Reason::Spawn);
@@ -115,7 +118,7 @@ impl AsyncProcesses {
         };
         // Made before the task, so a task dropped before it ever ran still
         // kills the group.
-        let guard = KillGroupOnDrop::new(process_group_id(&child));
+        let guard = KillGroupOnDrop::new(group.clone());
         let (kill, killed) = oneshot::channel();
         let (plugin, hook) = (ctx.plugin.clone(), method.to_owned());
         // Stderr is read from the start, where a launcher that refused its
@@ -130,7 +133,7 @@ impl AsyncProcesses {
             lifetime,
         };
         let handle = tokio::spawn(async move {
-            supervise(child, guard, watched, killed).await;
+            supervise((child, group), guard, watched, killed).await;
         });
         slots.push(RunningHook { kill, handle });
         AsyncStart::Started
@@ -185,7 +188,7 @@ struct AsyncHook {
 /// started) is killed and the process reaped; a dropped task kills the group
 /// through `guard`.
 async fn supervise(
-    mut child: Child,
+    (mut child, group): (Child, Option<ProcessGroup>),
     mut guard: KillGroupOnDrop,
     watched: AsyncHook,
     killed: oneshot::Receiver<()>,
@@ -196,7 +199,6 @@ async fn supervise(
         hook,
         lifetime,
     } = watched;
-    let group = process_group_id(&child);
     // Stderr was taken by the start, which reads the launcher's refusal.
     if let Some(stdout) = child.stdout.take() {
         tokio::spawn(drain_to_log(stdout, plugin.clone(), hook.clone(), None));
@@ -215,6 +217,6 @@ async fn supervise(
         }
         _ = killed => {}
     }
-    terminate_and_reap(&mut child, group).await;
+    terminate_and_reap(&mut child, group.as_ref()).await;
     guard.disarm();
 }

@@ -79,25 +79,32 @@ fn the_writable_folders_may_be_a_list_or_lines() {
     let dir = tempfile::tempdir().unwrap();
     let file_a = dir.path().join("a");
     std::fs::create_dir(&file_a).unwrap();
-    let listed = with(WRITABLE, json!([file_a.to_str().unwrap(), "/gone"]));
-    assert_eq!(
-        listed.writable,
-        vec![file_a.clone(), PathBuf::from("/gone")]
+    let gone = dir.path().join("gone");
+    let listed = with(
+        WRITABLE,
+        json!([file_a.to_str().unwrap(), gone.to_str().unwrap()]),
     );
+    assert_eq!(listed.writable, vec![file_a.clone(), gone.clone()]);
     assert_eq!(
         listed.usable_writable(),
-        vec![file_a.canonicalize().unwrap()]
+        vec![dunce::canonicalize(&file_a).unwrap()]
     );
-    assert_eq!(listed.skipped_writable(), ["/gone is not a folder"]);
+    assert_eq!(
+        listed.skipped_writable(),
+        [format!("{} is not a folder", gone.display())]
+    );
 }
 
 #[test]
 fn a_writable_folder_that_holds_the_home_protects_nothing_and_is_left_out() {
+    // The disk's root (`/`, or the home's drive) and the home itself.
+    let home = std::env::home_dir();
+    let root = home
+        .as_deref()
+        .and_then(|home| home.ancestors().last())
+        .map(PathBuf::from);
     let settings = Settings {
-        writable: [Some(PathBuf::from("/")), std::env::home_dir()]
-            .into_iter()
-            .flatten()
-            .collect(),
+        writable: [root, home].into_iter().flatten().collect(),
         ..Settings::default()
     };
     assert!(settings.usable_writable().is_empty());

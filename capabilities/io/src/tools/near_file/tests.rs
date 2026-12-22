@@ -1,6 +1,7 @@
 //! The files near a missing one: ranking names, escaping, the Lulu folder, fitting the list.
 
 use super::*;
+use capabilities_core::workspace_fs::slash_spelled;
 
 #[test]
 fn edit_distance_counts_single_character_changes() {
@@ -215,7 +216,7 @@ fn the_hints_cover_every_folder_of_the_project() {
     };
     let there = source.path().join("src/parser.rs");
     assert!(
-        said.contains(&format!("{:?}", there.display().to_string())),
+        said.contains(&format!("{:?}", slash_spelled(&there))),
         "{said}"
     );
     assert!(said.contains("another folder of this project"), "{said}");
@@ -226,11 +227,11 @@ fn the_hints_cover_every_folder_of_the_project() {
         panic!("a hint");
     };
     let near_name = source.path().join("docs/overview_guide.md");
-    assert!(said.contains(&near_name.display().to_string()), "{said}");
+    assert!(said.contains(&slash_spelled(&near_name)), "{said}");
     // It says which folder the name is in, not "that folder".
     assert!(!said.contains("in that folder"), "{said}");
     assert!(
-        said.contains(&source.path().join("docs").display().to_string()),
+        said.contains(&slash_spelled(&source.path().join("docs"))),
         "{said}"
     );
 

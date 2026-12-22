@@ -10,7 +10,7 @@ use std::time::Duration;
 use capabilities_core::jobs::{JobOrigin, JobReport, Output, Phase, ShellProcess};
 use capabilities_core::sandbox::Refusal;
 use capabilities_core::RecoverPoisonedLock;
-use capabilities_core::ShellFlavor;
+use capabilities_core::{ShellFlavor, ShellProgramError};
 
 use super::{CWD_MARKER, PIPE_MARKER};
 use crate::sandbox::Allowed;
@@ -43,6 +43,9 @@ pub(crate) enum SandboxError {
     /// the fix is the person's.
     #[error("{}", .0.why)]
     SandboxUnavailable(Refusal),
+    /// There is no shell to run the command with: nothing ran.
+    #[error(transparent)]
+    NoShell(#[from] ShellProgramError),
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
     #[error("utf-8: {0}")]
@@ -201,6 +204,10 @@ pub(crate) fn parse_trailer(stdout: &str) -> Trailer {
     }
 }
 
+/// How the shell says where it is. Git Bash's `pwd` says `/c/…`, which is no
+/// Windows path; its `pwd -W` says `C:/…`.
+const PWD: &str = if cfg!(windows) { "pwd -W" } else { "pwd" };
+
 /// The shell script that runs `command` and then reports where it ended and,
 /// for a shell that has them, the exit code of each stage of its last
 /// pipeline (`PIPESTATUS` in bash, `pipestatus` in zsh; a plain `sh` has
@@ -223,12 +230,12 @@ pub(crate) fn wrap_script(command: &str, flavor: ShellFlavor) -> String {
         Some(stages) => (
             format!("__rc__=$? __ps__=(\"{stages}\")"),
             format!(
-                "printf \"\\n{CWD_MARKER}%s\\n{PIPE_MARKER}\" \"$(pwd)\"\nprintf '%s ' \"${{__ps__[@]}}\"\nprintf '\\n'"
+                "printf \"\\n{CWD_MARKER}%s\\n{PIPE_MARKER}\" \"$({PWD})\"\nprintf '%s ' \"${{__ps__[@]}}\"\nprintf '\\n'"
             ),
         ),
         None => (
             "__rc__=$?".to_string(),
-            format!("printf \"\\n{CWD_MARKER}%s\\n\" \"$(pwd)\""),
+            format!("printf \"\\n{CWD_MARKER}%s\\n\" \"$({PWD})\""),
         ),
     };
     format!("{command}\n{read}\n{print}\nexit $__rc__")
@@ -249,6 +256,7 @@ pub(crate) fn err_summary(error: &SandboxError) -> &'static str {
         SandboxError::Ambiguous(_) => "ambiguous match",
         SandboxError::PatternNotFound => "pattern not found",
         SandboxError::SandboxUnavailable(_) => "sandbox unavailable",
+        SandboxError::NoShell(_) => "no shell",
         SandboxError::Io(_) => "io error",
         SandboxError::Utf8(_) => "utf-8 decode error",
     }

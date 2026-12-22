@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 
 use milo_guards::Paths;
 
-use super::super::{place, read, RunnerTarget, Text};
+use super::super::{read, unplaced, Place, RunnerTarget, Text};
 use super::lines::{first_string, is_name, literal};
-use super::{Attrs, Body, Justfile, Param, Recipe, Value, MAX_FILES};
+use super::{place_in_file, Attrs, Body, Justfile, Param, Recipe, Value, MAX_FILES};
 
 /// The justfile at `path` and its imports. `Ok(None)` when it is not there
 /// or not text; `Err` with a finding when one is too large to read.
@@ -31,8 +31,10 @@ pub(super) fn load(path: &Path, paths: &Paths) -> Result<Option<Justfile>, Runne
         let Some(base) = from.parent() else {
             continue;
         };
-        let Some(target) = place(&import, base, paths) else {
-            continue;
+        let target = match place_in_file(&import, &Place::At(base.to_path_buf()), paths) {
+            Place::At(target) => target,
+            Place::Unplaced(written) => return Err(unplaced(&written)),
+            Place::WhenRun => continue,
         };
         if !seen.insert(canonical(&target)) {
             continue;
@@ -61,7 +63,7 @@ pub(super) fn load(path: &Path, paths: &Paths) -> Result<Option<Justfile>, Runne
 }
 
 fn canonical(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 fn too_large(path: &Path) -> RunnerTarget {

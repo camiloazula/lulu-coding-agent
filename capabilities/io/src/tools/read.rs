@@ -16,6 +16,7 @@ use crate::state::{
     err_summary, Inner, ReadOutput, SandboxError, MAX_FILE_BYTES, MAX_UNRANGED_READ_BYTES,
 };
 use crate::tools::near_file::{self, Near};
+use crate::tools::tool_errors::drive_hint;
 use capabilities_core::{ToolCode, LISTING_WORD, MAX_SUMMARY_BYTES};
 
 /// Entries a directory listing shows; a bigger directory is `truncated`.
@@ -45,7 +46,7 @@ async fn read_at(
     // The file as a shell line names it: `bash` keeps the directory of an
     // earlier `cd`, so a path relative to the workspace root may not be one
     // there, and an absolute path never reads as an option.
-    let on_disk = inner.resolve(requested).display().to_string();
+    let on_disk = capabilities_core::workspace_fs::slash_spelled(&inner.resolve(requested));
     // Without a range a large file is refused on its size alone, before any
     // byte is read; with a range the whole file is still needed to count
     // lines, under the hard ceiling.
@@ -59,6 +60,10 @@ async fn read_at(
         Ok(output) => output,
         Err(SandboxError::NotFound) => {
             let summary = err_summary(&SandboxError::NotFound);
+            let hint = drive_hint(&path);
+            if !hint.is_empty() {
+                return ToolResponse::error(summary, format!("{}{hint}", SandboxError::NotFound));
+            }
             return match near(inner, requested).await {
                 Some(Near::Twin(twin)) if follow_twin => {
                     read_twin(inner, record, &twin, start_line, end_line).await

@@ -272,6 +272,9 @@ sha2          = { version = "0.11" }
 # matcher. The `ignore` walker (gitignore-respecting tree) lives in capability-io.
 grep-searcher = { version = "0.1" }
 grep-regex    = { version = "0.1" }
+# `canonicalize` without Windows' `\\?\` prefix, which cmd, a child's working
+# folder and a batch file refuse (clippy.toml holds std's out).
+dunce         = { version = "1" }
 # The session index (`sessions`), with SQLite compiled in (`bundled`), so no system library is asked for. Only
 # `bundled`: never `bundled-sqlcipher` (it pulls in OpenSSL, which deny.toml
 # bans) nor `buildtime_bindgen`; the default `cache` is not used.

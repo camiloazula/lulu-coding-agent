@@ -23,6 +23,7 @@ use std::process::{Command, Output, Stdio};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
+mod common;
 #[path = "plugin_cli/harness.rs"]
 mod harness;
 

@@ -16,7 +16,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use capabilities_core::workspace_fs::{self, WalkEntryKind, WalkOptions};
+use capabilities_core::workspace_fs::{
+    self, is_unasked_share, slash_spelled, WalkEntryKind, WalkOptions,
+};
 
 use super::claims::is_test_path;
 use super::shown::{ends_with_components, Shown};
@@ -85,6 +87,11 @@ pub(super) fn citations(text: &str) -> Vec<Citation> {
         let start = text[..colon]
             .rfind(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.' | '/')))
             .map_or(0, |before| before + 1);
+        let start = if cfg!(windows) {
+            with_drive(text, start)
+        } else {
+            start
+        };
         let path = &text[start..colon];
         let Some((first, mut end)) = range_at(text, colon + 1) else {
             continue;
@@ -113,6 +120,21 @@ pub(super) fn citations(text: &str) -> Vec<Citation> {
         at = end;
     }
     found
+}
+
+/// `start`, moved back over a Windows drive (`C:`) when the path there goes
+/// on from it (`C:/ws/a.rs`).
+fn with_drive(text: &str, start: usize) -> usize {
+    match &text.as_bytes()[..start] {
+        [before @ .., letter, b':']
+            if text[start..].starts_with('/')
+                && letter.is_ascii_alphabetic()
+                && !before.last().is_some_and(u8::is_ascii_alphanumeric) =>
+        {
+            start - 2
+        }
+        _ => start,
+    }
 }
 
 /// The `N` or `a-b` at `at`, and where it ends.
@@ -216,6 +238,10 @@ impl<'a> Resolver<'a> {
             shown.sort();
             return Resolved::Shown(shown);
         }
+        // An answer that names a share is not followed there: nobody was asked.
+        if is_unasked_share(Path::new(path), self.roots) {
+            return Resolved::Unknown;
+        }
         if Path::new(path).is_absolute() {
             return if Path::new(path).is_file() {
                 Resolved::Unshown(vec![path.to_string()])
@@ -228,7 +254,7 @@ impl<'a> Resolver<'a> {
             .iter()
             .map(|root| root.join(path))
             .filter(|joined| joined.is_file())
-            .map(|joined| joined.to_string_lossy().into_owned())
+            .map(|joined| slash_spelled(&joined))
             .collect();
         if !direct.is_empty() {
             return Resolved::Unshown(direct);
@@ -317,10 +343,7 @@ impl<'a> Resolver<'a> {
         self.roots
             .iter()
             .find_map(|root| Path::new(path).strip_prefix(root).ok())
-            .map_or_else(
-                || path.to_string(),
-                |rel| rel.to_string_lossy().into_owned(),
-            )
+            .map_or_else(|| path.to_string(), slash_spelled)
     }
 }
 
@@ -368,10 +391,7 @@ fn walk(roots: &[PathBuf], filtered: bool, max: usize) -> Walked {
                 continue;
             };
             if entry.kind == WalkEntryKind::File {
-                files.push((
-                    entry.relative.to_string_lossy().into_owned(),
-                    entry.path.to_string_lossy().into_owned(),
-                ));
+                files.push((slash_spelled(&entry.relative), slash_spelled(&entry.path)));
             }
         }
         if entries >= max {

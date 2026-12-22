@@ -2,11 +2,13 @@
 //! only the environment it is owed, or opening an HTTP server's address.
 
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
+use capabilities_core::program_path::{no_current_folder_search, program_to_start};
 use capabilities_core::RecoverPoisonedLock;
 use rmcp::transport::{
     streamable_http_client::StreamableHttpClientTransportConfig, ConfigureCommandExt,
@@ -118,6 +120,25 @@ pub(crate) async fn connect_client(
     }
 }
 
+/// The `PATH` the server's program is looked for on: the one its config sets,
+/// under any casing as Windows reads it, else lulu's own, which it inherits.
+fn child_path(
+    env: &BTreeMap<String, String>,
+    env_from: &BTreeMap<String, String>,
+) -> Option<OsString> {
+    let named = |key: &str| key.eq_ignore_ascii_case("PATH");
+    env_from
+        .iter()
+        .find(|(key, _)| named(key))
+        .and_then(|(_, source)| std::env::var_os(source))
+        .or_else(|| {
+            env.iter()
+                .find(|(key, _)| named(key))
+                .map(|(_, value)| value.into())
+        })
+        .or_else(|| std::env::var_os("PATH"))
+}
+
 /// What a stdio server's config says of its spawn, borrowed from it.
 struct StdioServer<'a> {
     id: &'a str,
@@ -177,7 +198,7 @@ async fn connect_stdio(
     let entered = span.enter();
     let (args, env) = (&args, &env);
     let program = launched.as_ref().map_or_else(
-        || std::ffi::OsString::from(command),
+        || program_to_start(command, child_path(env, env_from).as_deref()),
         |launched| launched.program.clone().into_os_string(),
     );
     let process = tokio::process::Command::new(program).configure(|process| {
@@ -216,7 +237,10 @@ async fn connect_stdio(
                 process.env(key, value);
             }
         }
+        no_current_folder_search(process.as_std_mut());
     });
+    #[cfg(windows)]
+    let process = one_job(process);
     // Spawn through the builder, NOT `TokioChildProcess::new`: rmcp's
     // builder defaults child stderr to `Stdio::inherit()` and overrides
     // whatever the command was configured with, so a misbehaving server
@@ -263,6 +287,20 @@ async fn connect_stdio(
             ))
         }
     }
+}
+
+/// The server's process put, with all it starts, in one job object: `npx` is a
+/// `cmd.exe` that starts Node, and killing the server must end both. It also
+/// has no console window of its own.
+#[cfg(windows)]
+fn one_job(process: tokio::process::Command) -> process_wrap::tokio::CommandWrap {
+    use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+
+    let mut wrapped = process_wrap::tokio::CommandWrap::from(process);
+    wrapped
+        .wrap(process_wrap::tokio::CreationFlags(CREATE_NO_WINDOW))
+        .wrap(process_wrap::tokio::JobObject);
+    wrapped
 }
 
 /// The arguments, environment and sandbox launch a stdio server starts
@@ -505,5 +543,27 @@ async fn drain_child_stderr(
         // "invalid key ..."): the log gets the line scrubbed.
         redaction::scrub_text(&mut line);
         tracing::debug!(mcp.command = %command, "mcp server stderr: {line}");
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use capabilities_core::{shell_program, witness::Witness};
+
+    #[tokio::test]
+    async fn killing_a_server_ends_what_it_started() {
+        let mut witness = Witness::bind().await.expect("a port");
+        let mut command = tokio::process::Command::new(shell_program().expect("a shell"));
+        let script = format!("{}\nsleep 60 & echo >&3; wait", witness.line());
+        command.arg("-c").arg(script);
+        let (transport, _) = TokioChildProcess::builder(one_job(command))
+            .spawn()
+            .expect("a server");
+        witness.said().await.expect("the sleep has started");
+
+        drop(transport);
+
+        witness.gone().await.expect("nothing is left");
     }
 }

@@ -12,6 +12,11 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+# `test-support` passes on `shell-jobs`'s `Witness` to the tests above, and
+# gives them the folder link they make (`link_folder`).
+[features]
+test-support = ["shell-jobs/test-support"]
+
 [dependencies]
 integrations      = { path = "../integrations" }
 context-store     = { path = "../context-store" }
@@ -30,6 +35,7 @@ schemars          = { workspace = true }
 tracing           = { workspace = true }
 tokio             = { workspace = true }
 thiserror         = { workspace = true }
+dunce             = { workspace = true }
 # Reads the address a tool follows (the guard crate re-judges it; `url` shows
 # it without its user-info).
 url               = "2"

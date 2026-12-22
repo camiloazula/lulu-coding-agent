@@ -217,9 +217,21 @@ async fn a_rerouted_read_is_the_read_tool_and_a_read_beyond_the_workspace_is_not
     let outside = tempfile::tempdir().expect("a folder beyond the workspace");
     let far = outside.path().join("id_ed25519");
     std::fs::write(&far, "far-key-marker\n").expect("a key beyond the workspace");
+    // On Windows a bash line spells a path with `/` (`\` is an escape there),
+    // and as the disk names it: the temp folder of a runner is given by a
+    // short `RUNNER~1` name, which the guard, reading letters, cannot place
+    // in the temp folder, so the gate would ask.
+    let far = if cfg!(windows) {
+        capabilities_core::guard_paths::canonical(&far)
+            .display()
+            .to_string()
+            .replace('\\', "/")
+    } else {
+        far.display().to_string()
+    };
     let model = ScriptedModel::new(vec![
         call_turn("b1", "bash", &bash_args("cat id_ed25519")),
-        call_turn("b2", "bash", &bash_args(&format!("cat {}", far.display()))),
+        call_turn("b2", "bash", &bash_args(&format!("cat {far}"))),
         text_turn("done"),
     ]);
 

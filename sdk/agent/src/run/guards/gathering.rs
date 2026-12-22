@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use capabilities_core::guard_paths::tool_home;
-use capabilities_core::workspace_fs::tool_path;
+use capabilities_core::workspace_fs::{is_unasked_share, tool_path};
 use capabilities_core::{is_listing, ShellLine, ToolIdentity};
 use serde_json::Value;
 
@@ -120,19 +120,23 @@ fn under(place: &Path, root: &Path) -> Option<PathBuf> {
     if let Ok(rest) = place.strip_prefix(root) {
         return Some(rest.to_path_buf());
     }
-    let root = root.canonicalize().ok()?;
+    let root = dunce::canonicalize(root).ok()?;
     if let Ok(rest) = place.strip_prefix(&root) {
         return Some(rest.to_path_buf());
     }
     // The place spelled by a link: the file system's name for its deepest
-    // folder that exists, and the rest as it is.
+    // folder that exists, and the rest as it is. This is asked before the
+    // call is, so a share is not looked at.
+    if is_unasked_share(place, std::slice::from_ref(&root)) {
+        return None;
+    }
     let mut tail = PathBuf::new();
     let mut head = place;
     loop {
         let name = head.file_name()?;
         tail = Path::new(name).join(tail);
         head = head.parent()?;
-        if let Ok(real) = head.canonicalize() {
+        if let Ok(real) = dunce::canonicalize(head) {
             return real
                 .join(tail)
                 .strip_prefix(&root)

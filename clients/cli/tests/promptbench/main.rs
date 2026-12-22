@@ -37,6 +37,8 @@
     reason = "a manual gate: a failed step should fail it loudly"
 )]
 
+#[path = "../common/mod.rs"]
+mod common;
 mod fixture;
 mod journal;
 mod log;
@@ -163,7 +165,7 @@ impl Sandbox {
     /// A fresh fixture workspace and a home holding the config.
     fn new(settings: &Settings) -> Self {
         let workspace = tempfile::tempdir().expect("a workspace");
-        let root = workspace.path().canonicalize().expect("the workspace");
+        let root = dunce::canonicalize(workspace.path()).expect("the workspace");
         fixture::write_fixture(&root);
         let home = tempfile::tempdir().expect("a home");
         let lulu_home = home.path().join(".lulu");
@@ -201,7 +203,7 @@ fn run_once(task: &Task, settings: &Settings) -> RunResult {
     let child = command
         .args(["--permission-mode", "bypass", "-1", task.prompt])
         .current_dir(root)
-        .env("HOME", home.path())
+        .envs(common::home_env(home.path()))
         // The Keychain is not scoped by HOME: without this the boot would
         // move the throwaway config's key into the developer's real keyring.
         .env("LULU_KEYRING", "memory")

@@ -11,7 +11,7 @@
 use std::path::{Path, PathBuf};
 
 use capabilities_core::guard_paths::resolve_deepest;
-use capabilities_core::workspace_fs::resolve_existing;
+use capabilities_core::workspace_fs::{resolve_existing, slash_spelled};
 use config::{GuideScope, Profile};
 
 /// How the guides of a session are looked for: the profile's file names,
@@ -79,7 +79,7 @@ pub(crate) struct Found {
 /// fatal: the next name still gets its turn. Only the file's metadata is
 /// looked at (a handful of `stat`s), never its text: this runs on every change.
 pub(crate) fn find_in(dir: &Path, rules: Rules) -> Option<Found> {
-    let canonical_dir = std::fs::canonicalize(dir).ok()?;
+    let canonical_dir = dunce::canonicalize(dir).ok()?;
     rules.names().into_iter().find_map(|name| {
         let (real, path) = candidate(dir, &canonical_dir, name)?;
         Some(Found {
@@ -99,7 +99,7 @@ fn candidate(dir: &Path, canonical_dir: &Path, name: &str) -> Option<(String, Pa
         // A link to a file in this folder is that file; to anywhere else, or
         // to nothing, it is no guide (a link out of the workspace could name
         // any file the user can read).
-        let target = std::fs::canonicalize(dir.join(name)).ok()?;
+        let target = dunce::canonicalize(dir.join(name)).ok()?;
         if target.parent()? != canonical_dir {
             return None;
         }
@@ -108,7 +108,7 @@ fn candidate(dir: &Path, canonical_dir: &Path, name: &str) -> Option<(String, Pa
         name.to_string()
     };
     let resolved = resolve_existing(&[dir.to_path_buf()], Some(Path::new(&real))).ok()?;
-    let path = std::fs::canonicalize(&resolved.path).ok()?;
+    let path = dunce::canonicalize(&resolved.path).ok()?;
     let meta = std::fs::symlink_metadata(&path).ok()?;
     if !meta.is_file() || meta.len() == 0 {
         return None;
@@ -134,7 +134,7 @@ pub(crate) fn enabled_folders(workspace_dirs: &[PathBuf], scope: GuideScope) -> 
     };
     let mut folders: Vec<Folder> = Vec::new();
     for (index, dir) in workspace_dirs.iter().take(take).enumerate() {
-        let Ok(dir) = std::fs::canonicalize(dir) else {
+        let Ok(dir) = dunce::canonicalize(dir) else {
             continue;
         };
         if folders.iter().any(|known| known.dir == dir) {
@@ -270,7 +270,7 @@ pub fn guide_files(
             if guide.folder.primary {
                 guide.found.name.clone()
             } else {
-                guide.found.path.display().to_string()
+                slash_spelled(&guide.found.path)
             }
         })
         .collect()
@@ -299,7 +299,7 @@ pub(crate) fn guide_row(
             if guide.folder.primary {
                 guide.found.name.clone()
             } else {
-                guide.found.path.display().to_string()
+                slash_spelled(&guide.found.path)
             }
         })
         .collect();

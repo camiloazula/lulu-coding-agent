@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
 
+use capabilities_core::workspace_fs::slash_spelled;
+
 use super::braces::glob_matches;
 use super::*;
 
@@ -8,7 +10,7 @@ use super::*;
 /// for each, and in each folder a `.git` file pointing back). Returns the
 /// canonical root.
 pub(crate) fn checkout(root: &Path, folders: &[&str]) -> PathBuf {
-    let root = root.canonicalize().unwrap();
+    let root = dunce::canonicalize(root).unwrap();
     let common = root.join(".git");
     std::fs::create_dir_all(common.join("worktrees")).unwrap();
     std::fs::write(common.join("config"), "[core]\n\tbare = false\n").unwrap();
@@ -295,7 +297,12 @@ fn the_sessions_own_checkout_is_never_named() {
     assert!(note.contains("`.claude/worktrees/a`"), "{note}");
     assert!(!note.contains(".lulu"), "{note}");
     // A root that is the main checkout itself, and from it a plain walk.
-    let note = note_in(&format!("grep -rn main {}", root.display()), &own, &session).unwrap();
+    let note = note_in(
+        &format!("grep -rn main {}", slash_spelled(&root)),
+        &own,
+        &session,
+    )
+    .unwrap();
     assert!(!note.contains(".lulu"), "{note}");
     // Nothing else below: nothing to say.
     let alone = tempfile::tempdir().unwrap();
@@ -361,10 +368,10 @@ fn a_root_is_written_as_the_command_wrote_it() {
     assert!(note.contains("-not -path 'src/copies/one/*'"), "{note}");
     let note = note_of("find ./src/ -name x", &root).unwrap();
     assert!(note.contains("-not -path './src/copies/one/*'"), "{note}");
-    let absolute = format!("find {} -name x", root.join("src").display());
+    let absolute = format!("find {} -name x", slash_spelled(&root.join("src")));
     let note = note_of(&absolute, Path::new("/")).unwrap();
     assert!(
-        note.contains(&format!("{}/copies/one", root.join("src").display())),
+        note.contains(&format!("{}/copies/one", slash_spelled(&root.join("src")))),
         "{note}"
     );
 }

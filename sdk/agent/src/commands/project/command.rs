@@ -82,7 +82,7 @@ fn tidy(typed: &str) -> PathBuf {
             other => lexical.push(other.as_os_str()),
         }
     }
-    lexical.canonicalize().unwrap_or(lexical)
+    dunce::canonicalize(&lexical).unwrap_or(lexical)
 }
 
 /// What a request came to.

@@ -84,8 +84,12 @@ fn a_file_that_is_not_readable_yaml_fails_closed_to_the_environment() {
             "{text}"
         );
     }
-    // A file that exists and cannot be read at all (here, a directory).
-    let saved = saved_key_store(&std::env::temp_dir());
+    // A file that exists and cannot be read at all (here, a directory, named
+    // without the separator `temp_dir` ends in: Windows reads that as no file).
+    let folder = unique_path_for_tests();
+    std::fs::create_dir(&folder).unwrap();
+    let saved = saved_key_store(&folder);
+    std::fs::remove_dir(&folder).unwrap();
     assert_eq!(saved.store, KeyStore::Env);
     assert_eq!(saved.problem, Some(SavedKeyStoreProblem::Unreadable));
 }

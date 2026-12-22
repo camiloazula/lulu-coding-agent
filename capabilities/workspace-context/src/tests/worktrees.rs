@@ -1,5 +1,7 @@
 //! The branch line: HEAD, gitdir pointers, linked worktrees and the main checkout.
 
+use capabilities_core::workspace_fs::slash_spelled;
+
 use super::*;
 
 #[test]
@@ -210,7 +212,7 @@ async fn block_of(dir: &Path) -> String {
 #[tokio::test]
 async fn a_session_in_a_worktree_is_told_the_main_checkout() {
     let repo = repo_on("ref: refs/heads/main\n");
-    let main = repo.path().canonicalize().unwrap();
+    let main = dunce::canonicalize(repo.path()).unwrap();
     let worktree = tempfile::tempdir().unwrap();
     let admin = linked_worktree(
         repo.path(),
@@ -220,7 +222,7 @@ async fn a_session_in_a_worktree_is_told_the_main_checkout() {
     );
     let line = format!(
         "- Git worktree of: {} (a separate checkout of the same repository)",
-        main.display()
+        slash_spelled(&main)
     );
     let lines: Vec<String> = block_of(worktree.path())
         .await
@@ -330,7 +332,7 @@ async fn only_a_linked_worktree_of_a_checkout_is_named() {
 #[tokio::test]
 async fn a_worktree_with_a_relative_back_link_is_named() {
     let repo = repo_on("ref: refs/heads/main\n");
-    let main = repo.path().canonicalize().unwrap();
+    let main = dunce::canonicalize(repo.path()).unwrap();
     let worktree = repo.path().join("wt");
     std::fs::create_dir(&worktree).unwrap();
     let admin = linked_worktree(
@@ -342,7 +344,7 @@ async fn a_worktree_with_a_relative_back_link_is_named() {
     std::fs::write(admin.join("gitdir"), "../../../wt/.git\n").unwrap();
     let block = block_of(&worktree).await;
     assert!(
-        block.contains(&format!("- Git worktree of: {} ", main.display())),
+        block.contains(&format!("- Git worktree of: {} ", slash_spelled(&main))),
         "{block}"
     );
 }

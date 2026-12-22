@@ -70,7 +70,7 @@ fn every_home_has_its_own_keyring_service() {
     // The default home is a home like any other: `<home>/.lulu`.
     let default_home = root.path().join("me").join(".lulu");
     std::fs::create_dir_all(&default_home).expect("the default home");
-    let canonical_default = std::fs::canonicalize(&default_home).expect("it exists");
+    let canonical_default = dunce::canonicalize(&default_home).expect("it exists");
     assert_eq!(
         service_for_home(&default_home),
         format!("{DEFAULT_SERVICE}:{}", canonical_default.display())
@@ -78,7 +78,7 @@ fn every_home_has_its_own_keyring_service() {
 
     let real = root.path().join("real-home");
     std::fs::create_dir(&real).expect("a home");
-    let canonical = std::fs::canonicalize(&real).expect("it exists");
+    let canonical = dunce::canonicalize(&real).expect("it exists");
     let expected = format!("{DEFAULT_SERVICE}:{}", canonical.display());
     assert_eq!(service_for_home(&real), expected);
     #[cfg(unix)]
@@ -99,7 +99,7 @@ fn a_home_not_created_yet_has_the_service_it_will_have() {
     let root = tempfile::tempdir().expect("a temp dir");
     let real_parent = root.path().join("real-parent");
     std::fs::create_dir(&real_parent).expect("a parent");
-    let canonical_parent = std::fs::canonicalize(&real_parent).expect("it exists");
+    let canonical_parent = dunce::canonicalize(&real_parent).expect("it exists");
     let expected = format!(
         "{DEFAULT_SERVICE}:{}",
         canonical_parent.join("a").join(".lulu").display()
@@ -146,7 +146,7 @@ fn homes_whose_names_are_not_utf8_get_services_of_their_own() {
     // Under a folder that exists (its canonical spelling is the prefix), whose
     // own name is valid UTF-8.
     let root = tempfile::tempdir().expect("a temp dir");
-    let base = std::fs::canonicalize(root.path()).expect("it exists");
+    let base = dunce::canonicalize(root.path()).expect("it exists");
     let first = base.join(OsStr::from_bytes(b"lulu-\xff-a"));
     let second = base.join(OsStr::from_bytes(b"lulu-\xfe-a"));
     let literal = base.join("lulu-\u{fffd}-a");

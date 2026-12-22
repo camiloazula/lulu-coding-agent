@@ -436,7 +436,7 @@ fn shell_output(block: &Block) -> String {
 /// a folder for each workspace, so two sessions print two folders, and neither
 /// is the one the app was started in (the Finder starts an app in `/`).
 pub(super) fn a_shell_command_runs_in_the_sessions_own_folder(mut cx: HeadlessAppContext) {
-    let started_in = std::env::current_dir().unwrap().canonicalize().unwrap();
+    let started_in = dunce::canonicalize(std::env::current_dir().unwrap()).unwrap();
     for _ in 0..2 {
         let dir = tempfile::tempdir().unwrap();
         let agent = linked(&mut cx, dir.path().to_path_buf());
@@ -452,7 +452,7 @@ pub(super) fn a_shell_command_runs_in_the_sessions_own_folder(mut cx: HeadlessAp
         });
         let block = cx.update(|cx| session_view.read(cx).shell_runs().asking()[0].block.clone());
         let printed = PathBuf::from(shell_output(&block));
-        assert_eq!(printed, dir.path().canonicalize().unwrap());
+        assert_eq!(printed, dunce::canonicalize(dir.path()).unwrap());
         assert_ne!(printed, started_in, "not the folder the app started in");
     }
 }

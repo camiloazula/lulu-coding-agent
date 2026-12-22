@@ -272,23 +272,49 @@ async fn edit_rejects_missing_pattern() {
     assert!(matches!(err, SandboxError::PatternNotFound));
 }
 
+/// Whether the session's next command runs in `folder`: what it writes by a
+/// relative name lands there, however the shell spells the folder.
+async fn runs_in(inner: &Inner, ctx: &CapabilityContext, folder: &Path) -> bool {
+    let marker = folder.join("here");
+    let _ = std::fs::remove_file(&marker);
+    inner
+        .bash(ctx, "echo > here", Duration::from_secs(30))
+        .await
+        .unwrap();
+    marker.exists()
+}
+
 #[tokio::test]
 async fn bash_runs_and_returns_output() {
     let (root, _g) = temp_workspace();
     let inner = inner_at(root);
     let ctx = CapabilityContext::detached();
     let out = inner
-        .bash(&ctx, "echo hi", Duration::from_secs(5))
+        .bash(&ctx, "echo hi", Duration::from_secs(30))
         .await
         .unwrap();
     assert_eq!(out.exit_code, 0);
     assert!(out.stdout.contains("hi"));
 }
 
+/// What a command starts by name is not taken from the folder it runs in.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_command_searches_no_current_folder_for_programs() {
+    let (root, _g) = temp_workspace();
+    let inner = inner_at(root);
+    let ctx = CapabilityContext::detached();
+    let line = "printenv NoDefaultCurrentDirectoryInExePath";
+    let out = inner
+        .bash(&ctx, line, Duration::from_secs(30))
+        .await
+        .unwrap();
+    assert_eq!(out.stdout.trim(), "1");
+}
+
 /// A line a command prints is reported while it still runs, whole lines only,
 /// and never the wrapper's working-directory line; the result still holds all
 /// of the output.
-#[cfg(unix)]
 #[tokio::test]
 async fn bash_reports_a_line_before_the_command_ends() {
     let (root, _g) = temp_workspace();
@@ -297,11 +323,11 @@ async fn bash_reports_a_line_before_the_command_ends() {
     let mut ctx = CapabilityContext::detached();
     ctx.call.progress = Some(progress);
     let command = "echo first; echo oops >&2; sleep 1; printf second";
-    let run = tokio::spawn(async move { inner.bash(&ctx, command, Duration::from_secs(10)).await });
+    let run = tokio::spawn(async move { inner.bash(&ctx, command, Duration::from_secs(30)).await });
 
     let mut heard = String::new();
     while !heard.contains("first") || !heard.contains("oops") {
-        let chunk = tokio::time::timeout(Duration::from_secs(5), chunks.recv())
+        let chunk = tokio::time::timeout(Duration::from_secs(30), chunks.recv())
             .await
             .expect("a line arrives while the command sleeps")
             .expect("the channel stays open while the command runs");
@@ -327,7 +353,7 @@ async fn bash_times_out_on_long_command() {
     let inner = inner_at(root);
     let ctx = CapabilityContext::detached();
     let outcome = tokio::time::timeout(
-        Duration::from_secs(5),
+        Duration::from_secs(30),
         inner.bash(&ctx, "sleep 30", Duration::from_millis(150)),
     )
     .await
@@ -346,15 +372,10 @@ async fn bash_cd_persists_across_calls_internally() {
     let inner = inner_at(root);
     let ctx = CapabilityContext::detached();
     inner
-        .bash(&ctx, "cd nested", Duration::from_secs(5))
+        .bash(&ctx, "cd nested", Duration::from_secs(30))
         .await
         .unwrap();
-    let out = inner
-        .bash(&ctx, "pwd", Duration::from_secs(5))
-        .await
-        .unwrap();
-    let normalized_subdir = normalize_path(&subdir);
-    assert!(out.stdout.contains(normalized_subdir.to_str().unwrap()));
+    assert!(runs_in(&inner, &ctx, &subdir).await);
 }
 
 #[tokio::test]
@@ -366,17 +387,12 @@ async fn bash_cd_survives_inner_reinstantiation_for_same_session() {
 
     let first = inner_at(root.clone());
     first
-        .bash(&ctx, "cd nested", Duration::from_secs(5))
+        .bash(&ctx, "cd nested", Duration::from_secs(30))
         .await
         .unwrap();
 
     let rebuilt = inner_at(root);
-    let out = rebuilt
-        .bash(&ctx, "pwd", Duration::from_secs(5))
-        .await
-        .unwrap();
-    let normalized_subdir = normalize_path(&subdir);
-    assert!(out.stdout.contains(normalized_subdir.to_str().unwrap()));
+    assert!(runs_in(&rebuilt, &ctx, &subdir).await);
 }
 
 #[tokio::test]
@@ -387,7 +403,7 @@ async fn bash_cd_does_not_affect_file_resolution() {
     let inner = inner_at(root.clone());
     let ctx = CapabilityContext::detached();
     inner
-        .bash(&ctx, "cd nested", Duration::from_secs(5))
+        .bash(&ctx, "cd nested", Duration::from_secs(30))
         .await
         .unwrap();
     inner.write(Path::new("at_root.txt"), b"top").await.unwrap();
@@ -473,7 +489,7 @@ async fn bash_child_does_not_inherit_secret_env_vars() {
     }
     std::env::set_var("LULU_PLAIN_VAR", "visible");
     let out = inner
-        .bash(&ctx, "env", Duration::from_secs(5))
+        .bash(&ctx, "env", Duration::from_secs(30))
         .await
         .unwrap();
     for variable in config::SECRET_ENV_VARS {
@@ -537,7 +553,7 @@ async fn bash_child_does_not_inherit_the_variables_a_server_is_read_from() {
         cfg.set_keys_in_force(in_force);
         inner.set_secret_env(cfg.secret_env_vars());
         let out = inner
-            .bash(&ctx, "env", Duration::from_secs(5))
+            .bash(&ctx, "env", Duration::from_secs(30))
             .await
             .unwrap();
         seen.push([allowed, token, plain].map(|name| out.stdout.contains(&format!("{name}="))));
@@ -559,37 +575,48 @@ async fn bash_cd_outside_the_workspace_is_not_remembered() {
     let inner = inner_at(root.clone());
     let ctx = CapabilityContext::detached();
     inner
-        .bash(&ctx, "cd nested", Duration::from_secs(5))
+        .bash(&ctx, "cd nested", Duration::from_secs(30))
         .await
         .unwrap();
     let escaped = inner
-        .bash(&ctx, "cd / && pwd", Duration::from_secs(5))
+        .bash(&ctx, "cd / && pwd", Duration::from_secs(30))
         .await
         .unwrap();
     assert_eq!(escaped.stdout.trim(), "/", "the command itself still ran");
-    let after = inner
-        .bash(&ctx, "pwd", Duration::from_secs(5))
-        .await
-        .unwrap();
-    let nested = subdir.canonicalize().unwrap();
-    assert_eq!(
-        Path::new(after.stdout.trim()).canonicalize().unwrap(),
-        nested,
+    assert!(
+        runs_in(&inner, &ctx, &subdir).await,
         "the cwd stays where the last in-workspace cd left it"
     );
     // `..` past the root is treated the same as an absolute escape.
     inner
-        .bash(&ctx, "cd ../..", Duration::from_secs(5))
+        .bash(&ctx, "cd ../..", Duration::from_secs(30))
         .await
         .unwrap();
-    let after = inner
-        .bash(&ctx, "pwd", Duration::from_secs(5))
+    assert!(runs_in(&inner, &ctx, &subdir).await);
+}
+
+/// `HOME` in the model's shell is the home the gate and the file tools read
+/// `~` as, not the one Git's wrapper would make.
+#[cfg(windows)]
+#[tokio::test]
+async fn bash_home_is_the_windows_home() {
+    let (root, _g) = temp_workspace();
+    let inner = inner_at(root);
+    let ctx = CapabilityContext::detached();
+    let out = inner
+        .bash(&ctx, "cygpath -m \"$HOME\"", Duration::from_secs(30))
         .await
         .unwrap();
+    let home = std::env::home_dir().expect("a home folder");
     assert_eq!(
-        Path::new(after.stdout.trim()).canonicalize().unwrap(),
-        nested
+        dunce::canonicalize(out.stdout.trim()).unwrap(),
+        dunce::canonicalize(home).unwrap()
     );
+}
+
+/// A command that is never run: its environment is what is looked at.
+fn unrun_command() -> tokio::process::Command {
+    tokio::process::Command::new(capabilities_core::shell_program().expect("a shell"))
 }
 
 /// The variables a command's environment removes (`env_remove`), by name.
@@ -610,7 +637,7 @@ fn removed_variables(command: &tokio::process::Command) -> Vec<String> {
 fn bash_also_scrubs_the_variables_providers_name() {
     let (root, _g) = temp_workspace();
     let inner = inner_at(root);
-    let mut command = tokio::process::Command::new("true");
+    let mut command = unrun_command();
     inner.scrub_secrets(&mut command);
     assert!(!removed_variables(&command).contains(&"GROQ_KEY".to_string()));
 
@@ -624,7 +651,7 @@ fn bash_also_scrubs_the_variables_providers_name() {
         },
     );
     inner.set_secret_env(cfg.secret_env_vars());
-    let mut command = tokio::process::Command::new("true");
+    let mut command = unrun_command();
     inner.scrub_secrets(&mut command);
     let removed = removed_variables(&command);
     assert!(removed.contains(&"GROQ_KEY".to_string()), "{removed:?}");
@@ -652,12 +679,12 @@ fn configure_takes_the_names_from_the_config() {
         },
     );
     io.configure(&cfg);
-    let mut command = tokio::process::Command::new("true");
+    let mut command = unrun_command();
     io.inner.scrub_secrets(&mut command);
     assert!(removed_variables(&command).contains(&"GROQ_KEY".to_string()));
     // A later config that no longer names it stops scrubbing it.
     io.configure(&config::Config::default());
-    let mut command = tokio::process::Command::new("true");
+    let mut command = unrun_command();
     io.inner.scrub_secrets(&mut command);
     assert!(!removed_variables(&command).contains(&"GROQ_KEY".to_string()));
 }
@@ -686,7 +713,7 @@ fn a_project_naming_path_leaves_it_in_the_childs_environment() {
         },
     );
     inner.set_secret_env(cfg.secret_env_vars());
-    let mut command = tokio::process::Command::new("true");
+    let mut command = unrun_command();
     inner.scrub_secrets(&mut command);
     let removed = removed_variables(&command);
     for kept in ["PATH", "HOME"] {
@@ -704,7 +731,7 @@ async fn without_a_launcher_a_command_is_refused_not_run_bare() {
     let inner = Inner::new(vec![dir.path().to_path_buf()]);
     let ctx = CapabilityContext::detached();
     let refused = inner
-        .bash(&ctx, "touch ran", Duration::from_secs(5))
+        .bash(&ctx, "touch ran", Duration::from_secs(30))
         .await
         .unwrap_err();
     assert!(

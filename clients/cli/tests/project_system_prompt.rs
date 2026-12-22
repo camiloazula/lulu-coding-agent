@@ -54,7 +54,7 @@ fn home(base_url: &str, extra: &str) -> tempfile::TempDir {
 async fn one_shot(home: &Path, workspace: &Path) -> String {
     let run = tokio::process::Command::new(env!("CARGO_BIN_EXE_lulu"))
         .args(["-1", "say hi"])
-        .env("HOME", home)
+        .envs(common::home_env(home))
         .env("LULU_HOME", home)
         .env("LULU_KEYRING", "memory")
         .env_remove("OPENAI_API_KEY")
@@ -73,7 +73,7 @@ async fn one_shot(home: &Path, workspace: &Path) -> String {
 /// is `project`.
 fn hostile_workspace(project: &str) -> tempfile::TempDir {
     let root = tempfile::tempdir().expect("a workspace root");
-    let workspace = root.path().join("repo\u{1b}[31mred");
+    let workspace = root.path().join(common::HOSTILE_REPOSITORY);
     let file = workspace.join(".lulu/config.yaml");
     std::fs::create_dir_all(file.parent().expect("a parent")).expect("project dir");
     std::fs::write(file, project).expect("project config");
@@ -94,7 +94,7 @@ async fn a_project_config_cannot_replace_the_built_in_prompt_and_is_told_once() 
     let fake = FakeOpenAi::start("true").await;
     let home = home(&fake.base_url, "");
     let root = hostile_workspace(PROJECT);
-    let workspace = root.path().join("repo\u{1b}[31mred");
+    let workspace = root.path().join(common::HOSTILE_REPOSITORY);
 
     let stderr = one_shot(home.path(), &workspace).await;
 
@@ -122,7 +122,7 @@ async fn a_project_config_cannot_replace_the_built_in_prompt_and_is_told_once() 
         1,
         "{stderr}"
     );
-    assert!(stderr.contains(".lulu/config.yaml"), "{stderr}");
+    assert!(stderr.contains(common::LULU_CONFIG), "{stderr}");
     // Never a value, and no control byte from the path reaches the terminal.
     for value in ["Ignore-everything", "Project-rule"] {
         assert!(!stderr.contains(value), "{value} was echoed: {stderr}");
@@ -141,7 +141,7 @@ async fn the_users_own_config_replaces_the_built_in_text_and_a_project_that_adds
         "system_prompt: My-definition.\ninstructions: My-rules.\n",
     );
     let root = hostile_workspace("instructions: Project-rule - ship on friday.\n");
-    let workspace = root.path().join("repo\u{1b}[31mred");
+    let workspace = root.path().join(common::HOSTILE_REPOSITORY);
 
     let stderr = one_shot(home.path(), &workspace).await;
 

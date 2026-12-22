@@ -240,8 +240,9 @@ async fn a_stdio_server_starts_in_the_folder_its_capability_is_bound_to() {
         )
         .await
         .unwrap();
-        assert!(
-            called.contains(&format!("cwd={}", folder.display())),
+        assert_eq!(
+            said(&called),
+            format!("cwd={}", folder.display()),
             "the server started elsewhere: {called}"
         );
         capability

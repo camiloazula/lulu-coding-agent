@@ -41,7 +41,8 @@ fn a_search_with_no_path_goes_on_into_the_projects_other_folders() {
     let wanted = source.path().join("lib/parser.rs");
     assert_eq!(data.count, 1);
     assert!(
-        data.hits.starts_with(&format!("{}:2: ", wanted.display())),
+        data.hits
+            .starts_with(&format!("{}:2: ", slash_spelled(&wanted))),
         "{}",
         data.hits
     );
@@ -49,8 +50,8 @@ fn a_search_with_no_path_goes_on_into_the_projects_other_folders() {
     assert_eq!(
         data.folders,
         [
-            format!("{}: 0", primary_root.display()),
-            format!("{}: 1", source.path().display()),
+            format!("{}: 0", slash_spelled(primary_root)),
+            format!("{}: 1", slash_spelled(source.path())),
         ],
         "a total for each folder, the primary first"
     );
@@ -63,7 +64,7 @@ fn a_search_with_no_path_goes_on_into_the_projects_other_folders() {
     assert_eq!(lines.len(), 2, "{}", both.hits);
     assert!(lines[0].starts_with("src/main.rs:1: "), "{}", both.hits);
     assert!(
-        lines[1].starts_with(&wanted.display().to_string()),
+        lines[1].starts_with(&slash_spelled(&wanted)),
         "{}",
         both.hits
     );
@@ -92,10 +93,7 @@ fn a_zero_hit_search_names_every_folder_it_searched() {
         .expect("data");
     assert_eq!(data.count, 0);
     let scope = data.zero_result_scope.expect("a zero has its scope");
-    let (one, two) = (
-        primary.path().display().to_string(),
-        source.path().display().to_string(),
-    );
+    let (one, two) = (slash_spelled(primary.path()), slash_spelled(source.path()));
     assert_eq!(scope.scanned_root, one, "the field the checks read");
     assert_eq!(scope.folders, [one, two]);
     assert!(!scope.narrowed);
@@ -127,13 +125,13 @@ fn the_limit_is_spent_primary_first_and_the_next_names_folders() {
     assert!(
         kept.next()
             .unwrap()
-            .starts_with(&source.path().join("lib/many.rs").display().to_string()),
+            .starts_with(&slash_spelled(&source.path().join("lib/many.rs"))),
         "{}",
         data.hits
     );
     let next = out.next.expect("a capped result says what to do");
     for folder in [&primary, &source] {
-        let folder = folder.path().display().to_string();
+        let folder = slash_spelled(folder.path());
         assert!(next.contains(&format!("`{folder}`")), "{next}");
     }
     assert!(next.contains("(3)") && next.contains("(2)"), "{next}");

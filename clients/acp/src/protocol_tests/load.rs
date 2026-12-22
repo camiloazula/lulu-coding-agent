@@ -398,8 +398,14 @@ async fn an_unknown_session_reopens_empty_under_its_id() {
 /// it ran in, the one its paths are relative to, not the load request's.
 #[tokio::test]
 async fn a_loaded_sessions_diff_names_the_folder_it_ran_in() {
-    let (paths, _) = loaded_diff_paths("/elsewhere/project").await;
-    assert_eq!(paths, [PathBuf::from("/elsewhere/project/src/a.rs")]);
+    // Absolute on this platform: Windows needs a drive.
+    let folder = if cfg!(windows) {
+        "C:/elsewhere/project"
+    } else {
+        "/elsewhere/project"
+    };
+    let (paths, _) = loaded_diff_paths(folder).await;
+    assert_eq!(paths, [Path::new(folder).join("src/a.rs")]);
 }
 
 /// A session saved under a relative folder (its working directory was

@@ -15,7 +15,7 @@ fn descriptions_truncate_by_terminal_cells() {
 }
 
 fn write_project_skill(workspace: &std::path::Path, name: &str) {
-    let dir = workspace.join(".agents/skills").join(name);
+    let dir = workspace.join(".agents").join("skills").join(name);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("SKILL.md"),
@@ -59,7 +59,9 @@ fn enter_turns_a_skill_off_and_on_and_leaves_its_trust() {
         PanelAction::SkillsRefresh
     ));
     assert!(
-        cfg.skills_off().iter().any(|key| key.ends_with("/project")),
+        cfg.skills_off()
+            .iter()
+            .any(|key| std::path::Path::new(key).ends_with("project")),
         "switched by its folder"
     );
     assert!(!panel.found[0].on);

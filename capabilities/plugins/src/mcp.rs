@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
+use capabilities_core::program_path::program_file;
 use capabilities_core::{
     server_name_problem, PluginMcpServer, PluginMcpTransport, ServerNameProblem, MAX_SERVER_NAME,
 };
@@ -271,7 +272,8 @@ pub(crate) fn unsafe_variable(name: &str) -> bool {
 }
 
 /// A bare name stays as it is (the executable search finds it); a
-/// `./`-relative path becomes the path inside the plugin. Anything else, or a
+/// `./`-relative path becomes the path inside the plugin, with `.exe` on
+/// Windows when only that file is there. Anything else, or a
 /// path that leaves the plugin or goes through a link, is the server's own
 /// failure.
 fn command_of(command: &str, root: &Path) -> Result<String, McpEntryError> {
@@ -285,7 +287,7 @@ fn command_of(command: &str, root: &Path) -> Result<String, McpEntryError> {
         if relative.is_empty() {
             return Err(McpEntryError::CommandNoProgram);
         }
-        return inside(root, relative)
+        return inside(root, &program_file(root, relative))
             .map(|path| path.to_string_lossy().into_owned())
             .map_err(|why| McpEntryError::CommandOutside {
                 command: command.to_owned(),

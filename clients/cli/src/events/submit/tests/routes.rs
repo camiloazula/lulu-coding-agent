@@ -185,7 +185,15 @@ fn local_slash_classifier_rejects_unknown_prompts_and_paths() {
     assert!(is_unknown_command_attempt(&app, "/ls"));
     assert!(!is_unknown_command_attempt(&app, "/status"));
     assert!(!is_unknown_command_attempt(&app, "/Users/me/image.png"));
-    assert!(!is_unknown_command_attempt(&app, "/tmp"));
+    // A folder at the top of this disk or drive: `/tmp` is none on Windows.
+    let here = std::env::current_dir().unwrap();
+    let top = here
+        .ancestors()
+        .find(|folder| folder.parent().is_some_and(|up| up.parent().is_none()))
+        .and_then(Path::file_name)
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap();
+    assert!(!is_unknown_command_attempt(&app, &format!("/{top}")));
     assert!(!is_unknown_command_attempt(&app, "hello /ls"));
     assert!(is_local_submission(&app, "/status", false));
     assert!(!is_local_submission(&app, "/mcp", false));
@@ -245,28 +253,33 @@ async fn shell_command_runs_in_the_sessions_workspace_folder() {
     let (local_tx, mut local_rx) = mpsc::unbounded_channel();
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
 
+    // Git Bash's `pwd` names its own mounts (`/tmp/…`); `-W` names the
+    // Windows folder.
+    let line = if cfg!(windows) { "!pwd -W" } else { "!pwd" };
     submit_input(
         &mut app,
         &LoopSenders::for_test(&op_tx, &pending_tx).with_local(&local_tx),
-        "!pwd".to_string(),
+        line.to_string(),
         Vec::new(),
     )
     .await;
 
-    let block = tokio::time::timeout(Duration::from_secs(2), local_rx.recv())
+    let block = tokio::time::timeout(Duration::from_secs(30), local_rx.recv())
         .await
         .expect("local shell result timed out")
         .expect("local shell result channel closed");
-    let wanted = folder.path().canonicalize().unwrap();
+    let wanted = dunce::canonicalize(folder.path()).unwrap();
     let block = finished(block);
-    assert!(
-        matches!(
-            &block,
-            TurnBlock::ToolCall { result: Some(result), .. }
-                if result.contains(&wanted.to_string_lossy().into_owned())
-        ),
-        "{block:?}"
-    );
+    let TurnBlock::ToolCall {
+        result: Some(result),
+        ..
+    } = &block
+    else {
+        panic!("{block:?}");
+    };
+    let result: serde_json::Value = serde_json::from_str(result).expect("an envelope");
+    let ran_in = result["summary"].as_str().expect("a summary").trim();
+    assert_eq!(dunce::canonicalize(ran_in).ok(), Some(wanted), "{block:?}");
 }
 
 #[tokio::test]

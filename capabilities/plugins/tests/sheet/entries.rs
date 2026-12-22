@@ -1,16 +1,21 @@
 //! The sheet's entries, each whole: what stage E's cut of `sheet.rs` and
 //! `Entry`'s parts stand on.
 
+use capabilities_core::workspace_fs::slash_spelled;
+
 use super::*;
 
 /// An entry as text, with the fixture's folders named for what they are.
 fn shown(fixture: &Fx, entry: &Entry) -> String {
-    format!("{entry:#?}")
-        .replace(
-            &fixture.workspace.path().display().to_string(),
-            "<workspace>",
-        )
-        .replace(&lulu_home().display().to_string(), "<home>")
+    let mut text = format!("{entry:#?}");
+    // Debug escapes a Windows `\`; the expected text spells paths with `/`.
+    if cfg!(windows) {
+        text = text.replace("\\\\", "/");
+    }
+    // The global label first: it starts with `~` when the home holds it.
+    text.replace(&global_label(), "<home>/plugins")
+        .replace(&slash_spelled(fixture.workspace.path()), "<workspace>")
+        .replace(&slash_spelled(lulu_home()), "<home>")
 }
 
 /// `entries_in` reads the plugins of the home it is given, and none of the

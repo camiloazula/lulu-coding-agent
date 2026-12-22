@@ -142,7 +142,12 @@ fn the_block_is_drawn_in_its_tokens() {
 #[test]
 fn a_hostile_branch_and_path_are_marked_not_dropped() {
     let repo = tempfile::tempdir().unwrap();
-    let dir = repo.path().join("w\u{1b}x\u{202e}y");
+    // Windows names no file with a control character: a second bidi one there.
+    let dir = repo.path().join(if cfg!(windows) {
+        "w\u{2066}x\u{202e}y"
+    } else {
+        "w\u{1b}x\u{202e}y"
+    });
     let git = dir.join(".git");
     std::fs::create_dir_all(&git).unwrap();
     std::fs::write(git.join("HEAD"), "ref: refs/heads/f\u{7}o\u{202e}o\n").unwrap();

@@ -84,7 +84,6 @@ fn a_linked_skill_folder_or_skill_file_is_skipped_even_inside_the_plugin() {
 
 /// A link is not a folder `capability-skills` reads, so it does not take one
 /// of the skills' places under the cap: the skills checked are the ones read.
-#[cfg(unix)]
 #[test]
 fn a_linked_skill_folder_does_not_count_toward_the_cap() {
     use capabilities_core::skill_md::MAX_SKILLS_PER_ROOT;

@@ -451,10 +451,9 @@ impl JobBoard {
     /// either.
     ///
     /// What it does not reach, and the limits of "stop means stop":
-    /// - Off Unix only the shell is killed and what it started survives
-    ///   (there is no Job Object; see `process.rs`).
-    /// - A process that left the process group (`setsid`, `setpgid`, GNU
-    ///   `timeout`) is not in the signal's reach.
+    /// - On Unix a process that left the process group (`setsid`, `setpgid`,
+    ///   GNU `timeout`) is not in the signal's reach. On Windows the group is
+    ///   a job object, which a process it holds does not leave.
     /// - A run let go ([`ShellProcess::release`]: a build daemon a shell left, or an `&`
     ///   line refused as a second job) is on no board and is not ended.
     /// - A job a run outside the stopped run's turn started (an earlier,

@@ -180,7 +180,7 @@ pub(crate) fn project_config_path() -> Option<PathBuf> {
 /// [`find_project_config`] skipping the files in `global`, however they are
 /// spelled (`/var/...` and `/private/var/...` on macOS resolve alike).
 fn find_project_config_excluding(start: &Path, global: &[PathBuf]) -> Option<PathBuf> {
-    let resolved = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let resolved = |path: &Path| dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let excluded: Vec<PathBuf> = global.iter().map(|path| resolved(path)).collect();
     let mut dir = start.to_path_buf();
     loop {

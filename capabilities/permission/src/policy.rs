@@ -85,14 +85,14 @@
 
 use capabilities_core::guard_paths::{self, judge_address};
 use capabilities_core::{
-    fetches_url, mcp_addresses, mcp_commands, mcp_paths, mcp_texts, shell_program,
-    CapabilityContext, ToolIdentity, CONTENT_ARG, MCP_CALL_TOOL, MCP_GET_PROMPT, MCP_TOOL_PREFIX,
-    PATH_ARG, READ_OUTSIDE_RULE, REPLACEMENT_ARG, URL_ARG,
+    fetches_url, mcp_addresses, mcp_commands, mcp_paths, mcp_texts, CapabilityContext,
+    ToolIdentity, CONTENT_ARG, MCP_CALL_TOOL, MCP_GET_PROMPT, MCP_TOOL_PREFIX, PATH_ARG,
+    READ_OUTSIDE_RULE, REPLACEMENT_ARG, URL_ARG,
 };
 use config::StorageDirs;
 use milo_guards::file::{self, Access};
 use milo_guards::secrets;
-use milo_guards::shell::{effect, judge as judge_line, Effect, Reach, Rule, Shell};
+use milo_guards::shell::{effect, judge as judge_line, Effect, Reach, Rule};
 use milo_guards::url;
 use milo_guards::{Finding, RuleName};
 use model::RiskFinding;
@@ -104,6 +104,7 @@ mod bypass;
 mod file_access;
 mod reach;
 mod scripts;
+mod short_names;
 mod summary;
 
 use bypass::{
@@ -420,13 +421,16 @@ pub(crate) fn judge(
             secrets: Vec::new(),
         });
     };
-    let shell = Shell::for_program(&shell_program()).unwrap_or(Shell::Posix);
+    let shell = guard_paths::line_shell();
     let paths = guard_paths::guard_paths(ctx);
     let mut findings = judge_line(command, shell, &paths).findings().to_vec();
     // The guard trusts a project's own scripts and reads no file: what
     // `npm run clean` or `just clean` runs is read here, from the disk, and
     // judged as lines of their own.
     findings.extend(scripts::findings(command, shell, &paths));
+    if cfg!(windows) {
+        findings.extend(short_names::findings(command, shell, &paths));
+    }
     let mut effect = effect(command, shell, &paths);
     // The guard places each read by its spelling, so a read it calls inside
     // the workspace is looked at on the disk: a link that leads
@@ -502,7 +506,7 @@ fn judge_mcp(
         .iter()
         .flat_map(|path| file::judge(access, path, &tool_paths).findings().to_vec())
         .collect();
-    let shell_kind = Shell::for_program(&shell_program()).unwrap_or(Shell::Posix);
+    let shell_kind = guard_paths::line_shell();
     let shell: Vec<_> = commands
         .iter()
         .flat_map(|command| judge_line(command, shell_kind, &paths).findings().to_vec())

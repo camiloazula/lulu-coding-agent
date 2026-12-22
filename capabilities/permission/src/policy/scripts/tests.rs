@@ -28,7 +28,7 @@ fn workspace(files: &[(&str, &str)]) -> tempfile::TempDir {
 /// The rule and reason of each finding of the scripts `line` runs, from the
 /// workspace's root.
 fn found(workspace: &Path, line: &str) -> Vec<(Rule, String)> {
-    let root = std::fs::canonicalize(workspace).expect("the workspace");
+    let root = dunce::canonicalize(workspace).expect("the workspace");
     let paths = Paths::new(&root, "/home/me", [&root]);
     findings(line, Shell::Posix, &paths)
         .into_iter()
@@ -678,4 +678,27 @@ fn a_justfile_too_large_to_read_is_unknown() {
             "runs a recipe from a justfile too large to read"
         )
     );
+}
+
+#[test]
+fn separators_after_the_tilde_name_a_folder_under_the_home() {
+    let home = workspace(&[
+        ("repo/package.json", PACKAGE),
+        ("repo/justfile", "clean:\n    rm -rf ~\n"),
+    ]);
+    let workspace = workspace(&[]);
+    let root = dunce::canonicalize(workspace.path()).expect("the workspace");
+    let paths = Paths::new(&root, home.path(), [&root]);
+    let deleting = |line: &str| {
+        findings(line, Shell::Posix, &paths)
+            .into_iter()
+            .any(|finding| finding.rule == Rule::Delete)
+    };
+    for line in [
+        "cd ~//repo && npm run clean",
+        "npm --prefix ~///repo run clean",
+        "just -f ~//repo/justfile clean",
+    ] {
+        assert!(deleting(line), "{line}");
+    }
 }

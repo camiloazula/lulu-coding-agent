@@ -165,12 +165,16 @@ impl Capability for LocalIo {
     }
 
     fn instructions(&self) -> Vec<Instruction> {
+        // Windows runs `bash` in Git Bash, which reads `\` as an escape.
+        let windows =
+            cfg!(windows).then_some((WorkflowStep::Test, include_str!("prompts/WINDOWS.md")));
         [
             (WorkflowStep::Inspect, include_str!("prompts/INSPECT.md")),
             (WorkflowStep::Modify, include_str!("prompts/MODIFY.md")),
             (WorkflowStep::Test, include_str!("prompts/TEST.md")),
         ]
         .into_iter()
+        .chain(windows)
         .flat_map(|(step, text)| Instruction::lines(step, text))
         .collect()
     }
@@ -293,11 +297,9 @@ impl LocalIo {
         args: ReadArgs,
     ) -> Result<ToolResponse<ReadData>, ToolFault> {
         let record = changes::ChangeRecord::of(&ctx, &self.inner.workspace).await;
-        let on_disk = self
-            .inner
-            .resolve(std::path::Path::new(&args.path))
-            .display()
-            .to_string();
+        let on_disk = capabilities_core::workspace_fs::slash_spelled(
+            &self.inner.resolve(std::path::Path::new(&args.path)),
+        );
         let misplaced =
             tools::read::misplaced_spill(&self.inner, ctx.session_layout().as_ref(), &args.path)
                 .await;

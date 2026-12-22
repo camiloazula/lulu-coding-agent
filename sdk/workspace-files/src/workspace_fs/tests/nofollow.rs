@@ -2,18 +2,53 @@
 
 use super::*;
 
-#[cfg(unix)]
 #[test]
 fn ensure_dir_rejects_symlinked_component() {
     let workspace = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
-    symlink(outside.path(), workspace.path().join(".lulu")).unwrap();
+    link_folder(outside.path(), &workspace.path().join(".lulu"));
 
     let error =
         ensure_dir_nofollow(workspace.path(), Path::new(".lulu/sessions/s1"), "test").unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
 }
 
+#[test]
+fn open_file_rejects_a_linked_folder_above_its_target() {
+    let workspace = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("events.jsonl"), "{}\n").unwrap();
+    link_folder(outside.path(), &workspace.path().join("s1"));
+
+    let error =
+        open_file_nofollow(workspace.path(), Path::new("s1/events.jsonl"), "test").unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+}
+
+/// A link as the last part is opened as itself or not at all: what stands
+/// between a link put there after the check and the file it names.
+#[test]
+fn a_link_opened_without_following_is_no_regular_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let (target, link) = (dir.path().join("real.txt"), dir.path().join("link.txt"));
+    std::fs::write(&target, "secret").unwrap();
+    #[cfg(unix)]
+    symlink(&target, &link).unwrap();
+    // A file link takes a privilege on Windows, which CI's runner has.
+    #[cfg(windows)]
+    if std::os::windows::fs::symlink_file(&target, &link).is_err() {
+        return;
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    set_nofollow(&mut options);
+
+    let opened = options.open(&link).and_then(|file| file.metadata());
+
+    assert!(!opened.is_ok_and(|metadata| metadata.is_file()));
+}
+
+// A file link takes a privilege on Windows.
 #[cfg(unix)]
 #[test]
 fn open_file_rejects_symlinked_target() {
@@ -51,13 +86,15 @@ fn list_dir_lists_only_safe_child_directories() {
     assert_eq!(names, ["a", "b"]);
 }
 
-#[cfg(unix)]
 #[test]
 fn list_dir_rejects_symlinked_subdir_by_omission() {
     let workspace = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(workspace.path().join(".agents/skills/real")).unwrap();
-    symlink(outside.path(), workspace.path().join(".agents/skills/link")).unwrap();
+    link_folder(
+        outside.path(),
+        &workspace.path().join(".agents/skills/link"),
+    );
 
     let dirs = list_dir_nofollow(workspace.path(), Path::new(".agents/skills"), "test").unwrap();
     let names: Vec<String> = dirs
@@ -94,6 +131,7 @@ fn lulu_gitignore_existing_file_is_not_overwritten() {
     );
 }
 
+// POSIX mode bits.
 #[cfg(unix)]
 #[test]
 fn lulu_dirs_are_created_owner_only_and_tightened_when_they_exist() {
@@ -124,6 +162,7 @@ fn lulu_dirs_are_created_owner_only_and_tightened_when_they_exist() {
     );
 }
 
+// POSIX mode bits.
 #[cfg(unix)]
 #[test]
 fn spill_files_are_owner_only_but_source_files_keep_umask_default() {
@@ -150,4 +189,24 @@ fn spill_files_are_owner_only_but_source_files_keep_umask_default() {
         mode_of(&workspace.path().join("plain.txt")),
         "source-tree writes must not be narrowed to owner-only"
     );
+}
+
+/// A `OneDrive` file or a deduplicated one is a reparse point and no link: its
+/// content is not behind a handle opened as itself.
+#[test]
+fn only_a_reparse_point_that_is_no_link_is_opened_again() {
+    const ARCHIVE: u32 = 0x0020;
+    const REPARSE_POINT: u32 = 0x0400;
+    assert!(content_is_elsewhere(ARCHIVE | REPARSE_POINT, false));
+    assert!(!content_is_elsewhere(REPARSE_POINT, true));
+    assert!(!content_is_elsewhere(ARCHIVE, false));
+}
+
+#[test]
+fn a_file_written_over_holds_the_new_content_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("spill.txt");
+    write_file_nofollow(&file, b"a longer first content", "test").unwrap();
+    write_file_nofollow(&file, b"short", "test").unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"short");
 }

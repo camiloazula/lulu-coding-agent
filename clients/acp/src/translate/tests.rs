@@ -63,6 +63,35 @@ fn a_mentioned_file_becomes_an_at_reference() {
 }
 
 #[test]
+fn a_drive_letters_uri_names_the_drive_on_windows() {
+    // Elsewhere `/C:` is a folder of that name.
+    let wanted = if cfg!(windows) {
+        "C:/src/a b.rs"
+    } else {
+        "/C:/src/a b.rs"
+    };
+    for uri in [
+        "file:///C:/src/a%20b.rs",
+        "file:///C%3A/src/a%20b.rs",
+        "file://localhost/C:/src/a%20b.rs",
+    ] {
+        assert_eq!(file_path_of(uri).as_deref(), Some(wanted), "{uri}");
+    }
+}
+
+/// A `%` that two hex digits do not follow is kept: before a character of
+/// more than one byte, before a sign, and at the end.
+#[test]
+fn a_percent_that_is_no_escape_is_kept() {
+    for path in ["/a/100%é.rs", "/a/%€", "/a/%+5", "/a/%4", "/a/%"] {
+        assert_eq!(
+            file_path_of(&format!("file://{path}")).as_deref(),
+            Some(path)
+        );
+    }
+}
+
+#[test]
 fn tool_kinds_map() {
     assert!(matches!(tool_kind("read"), ToolKind::Read));
     assert!(matches!(tool_kind("bash"), ToolKind::Execute));

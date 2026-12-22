@@ -36,7 +36,16 @@ fn instructions_name_each_tool_in_its_workflow_step() {
     assert!(modify.contains("`edit`") && modify.contains("`write`"));
     assert!(modify.contains("copy `old_str` exactly from the numbered lines a `read` returned"));
     let test = text(WorkflowStep::Test);
-    assert_eq!(test, "`bash` runs builds, tests and scripts.");
+    // Windows says which bash it is, and how to write a path for it.
+    let windows = if cfg!(windows) {
+        include_str!("../../prompts/WINDOWS.md").trim_end()
+    } else {
+        ""
+    };
+    assert_eq!(
+        test,
+        format!("`bash` runs builds, tests and scripts.{windows}")
+    );
     assert!(
         !test.contains("`read`"),
         "the boundary is said once, in inspect: {test}"

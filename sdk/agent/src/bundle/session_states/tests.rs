@@ -35,10 +35,11 @@ fn remove_drops_one_session_and_keeps_the_others() {
 #[tokio::test]
 async fn ending_a_sessions_jobs_kills_its_whole_process_group() {
     use capabilities_core::jobs::{JobBoard, JobOrigin, ShellProcess};
-    use capabilities_core::process::{own_process_group, process_group_id};
+    use capabilities_core::process::spawn_grouped;
 
     let start = |states: &SessionStates, id: &str| {
-        let mut command = tokio::process::Command::new("sh");
+        let shell = capabilities_core::shell_program().expect("a shell");
+        let mut command = tokio::process::Command::new(shell);
         command
             .arg("-c")
             .arg("sleep 300 & sleep 300")
@@ -46,10 +47,8 @@ async fn ending_a_sessions_jobs_kills_its_whole_process_group() {
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .kill_on_drop(true);
-        own_process_group(&mut command);
-        let child = command.spawn().expect("sh starts");
-        let group = process_group_id(&child);
-        let run = ShellProcess::spawn(child, group, None);
+        let (child, group) = spawn_grouped(&mut command).expect("the shell starts");
+        let run = ShellProcess::spawn(child, group.clone(), None);
         JobBoard::of(&states.get(id))
             .register(&run, "sleep 300 & sleep 300", JobOrigin::Explicit, "run-1")
             .expect("no job yet");
@@ -69,7 +68,7 @@ async fn ending_a_sessions_jobs_kills_its_whole_process_group() {
     .unwrap_or_else(|_| {
         panic!(
             "the killed job is over; its group holds:\n{}",
-            members_of(gone_group)
+            members_of(gone_group.as_ref())
         )
     });
     assert!(!kept.is_done());
@@ -84,7 +83,7 @@ async fn ending_a_sessions_jobs_kills_its_whole_process_group() {
     .unwrap_or_else(|_| {
         panic!(
             "the other job is over too; its group holds:\n{}",
-            members_of(kept_group)
+            members_of(kept_group.as_ref())
         )
     });
 }
@@ -95,7 +94,12 @@ async fn ending_a_sessions_jobs_kills_its_whole_process_group() {
 /// macOS CI is only suspected (a child forked across the kill, which a
 /// killed run now kills again; or a zombie member counted as running): a
 /// red run says which.
-fn members_of(group: Option<i32>) -> String {
+fn members_of(group: Option<&capabilities_core::process::ProcessGroup>) -> String {
+    // Windows has no group id and no `ps -axo`.
+    #[cfg(unix)]
+    let group = group.map(|group| group.id().to_string());
+    #[cfg(not(unix))]
+    let group = group.map(|group| format!("{group:?}"));
     let Some(group) = group else {
         return "(no group)".to_owned();
     };
@@ -105,7 +109,6 @@ fn members_of(group: Option<i32>) -> String {
     else {
         return "(ps did not run)".to_owned();
     };
-    let group = group.to_string();
     String::from_utf8_lossy(&listed.stdout)
         .lines()
         .enumerate()

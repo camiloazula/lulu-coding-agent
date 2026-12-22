@@ -1,6 +1,10 @@
 //! Capped output: the head kept, chunks shown, a verbose child, and its process group.
 
+use super::group::drop_once_armed;
 use super::*;
+use crate::shell_program::shell_program;
+use crate::witness::Witness;
+use std::time::Duration;
 
 #[tokio::test]
 async fn read_capped_keeps_the_head_and_drains_the_rest() {
@@ -23,18 +27,22 @@ async fn read_capped_each_shows_every_chunk_even_past_the_cap() {
     assert_eq!(seen, 20_000);
 }
 
-#[cfg(unix)]
+/// `script` run by the shell, as the runners spawn it.
+fn shell(script: &str) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new(shell_program().expect("a shell"));
+    command.arg("-c").arg(script).kill_on_drop(true);
+    command
+}
+
 #[tokio::test]
 async fn output_capped_bounds_a_verbose_child_and_keeps_its_status() {
     // Twice the cap on stdout, a line on stderr, and a non-zero exit: the
     // head of each stream survives, the status is real, and the run ends
     // (the child was not left blocked on a full pipe).
-    let mut command = tokio::process::Command::new("sh");
-    command.arg("-c").arg(format!(
+    let mut command = shell(&format!(
         "head -c {} /dev/zero; echo err >&2; exit 3",
         MAX_STREAM_BYTES * 2
     ));
-    command.kill_on_drop(true);
     let output = tokio::time::timeout(Duration::from_secs(30), output_capped(&mut command))
         .await
         .expect("a capped read cannot stall on the child")
@@ -46,37 +54,18 @@ async fn output_capped_bounds_a_verbose_child_and_keeps_its_status() {
 
 /// Dropping a run (a timeout, a cancel) kills what the shell started, not
 /// only the shell: the `sleep` it backgrounded is gone.
-#[cfg(unix)]
 #[tokio::test]
 async fn output_capped_dropped_kills_the_whole_process_group() {
-    let dir = tempfile::tempdir().unwrap();
-    let pidfile = dir.path().join("pid");
-    let mut command = tokio::process::Command::new("sh");
-    command
-        .arg("-c")
-        .arg(format!("sleep 30 & echo $! > {}; wait", pidfile.display()))
-        .kill_on_drop(true);
-    let timed_out =
-        tokio::time::timeout(Duration::from_millis(500), output_capped(&mut command)).await;
-    assert!(timed_out.is_err(), "the run is cut short");
-    let pid = std::fs::read_to_string(&pidfile)
-        .unwrap()
-        .trim()
-        .to_string();
-    let runs = |pid: &str| {
-        std::process::Command::new("kill")
-            .args(["-0", pid])
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success())
-    };
-    for _ in 0..100 {
-        if !runs(&pid) {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+    let mut witness = Witness::bind().await.expect("a port");
+    let mut command = shell(&format!("{}\nsleep 30 & echo >&3; wait", witness.line()));
+    tokio::select! {
+        output = output_capped(&mut command) => panic!("the run ended: {output:?}"),
+        said = witness.said() => said.expect("the sleep is started"),
     }
-    panic!("the grandchild {pid} outlived the dropped run");
+    witness
+        .gone()
+        .await
+        .expect("nothing outlives the dropped run");
 }
 
 /// A group is watched through the one member it was found by, and found
@@ -86,20 +75,16 @@ async fn output_capped_dropped_kills_the_whole_process_group() {
 async fn a_group_watch_follows_one_member_and_rescans_when_it_dies() {
     let dir = tempfile::tempdir().unwrap();
     let ready = dir.path().join("ready");
-    let mut command = tokio::process::Command::new("sh");
+    let mut command = shell(&format!(
+        "sleep 30 & sleep 31 & echo up > {}; wait",
+        ready.display()
+    ));
     command
-        .arg("-c")
-        .arg(format!(
-            "sleep 30 & sleep 31 & echo up > {}; wait",
-            ready.display()
-        ))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .kill_on_drop(true);
-    own_process_group(&mut command);
-    let mut child = command.spawn().expect("sh starts");
-    let group = process_group_id(&child).expect("a group");
+        .stderr(std::process::Stdio::null());
+    let (mut child, group) = spawn_grouped(&mut command).expect("the shell starts");
+    let group = group.expect("a group");
     // The shell has started both of its children.
     for _ in 0..200 {
         if ready.exists() {
@@ -108,7 +93,7 @@ async fn a_group_watch_follows_one_member_and_rescans_when_it_dies() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert!(ready.exists());
-    let mut watch = GroupWatch::new(group);
+    let mut watch = GroupWatch::new(&group);
     let mut found = false;
     for _ in 0..100 {
         if watch.alive() {
@@ -135,7 +120,7 @@ async fn a_group_watch_follows_one_member_and_rescans_when_it_dies() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert!(moved, "another member of the group was found");
-    kill_process_group(group);
+    group.kill();
     let _ = child.wait().await;
     for _ in 0..100 {
         if !watch.alive() {
@@ -144,4 +129,20 @@ async fn a_group_watch_follows_one_member_and_rescans_when_it_dies() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     panic!("the group outlived its kill");
+}
+
+/// A job closed without being told to end its processes leaves them running
+/// and reads as gone.
+#[test]
+fn what_cannot_be_armed_is_kept() {
+    let mut slot = Some("job");
+
+    assert_eq!(
+        drop_once_armed(&mut slot, |_| Err("refused")),
+        Err("refused")
+    );
+    assert_eq!(slot, Some("job"));
+
+    assert_eq!(drop_once_armed(&mut slot, |_| Ok::<(), ()>(())), Ok(()));
+    assert_eq!(slot, None);
 }

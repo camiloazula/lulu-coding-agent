@@ -2,11 +2,12 @@
 //! path, the secrets guard on the text it writes, and the disk where it lands.
 
 use capabilities_core::guard_paths::{self, judge_address};
-use capabilities_core::{shell_program, CapabilityContext, PATH_ARG};
+use capabilities_core::workspace_fs::is_unasked_share;
+use capabilities_core::{CapabilityContext, PATH_ARG};
 use config::StorageDirs;
 use milo_guards::file::{self, Access};
 use milo_guards::secrets;
-use milo_guards::shell::{judge as judge_line, Rule, Shell};
+use milo_guards::shell::{judge as judge_line, Rule};
 use milo_guards::url;
 use milo_guards::{Finding, Paths};
 use model::GuardedKind;
@@ -66,7 +67,27 @@ pub(super) const READS_BEYOND: &str = "reads beyond the workspace";
 /// workspace folder), with the links of its deepest existing part followed.
 fn tool_place(paths: &Paths, path: &str) -> PathBuf {
     let written = written_place(paths, path);
-    guard_paths::resolve_deepest(&written).unwrap_or(written)
+    on_disk(paths, &written).unwrap_or(written)
+}
+
+/// [`guard_paths::resolve_deepest`], but never for a place that only looking at
+/// would connect to another machine (`is_unasked_share`): that one is judged
+/// by its spelling.
+fn on_disk(paths: &Paths, written: &Path) -> Option<PathBuf> {
+    if unasked_share(paths, written) {
+        return None;
+    }
+    guard_paths::resolve_deepest(written)
+}
+
+fn unasked_share(paths: &Paths, written: &Path) -> bool {
+    let known: Vec<PathBuf> = paths
+        .workspaces
+        .iter()
+        .chain([&paths.home])
+        .cloned()
+        .collect();
+    is_unasked_share(written, &known)
 }
 
 /// `path` placed as the io tools place it, as written: no link followed.
@@ -119,6 +140,16 @@ fn file_findings(
             }
         }
     }
+    // A share that was not looked at is asked about, whatever the guard found
+    // in its spelling.
+    if findings.is_empty() && unasked_share(paths, &written_place(paths, path)) {
+        findings.push(Finding {
+            rule: file::Rule::NetworkShare,
+            reason: "reaches a network share or a device".to_string(),
+            target: Some(path.to_string()),
+            instead: None,
+        });
+    }
     let place = tool_place(paths, path);
     for finding in &mut findings {
         if finding.rule == file::Rule::WriteOutside {
@@ -140,7 +171,7 @@ fn file_findings(
 pub(super) fn judge_declared(ctx: &CapabilityContext, args: &Value) -> Option<Judged> {
     let paths = guard_paths::guard_paths(ctx);
     let tool_paths = guard_paths::tool_guard_paths(ctx);
-    let shell_kind = Shell::for_program(&shell_program()).unwrap_or(Shell::Posix);
+    let shell_kind = guard_paths::line_shell();
     let (mut url, mut file, mut shell, mut secrets) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for guarded in &ctx.call.guarded {
@@ -279,6 +310,6 @@ pub(super) fn secrets_found(text: &str) -> Vec<Finding<secrets::Rule>> {
 /// path as written already, or it cannot be spelled as text.
 fn resolved_on_disk(paths: &Paths, path: &str) -> Option<String> {
     let written = written_place(paths, path);
-    let resolved = guard_paths::resolve_deepest(&written)?;
+    let resolved = on_disk(paths, &written)?;
     (resolved != written).then(|| resolved.to_str().map(str::to_string))?
 }

@@ -697,7 +697,8 @@ fn a_question_on_a_short_terminal_keeps_its_title_and_choices() {
     let live = on_terminal(&mut app, 50, 16);
     live.find("$ cargo test --workspace");
     let (_, folder) = live.find("│   in ");
-    assert!(folder.contains("in …/"), "{folder}");
+    let shortened = format!("in …{}", std::path::MAIN_SEPARATOR);
+    assert!(folder.contains(&shortened), "{folder}");
     live.find("↑↓ move  ·  enter choose  ·  esc deny");
 }
 

@@ -10,6 +10,7 @@
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
+use capabilities_core::workspace_fs::slash_spelled;
 use config::{Config, Profile};
 
 use crate::config_access::SkillsConfigExt as _;
@@ -25,8 +26,8 @@ pub struct FolderPath {
 
 impl FolderPath {
     /// Read what a person typed as a folder: surrounding space, a trailing `/`
-    /// and a leading `./` are dropped; `~`, `~/x` and an absolute path are
-    /// Global, anything else is a Project folder and must stay inside the
+    /// and a leading `./` are dropped, and on Windows `\` reads as `/`; `~`,
+    /// `~/x` and an absolute path are Global, anything else is a Project folder and must stay inside the
     /// workspace.
     ///
     /// # Errors
@@ -40,7 +41,8 @@ impl FolderPath {
     /// [`Self::parse`] with `home` as the home directory, which an absolute
     /// path under it is spelled from.
     pub(crate) fn parse_in(home: Option<&Path>, text: &str) -> Result<Self, FolderPathError> {
-        let mut rest = text.trim();
+        let text = slash_spelled(Path::new(text.trim()));
+        let mut rest = text.as_str();
         while let Some(next) = rest.strip_prefix("./") {
             rest = next;
         }
@@ -84,7 +86,7 @@ impl FolderPath {
             }
             return Ok(Self {
                 kind: SkillRoot::Global,
-                spelled: whole.display().to_string(),
+                spelled: slash_spelled(&whole),
             });
         }
         let parts = normal_parts(path).ok_or_else(not_a_folder)?;

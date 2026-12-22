@@ -40,6 +40,31 @@ fn paths_hold_the_drive_mounts_named() {
     assert!(bare.drive_mounts.is_empty());
 }
 
+/// Windows spellings, which need no disk: with Git Bash's mounts a key spelled
+/// by its drive is the key.
+#[test]
+fn git_bash_mounts_place_a_drive_path_under_the_windows_home() {
+    let workspace = PathBuf::from(r"C:\Users\me\repo");
+    let paths = guard_paths_in(
+        &workspace,
+        Some(PathBuf::from(r"C:\Users\me")),
+        std::slice::from_ref(&workspace),
+        Path::new(r"C:\Users\me\.lulu"),
+        &GIT_BASH_MOUNTS.map(PathBuf::from),
+    );
+    for line in ["cat /c/Users/me/.ssh/id_rsa", "cat C:/Users/me/.ssh/id_rsa"] {
+        let found = milo_guards::shell::judge(line, Shell::Posix, &paths);
+        assert!(!found.findings().is_empty(), "{line}");
+    }
+}
+
+/// The line is read with the grammar of the shell that runs it: bash here, and
+/// Git's `bash.exe` on Windows.
+#[test]
+fn a_line_is_read_as_posix_where_bash_runs_it() {
+    assert_eq!(line_shell(), Shell::Posix);
+}
+
 /// The paths a tool builds from the workspace alone hold the mounts the
 /// machine has, whichever machine this is.
 #[test]

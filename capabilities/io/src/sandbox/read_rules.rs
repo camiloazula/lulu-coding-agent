@@ -118,7 +118,7 @@ pub(crate) fn reads_without(
         for entry in entries.flatten() {
             let path = entry.path();
             // Where the entry lands, a link followed: `/bin -> usr/bin`.
-            let landed = path.canonicalize().unwrap_or_else(|_| path.clone());
+            let landed = dunce::canonicalize(&path).unwrap_or_else(|_| path.clone());
             if hidden.contains(&path) || hidden.contains(&landed) {
                 continue;
             }

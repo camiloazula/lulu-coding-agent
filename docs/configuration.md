@@ -15,6 +15,7 @@ set. What lulu guarantees about keys, the sandbox and a project's config is in
 - [Local engines](#local-engines)
 - [Reasoning effort](#reasoning-effort)
 - [Permission modes](#permission-modes)
+- [The shell](#the-shell)
 - [The sandbox](#the-sandbox)
 - [Projects](#projects)
 - [Profiles](#profiles)
@@ -188,6 +189,7 @@ sessions reopen from the editor's thread list.
 | --- | --- |
 | `LULU_HOME` | The Lulu home, instead of `~/.lulu`. `--home` wins. |
 | `LULU_KEYRING` | `keyring`, `memory` or `unavailable` (in any case), for one run ([Keys](#keys)). |
+| `LULU_BASH` | Windows: the `bash.exe` lulu runs commands with ([The shell](#the-shell)). |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | The key of the providers named `anthropic` and `openai`. |
 | the name a provider's `api_key_env` gives | That provider's key. |
 | the names MCP servers and plugins read their secrets from | Read when the server starts, under `key_store: env` ([MCP servers](#mcp-servers)). |
@@ -428,6 +430,38 @@ spelling lulu does not know reads as `manual`. For one one-shot run,
 cannot set the mode. What each mode runs, asks about and refuses is in
 [SECURITY.md](../SECURITY.md#what-counts).
 
+## The shell
+
+The model's `bash` tool runs `/bin/bash` on macOS and Linux (`$SHELL`, else
+`/bin/sh`, where there is none), and lulu runs your `!` commands with `sh`. On
+Windows lulu runs both with the `bash.exe` of
+[Git for Windows](https://gitforwindows.org), which you install yourself. An
+editor that runs `!` in a terminal of its own is asked for `sh`, and on Windows
+for that `bash.exe`.
+lulu takes the first of:
+
+1. `LULU_BASH`;
+2. `bin\bash.exe` of the Git whose `git.exe` is on `PATH`;
+3. `Git\bin\bash.exe` under `%ProgramFiles%`, `%ProgramW6432%`,
+   `%ProgramFiles(x86)%` or `%LocalAppData%\Programs`;
+4. a `bash.exe` on `PATH`.
+
+Each must be a full path to a file named `bash.exe`, outside `%SystemRoot%`
+(where WSL's launcher is) and `WindowsApps` (a Store stub); a `LULU_BASH` that
+is not is passed over. PowerShell and cmd are never the shell. With no bash,
+neither the model's commands nor your `!` commands run, and `/status` and a
+notice at start say so.
+
+Also on Windows:
+
+- `~` in the model's commands is your profile folder (`USERPROFILE`), the one
+  the file tools and the permission gate read `~` as: lulu sets `HOME` to it.
+  Keep your `.gitconfig` there: the model's `git` does not read one under a
+  different `HOMEDRIVE`.
+- The file tools take Windows paths (`C:/x`, `C:\x` or relative). They do not
+  translate `/c/x`, which they read as a folder `c` of the current drive; when
+  it is not found, the error names the `C:/x` spelling.
+
 ## The sandbox
 
 On macOS (Seatbelt) and Linux (Landlock) the model's shell commands run in an
@@ -453,8 +487,9 @@ capabilities:
 
 `sandbox: false` is the way through on a machine that cannot apply a sandbox (a
 Linux kernel without Landlock, a container under emulation) for a one-shot run,
-which takes no `/sandbox` command. Windows has no sandbox. A project's config
-cannot change any of these.
+which takes no `/sandbox` command. Windows has no sandbox: commands run without
+one ([SECURITY.md](../SECURITY.md#windows)). A project's config cannot change any
+of these.
 
 With `sandbox` off, the four settings under it change nothing. With network off,
 a command on macOS makes no connection at all, local ones included; on Linux it
@@ -561,8 +596,9 @@ config cannot add one. A server's name is its key under `servers`: letters,
 digits, `-` and `_`, up to 64 characters, starting and ending with a letter or
 digit, and never `__` (it becomes a part of its tools' names,
 `mcp__<name>__<tool>`); a server named otherwise is not used, and its row says
-why. A stdio server is a command lulu starts. An HTTP server is a URL, and what
-it needs to let lulu in:
+why. A stdio server is a command lulu starts; on Windows a bare name is looked
+for on `PATH` as `PATHEXT` says, so `npx` finds `npx.cmd`. An HTTP server is a
+URL, and what it needs to let lulu in:
 
 ```yaml
 capabilities:
@@ -644,7 +680,7 @@ over 8 MiB is refused with a line and no file. Change the limit, in bytes, with
 ## Appearance, logs and telemetry
 
 Colours follow the terminal. `ui.theme` is `auto` (ask the terminal for its
-background), `dark` or `light`; `ui.diff_palette: colour-blind-safe` draws diffs
+background; dark on Windows), `dark` or `light`; `ui.diff_palette: colour-blind-safe` draws diffs
 in blue and orange (`standard` is the default). 24-bit colour is used when
 `COLORTERM` says so, 256 colours otherwise, and none at all with `NO_COLOR` set.
 The desktop app's appearance, editor, notifications and sound are under `app`

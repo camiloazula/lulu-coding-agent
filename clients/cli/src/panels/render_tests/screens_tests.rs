@@ -277,9 +277,18 @@ impl Screen {
 
     /// The golden text's file.
     fn golden(self) -> PathBuf {
+        // Without an OS sandbox the Security screens say so: their words are
+        // another file's, blessed by a `--cfg lulu_no_sandbox` build.
+        let platform = if !agent::capabilities_core::sandbox::PLATFORM_HAS_SANDBOX
+            && matches!(self, Self::Security | Self::SecurityKeys)
+        {
+            "-no-sandbox"
+        } else {
+            ""
+        };
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("src/panels/render_tests/screens")
-            .join(format!("{}.txt", self.as_str()))
+            .join(format!("{}{platform}.txt", self.as_str()))
     }
 
     /// The screen as the terminal shows it, and where it leaves the cursor.

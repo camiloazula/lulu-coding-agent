@@ -289,7 +289,7 @@ impl<'w, 'a> ProjectWorkspace<'w, 'a> {
         });
         // The cancelled turn was saved while the agent stopped, and the sidebar
         // lists it once it has: the session stays, and opens again.
-        self.project_key = self.project.canonicalize().unwrap();
+        self.project_key = dunce::canonicalize(&self.project).unwrap();
 
         wait_until(cx, handle, "the closed session to be listed", |cx| {
             let group = group_of(cx, shell, &self.project_key);

@@ -406,8 +406,8 @@ fn quoted(path: &Path) -> Result<String, LaunchError> {
 /// yet, its parent resolved.
 #[cfg(target_os = "macos")]
 fn spellings(path: &Path) -> Vec<PathBuf> {
-    let resolved = path.canonicalize().ok().or_else(|| {
-        let parent = path.parent()?.canonicalize().ok()?;
+    let resolved = dunce::canonicalize(path).ok().or_else(|| {
+        let parent = dunce::canonicalize(path.parent()?).ok()?;
         Some(parent.join(path.file_name()?))
     });
     let mut all = vec![path.to_path_buf()];

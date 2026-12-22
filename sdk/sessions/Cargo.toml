@@ -19,10 +19,15 @@ capabilities-core = { path = "../capabilities-core" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+dunce     = { workspace = true }
 chrono = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 rusqlite = { workspace = true }
+
+# Which file a path is, on Windows: the writer lock's check.
+[target.'cfg(windows)'.dependencies]
+same-file = "1"
 
 [dev-dependencies]
 tempfile = "3"

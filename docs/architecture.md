@@ -14,6 +14,7 @@ before you change it. The detail is in the code.
 - [Sessions](#sessions)
 - [Approvals](#approvals)
 - [The sandbox](#the-sandbox)
+- [Windows](#windows)
 - [Projects](#projects)
 - [The system prompt](#the-system-prompt)
 - [Tool metadata](#tool-metadata)
@@ -64,7 +65,7 @@ caller has one import path. Their own arrows are in
 | `tool-types` | Built-in tool identities, the result envelope, what `#[tool]` checks. |
 | `session-state` | One session's typed state, live settings and profile. |
 | `workspace-files` | `workspace_fs`, the one way to walk, read and write the workspace. |
-| `shell-jobs` | Commands as process groups, and a session's background jobs. |
+| `shell-jobs` | The shell that runs a command, a command's processes (a process group; on Windows a job object), and a session's background jobs. |
 | `context-store` | The context budget (`WindowPlan`), spilled tool output, the session memory contract. |
 | `integrations` | What comes from outside: canonical tool contracts, MCP server configs, secrets, `SKILL.md`. |
 | `sessions` | Memory's file store: each session's log, lock and index. |
@@ -290,11 +291,36 @@ nothing. Plugins' hooks and servers start through the same launcher.
 A test binary cannot be a launcher: it builds `LocalIo::without_sandbox()` or
 `PluginsCapability::without_sandbox()`. The real sandbox tests are
 `capabilities/io/tests/sandbox.rs`. `just no-sandbox` builds the path of a
-platform with no sandbox (Windows) with `--cfg lulu_no_sandbox`.
+platform with no sandbox (Windows) with `--cfg lulu_no_sandbox`, to run it on a
+Mac or Linux.
 
 What a command may touch and what is not stopped:
 [SECURITY.md](../SECURITY.md#what-the-sandbox-does-not-stop). The settings:
 [configuration.md](configuration.md#the-sandbox).
+
+## Windows
+
+lulu runs on Windows with no OS sandbox
+([SECURITY.md](../SECURITY.md#windows) says what that leaves open), and its
+tests run there. Keep these when you change code:
+
+- **One shell**, Git Bash, found by `shell_jobs::shell_program`. The io
+  capability runs a line with it and the gate reads the line with its grammar
+  (`guard_paths::line_shell`); a bare `bash` is never started.
+- **A command's processes are a job object** (`shell_jobs::process`): the child
+  starts suspended and joins the job before it runs, so nothing it starts is
+  outside. Start a command with `spawn_grouped`. An MCP stdio server is one too, through
+  the wrapper `rmcp` spawns it with.
+- **A program a user named** is looked for with `program_to_start`, since
+  `Command` does not find `npx.cmd`; a child gets no console window
+  (`no_window`).
+- **Folders are named with `dunce::canonicalize`**, never std's, which returns
+  `\\?\` paths (`clippy.toml` holds it).
+- **The model reads paths with `/`** (`workspace_fs::slash_spelled`), since `\`
+  is an escape in bash.
+- **The gate's paths are spelled the Windows way**, with Git Bash's drive mounts
+  (`guard_paths::machine_drive_mounts`). A line or a path is never rewritten:
+  what runs is what was judged.
 
 ## Projects
 

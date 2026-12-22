@@ -10,24 +10,45 @@
 //!
 //! A [`Paths`] names the working directory, the home folder, the workspace
 //! folders and lulu's own folders, each spelled as the file system names them,
-//! and on WSL the mount of the Windows drives (`/mnt`), so a key under
-//! `/mnt/c/Users/me/.ssh` is judged as the key it is.
+//! and the mounts of the Windows drives (Git Bash's `/c`, WSL's `/mnt/c`), so a
+//! key under `/c/Users/me/.ssh` is judged as the key it is.
 
 use std::path::{Path, PathBuf};
 
 use config::StorageDirs;
+use milo_guards::shell::Shell;
 use milo_guards::url;
 use milo_guards::{Finding, Paths, Protected};
 
-use crate::{shell_cwd_now, CapabilityContext};
+use crate::{shell_cwd_now, shell_program, CapabilityContext};
 
 mod drive_mounts;
+#[cfg(feature = "test-support")]
+mod link_folder;
+mod native_separators;
 
-pub use drive_mounts::machine_drive_mounts;
+pub use drive_mounts::{
+    bash_path_on_windows, machine_drive_mounts, windows_drive_spelling, BashPathOnWindows,
+    GIT_BASH_MOUNTS,
+};
+#[cfg(feature = "test-support")]
+pub use link_folder::link_folder;
+pub use native_separators::native_separators;
 
 /// What a question calls lulu's own folders: it follows `deletes` or
 /// `writes to` in the guard's reason (`deletes lulu's settings`).
 pub const LULU_SETTINGS: &str = "lulu's settings";
+
+/// The grammar a `bash` line is read with: the one of the program that runs it
+/// ([`shell_program`]), so the gate and the io capability cannot disagree.
+/// POSIX with no shell to run it, or with one that has no grammar here.
+#[must_use]
+pub fn line_shell() -> Shell {
+    shell_program()
+        .ok()
+        .and_then(|program| Shell::for_program(&program))
+        .unwrap_or(Shell::Posix)
+}
 
 /// The directories a call's paths are judged against: the one `Paths` every
 /// guard reads, from where the shell is now.
@@ -88,7 +109,7 @@ pub fn guard_paths_in(
 ) -> Paths {
     let mut folders = Vec::new();
     for (at, folder) in workspaces.iter().enumerate() {
-        let canonical = match std::fs::canonicalize(folder) {
+        let canonical = match dunce::canonicalize(folder) {
             Ok(canonical) => canonical,
             Err(_) if at == 0 => folder.clone(),
             Err(_) => continue,
@@ -134,7 +155,7 @@ pub fn guard_paths_in(
 #[must_use]
 pub fn resolve_deepest(path: &Path) -> Option<PathBuf> {
     path.ancestors().find_map(|ancestor| {
-        let canonical = std::fs::canonicalize(ancestor).ok()?;
+        let canonical = dunce::canonicalize(ancestor).ok()?;
         let rest = path.strip_prefix(ancestor).ok()?;
         Some(if rest.as_os_str().is_empty() {
             canonical
@@ -155,7 +176,7 @@ pub fn tool_home() -> Option<PathBuf> {
 /// `path` as the file system names it, or as given when it cannot say.
 #[must_use]
 pub fn canonical(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// What the URL guard finds in `address`, judged against `paths`: every

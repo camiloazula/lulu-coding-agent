@@ -28,8 +28,8 @@ fn a_global_config_is_never_found_as_a_project_config() {
     );
     // Without the exclusion it is what the walk finds.
     assert_eq!(
-        find_project_config_excluding(&work, &[]).map(|path| path.canonicalize().unwrap()),
-        Some(global.canonicalize().unwrap())
+        find_project_config_excluding(&work, &[]).map(|path| dunce::canonicalize(&path).unwrap()),
+        Some(dunce::canonicalize(&global).unwrap())
     );
     // A project's own file nearer than the global one is found, and the
     // global one is still passed by when it is the nearest.
@@ -113,7 +113,7 @@ fn a_project_files_telemetry_keys_are_found_and_named() {
     let root = telemetry_test_dir("notice");
     let nested = root.join("src/deep");
     std::fs::create_dir_all(&nested).unwrap();
-    let project = root.join(".lulu/config.yaml");
+    let project = root.join(".lulu").join("config.yaml");
     std::fs::create_dir_all(project.parent().unwrap()).unwrap();
     let elsewhere = root.join("elsewhere.yaml");
     let excluding = |global: &Path| {

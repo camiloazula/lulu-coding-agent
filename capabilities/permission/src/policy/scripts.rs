@@ -21,8 +21,11 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
+use capabilities_core::guard_paths::{bash_path_on_windows, BashPathOnWindows};
 use milo_guards::shell::{explain, judge as judge_line, ArgExplanation, ArgKind, Rule, Shell};
 use milo_guards::{Finding, Paths};
+
+use super::short_names;
 
 mod justfile;
 mod package;
@@ -46,6 +49,17 @@ const MAX_ANCESTORS: usize = 64;
 /// What stands for a value only known when the script runs: a recipe's
 /// argument nobody gave, an expression lulu does not evaluate.
 const UNKNOWN_VALUE: &str = "${LULU_UNKNOWN_VALUE}";
+
+/// Where a folder or a file a line names is.
+#[derive(Clone)]
+enum Place {
+    At(PathBuf),
+    /// Only known when the line runs: the guard's verdict stands.
+    WhenRun,
+    /// Spelled so that lulu cannot tell where it is on this system (the text,
+    /// kept for the question): a runner sent there is asked about.
+    Unplaced(String),
+}
 
 /// One thing a runner would run.
 enum RunnerTarget {
@@ -93,16 +107,17 @@ impl Walk {
         for unit in explain(command, shell, paths).units {
             // A folder only known when the line runs (`cd $X && npm test`)
             // names no file to read: the guard's verdict stands.
-            let Some(folder) = unit.dir.as_deref().map_or_else(
-                || Some(paths.cwd.clone()),
-                |dir| place(dir, &paths.cwd, paths),
-            ) else {
-                continue;
-            };
-            // A runner's file is looked for from a real folder only, never
-            // from lulu's own (a session with no workspace folder).
-            if !folder.is_absolute() {
-                continue;
+            let here = Place::At(paths.cwd.clone());
+            let folder = unit
+                .dir
+                .as_deref()
+                .map_or_else(|| here.clone(), |dir| place(dir, &here, paths));
+            match &folder {
+                Place::WhenRun => continue,
+                // A runner's file is looked for from a real folder only, never
+                // from lulu's own (a session with no workspace folder).
+                Place::At(folder) if !folder.is_absolute() => continue,
+                Place::At(_) | Place::Unplaced(_) => {}
             }
             let runs = package::runs(&unit, &folder, paths)
                 .or_else(|| justfile::runs(&unit, &folder, paths))
@@ -143,13 +158,19 @@ impl Walk {
         }
         self.judged += 1;
         let mut here = paths.clone();
-        here.cwd = std::fs::canonicalize(&script.cwd).unwrap_or(script.cwd);
-        for finding in judge_line(&script.line, script.shell, &here).findings() {
+        here.cwd = dunce::canonicalize(&script.cwd).unwrap_or(script.cwd);
+        let mut judged = judge_line(&script.line, script.shell, &here)
+            .findings()
+            .to_vec();
+        if cfg!(windows) {
+            judged.extend(short_names::findings(&script.line, script.shell, &here));
+        }
+        for finding in judged {
             self.found.push(Finding {
                 rule: finding.rule,
                 reason: format!("{} {}", script.label, finding.reason),
-                target: finding.target.clone(),
-                instead: finding.instead.clone(),
+                target: finding.target,
+                instead: finding.instead,
             });
         }
         self.line(&script.line, script.shell, &here, depth + 1);
@@ -165,24 +186,47 @@ fn unknown(reason: String, target: Option<String>) -> Finding<Rule> {
     }
 }
 
-/// Where `written`, a folder or file a line names, is from `base`: `None`
-/// when it is only known when the line runs.
-fn place(written: &str, base: &Path, paths: &Paths) -> Option<PathBuf> {
+/// Where `written`, a folder or file a line names, is from `base`. On Windows
+/// the line is Git Bash's, so `/c/x` is `C:/x`, and a spelling that the text
+/// does not place ([`BashPathOnWindows::Unplaced`]) is never joined to a
+/// folder: the runner would read a file lulu did not.
+fn place(written: &str, base: &Place, paths: &Paths) -> Place {
     if written.is_empty() || written.contains(['$', '`', '%']) {
-        return None;
+        return Place::WhenRun;
     }
     if written == "~" {
-        return Some(paths.home.clone());
+        return Place::At(paths.home.clone());
     }
     if let Some(rest) = written.strip_prefix("~/") {
-        return Some(paths.home.join(rest));
+        // `~//x` is `x` under the home folder: joined with its separator it
+        // would be `/x`.
+        return Place::At(
+            paths
+                .home
+                .join(rest.trim_start_matches(std::path::is_separator)),
+        );
+    }
+    if cfg!(windows) {
+        match bash_path_on_windows(written) {
+            BashPathOnWindows::Drive(path) => return Place::At(PathBuf::from(path)),
+            BashPathOnWindows::Unplaced => return Place::Unplaced(written.to_string()),
+            BashPathOnWindows::Relative => {}
+        }
     }
     let path = Path::new(written);
-    Some(if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        base.join(path)
-    })
+    match base {
+        _ if path.is_absolute() => Place::At(path.to_path_buf()),
+        Place::At(base) => Place::At(base.join(path)),
+        other => other.clone(),
+    }
+}
+
+/// The finding for a runner sent to a place lulu cannot tell.
+fn unplaced(written: &str) -> RunnerTarget {
+    RunnerTarget::Unknown {
+        reason: "runs a script from a folder or file lulu cannot place on Windows".to_string(),
+        target: Some(written.to_string()),
+    }
 }
 
 /// The first of `names` in `start` or a folder above it.

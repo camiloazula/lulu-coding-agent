@@ -253,7 +253,7 @@ pub fn belongs_to(cwd: &Path, workspace: &Path) -> bool {
 /// where both can be resolved (`/var/...` and `/private/var/...` on macOS are
 /// one), as written where either cannot (a folder that is gone).
 pub(crate) fn same_folder(first: &Path, second: &Path) -> bool {
-    match (first.canonicalize(), second.canonicalize()) {
+    match (dunce::canonicalize(first), dunce::canonicalize(second)) {
         (Ok(first), Ok(second)) => first == second,
         _ => first == second,
     }
@@ -331,7 +331,7 @@ pub async fn leaving(
     // `.lulu` is itself a link.
     let here = working_in.iter().any(|folder| {
         std::iter::once(folder.clone())
-            .chain(folder.canonicalize().ok())
+            .chain(dunce::canonicalize(folder).ok())
             .any(|folder| {
                 of_cwd(&folder)
                     .is_some_and(|(owner, found)| found == name && same_folder(&owner, &workspace))

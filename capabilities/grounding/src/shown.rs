@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use capabilities_core::history::{self, HistoryKind, Journal};
+use capabilities_core::workspace_fs::slash_spelled;
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{CapabilityContext, SessionState, ShellLine, ToolIdentity};
 
@@ -222,13 +223,16 @@ impl Shown {
             Looked::Anywhere => self.looked_anywhere_before = true,
             Looked::At(paths) => {
                 for path in &paths {
-                    if folders.is_empty() && !Path::new(path).is_absolute() {
+                    // The line's paths are the shell's, where `/x` needs no
+                    // folder to say where it is, Git Bash's too.
+                    let rooted = Path::new(path).has_root();
+                    if folders.is_empty() && !rooted {
                         self.looked_anywhere_before = true;
                     }
                     for folder in folders {
                         self.looked_before.push(key_at(path, folder));
                     }
-                    if folders.is_empty() && Path::new(path).is_absolute() {
+                    if folders.is_empty() && rooted {
                         self.looked_before.push(key_at(path, Path::new("/")));
                     }
                 }
@@ -318,10 +322,10 @@ impl Shown {
     /// components: `withheld_key.rs` and `schema/withheld_key.rs` are
     /// `sdk/config/src/schema/withheld_key.rs`; `key.rs` is not.
     pub(super) fn candidates(&self, cited: &str) -> Vec<&str> {
-        let cited = cited.trim_start_matches("./");
+        let cited = slash_spelled(Path::new(cited.trim_start_matches("./")));
         self.files
             .keys()
-            .filter(|path| ends_with_components(path, cited))
+            .filter(|path| ends_with_components(path, &cited))
             .map(String::as_str)
             .collect()
     }

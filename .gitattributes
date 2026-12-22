@@ -1,0 +1,5 @@
+# Every text file is checked out with `\n`, on Windows too: golden files and
+# `include_str!` are compared byte for byte.
+* text=auto eol=lf
+# Written by cargo-about, which keeps the `\r` some licence texts hold.
+THIRD-PARTY-NOTICES-*.md -text

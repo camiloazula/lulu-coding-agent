@@ -66,7 +66,23 @@ fn file_path_of(uri: &str) -> Option<String> {
         rest.strip_prefix("localhost/")
             .map(|path| format!("/{path}"))?
     };
-    Some(percent_decode(&path))
+    Some(local_path(percent_decode(&path)))
+}
+
+/// A URI's decoded path as the file system reads it: on Windows the `/`
+/// before a drive letter is the URI's (`file:///C:/src` names `C:/src`), and
+/// some editors encode the drive's colon.
+fn local_path(mut path: String) -> String {
+    let bytes = path.as_bytes();
+    if cfg!(windows)
+        && bytes.len() > 2
+        && bytes[0] == b'/'
+        && bytes[1].is_ascii_alphabetic()
+        && bytes[2] == b':'
+    {
+        path.remove(0);
+    }
+    path
 }
 
 fn percent_decode(text: &str) -> String {
@@ -74,7 +90,11 @@ fn percent_decode(text: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
+        // Two hex digits, which are one byte each, so the slice of `text` is
+        // on character boundaries; `from_str_radix` alone would take `+5`.
+        let escape = bytes[i] == b'%'
+            && (bytes.get(i + 1..i + 3)).is_some_and(|pair| pair.iter().all(u8::is_ascii_hexdigit));
+        if escape {
             if let Ok(value) = u8::from_str_radix(&text[i + 1..i + 3], 16) {
                 out.push(value);
                 i += 3;

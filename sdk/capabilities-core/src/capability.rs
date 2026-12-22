@@ -8,6 +8,10 @@ use config::Config;
 use model::{TemplateError, Tool};
 use serde_json::Value;
 
+mod folder_programs;
+
+pub use folder_programs::{register_folder_programs, stop_programs_in, FolderPrograms};
+
 /// Capability typing: capabilities of the same `Slot(s)` are
 /// mutually-exclusive — exactly one is loaded per session (the user
 /// picks via `/capabilities`). `Open` capabilities coexist freely, while

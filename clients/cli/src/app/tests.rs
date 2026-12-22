@@ -614,8 +614,8 @@ fn the_at_picker_lists_the_files_of_the_projects_other_folders() {
     std::fs::create_dir_all(library.join("src")).unwrap();
     std::fs::write(library.join("src/parser.rs"), "pub fn parse() {}").unwrap();
     let (primary, library) = (
-        primary.canonicalize().unwrap(),
-        library.canonicalize().unwrap(),
+        dunce::canonicalize(&primary).unwrap(),
+        dunce::canonicalize(&library).unwrap(),
     );
     let mut app = App::new_with_workspace_dirs(
         Some(agent::ModelRef::new(ProviderName::openai(), "test-model")),
@@ -646,10 +646,16 @@ fn the_at_picker_lists_the_files_of_the_projects_other_folders() {
         .map(|row| row.label.as_str())
         .collect();
     assert_eq!(rows, ["lib/src/parser.rs"]);
-    let wanted = library.join("src/parser.rs");
-    assert_eq!(app.composer.picker.focused(), wanted.to_str());
+    let wanted = library.join("src").join("parser.rs");
+    // A mention writes an absolute path with `/` on Windows too.
+    let mentioned = if cfg!(windows) {
+        wanted.display().to_string().replace('\\', "/")
+    } else {
+        wanted.display().to_string()
+    };
+    assert_eq!(app.composer.picker.focused(), Some(mentioned.as_str()));
     let done = app.composer.picker.choose("@pars", 5, true).unwrap();
-    assert_eq!(done.text, format!("@{} ", wanted.display()));
+    assert_eq!(done.text, format!("@{mentioned} "));
     let (expanded, _) = agent::at_expand::expand_at_refs(&done.text, &primary);
     assert!(expanded.contains("pub fn parse() {}"), "{expanded}");
 }

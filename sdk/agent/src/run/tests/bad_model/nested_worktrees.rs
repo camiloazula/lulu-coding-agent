@@ -12,7 +12,7 @@ use super::*;
 /// each a copy of `lib.rs`, laid out as `git worktree add` leaves them.
 fn repository_with_copies() -> (tempfile::TempDir, CapabilityContext) {
     let (dir, ctx) = workspace(&[("main.rs", "fn main() {}\n")]);
-    let root = dir.path().canonicalize().expect("a real folder");
+    let root = dunce::canonicalize(dir.path()).expect("a real folder");
     std::fs::create_dir_all(root.join(".git/worktrees")).expect("a git folder");
     std::fs::write(root.join(".git/config"), "[core]\n\tbare = false\n").expect("a config");
     for name in ["a", "b", "c"] {

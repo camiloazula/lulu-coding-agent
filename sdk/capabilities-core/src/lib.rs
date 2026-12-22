@@ -30,8 +30,8 @@ mod turn_frozen;
 mod working_set;
 
 pub use capability::{
-    check_tool_display, check_tool_metadata, Capability, CapabilityGroup, CapabilityKind,
-    ToolMetadataError,
+    check_tool_display, check_tool_metadata, register_folder_programs, stop_programs_in,
+    Capability, CapabilityGroup, CapabilityKind, FolderPrograms, ToolMetadataError,
 };
 pub use code_intelligence::{
     AstSearchRequest, CodeIntelligence, DetectLanguagesRequest, RepoMapRequest,
@@ -48,6 +48,9 @@ pub use context_store::{
     TRACE_VERSION,
 };
 pub use defaults::materialize_defaults;
+#[cfg(feature = "test-support")]
+pub use guard_paths::link_folder;
+pub use guard_paths::native_separators;
 pub use held::{GuideFiles, Held};
 pub use hooks::{
     DeferredApproval, DeniedApproval, FinishHooks, HookStatus, HookStatusGuard, Hooks, Lifecycle,
@@ -84,8 +87,11 @@ pub use session_state::{
 pub use setting::{
     CapabilitySetting, CapabilitySettingDefault, CapabilitySettingKind, SettingInputError,
 };
-pub use shell::{shell_cwd, shell_cwd_now, shell_program, Shell, ShellFlavor};
-pub use shell_jobs::{jobs, process};
+pub use shell::{shell_cwd, shell_cwd_now, Shell};
+pub use shell_jobs::shell_program::{shell_program, ShellFlavor, ShellProgramError};
+#[cfg(feature = "test-support")]
+pub use shell_jobs::witness;
+pub use shell_jobs::{jobs, process, program_path};
 pub use shell_syntax::{
     classify_shell_line, first_shell_command, head_cuts, is_shell_inspection_command,
     runs_inspection_program, shell_hint_kind, shell_line_redirects_to_file, shell_line_words,

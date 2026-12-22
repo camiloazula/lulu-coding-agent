@@ -17,7 +17,7 @@ fn linked(text: &str, dir: &Path) -> Linked {
 #[test]
 fn a_code_span_that_names_a_file_of_the_workspace_becomes_a_link() {
     let dir = workspace();
-    let own = dir.path().canonicalize().unwrap();
+    let own = dunce::canonicalize(dir.path()).unwrap();
     let text = "See `src/lib.rs` and `README.md:12`, not `self.state` or `src/gone.rs`.\n";
     let done = linked(text, &own);
     assert_eq!(
@@ -54,7 +54,7 @@ fn a_click_follows_only_a_link_the_answer_made_and_keeps_its_line() {
 #[test]
 fn a_span_outside_the_workspace_or_a_folder_is_not_a_link() {
     let dir = workspace();
-    let own = dir.path().canonicalize().unwrap();
+    let own = dunce::canonicalize(dir.path()).unwrap();
     let done = linked(
         "`/etc/hosts` `../x.rs` `src/` `/Applications/Calculator.app`\n",
         &own,
@@ -66,7 +66,7 @@ fn a_span_outside_the_workspace_or_a_folder_is_not_a_link() {
 #[test]
 fn a_file_found_once_is_not_asked_for_again() {
     let dir = workspace();
-    let own = dir.path().canonicalize().unwrap();
+    let own = dunce::canonicalize(dir.path()).unwrap();
     let mut known = HashSet::new();
     let _ = linkify("`src/lib.rs`\n", &own, &mut known);
     std::fs::remove_file(own.join("src/lib.rs")).unwrap();
@@ -81,7 +81,7 @@ fn a_file_found_once_is_not_asked_for_again() {
 #[test]
 fn fenced_code_and_open_spans_are_left_as_they_are() {
     let dir = workspace();
-    let own = dir.path().canonicalize().unwrap();
+    let own = dunce::canonicalize(dir.path()).unwrap();
     let fenced = "```\n`src/lib.rs`\n```\nafter `src/lib.rs`\n";
     let done = linked(fenced, &own);
     assert!(

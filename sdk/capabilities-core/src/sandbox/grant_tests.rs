@@ -13,8 +13,10 @@ fn risk(rule: &str, target: Option<&str>) -> model::RiskFinding {
 
 #[test]
 fn only_a_write_or_a_delete_names_a_path_to_grant() {
-    let home = PathBuf::from("/home/me");
-    let cwd = PathBuf::from("/work/project");
+    // Absolute on this platform: Windows needs a drive.
+    let drive = if cfg!(windows) { "C:" } else { "" };
+    let home = PathBuf::from(format!("{drive}/home/me"));
+    let cwd = PathBuf::from(format!("{drive}/work/project"));
     let paths = approved_paths(
         &[
             risk("overwrite", Some("~/out/report.txt")),
@@ -36,6 +38,27 @@ fn only_a_write_or_a_delete_names_a_path_to_grant() {
             cwd.join("~/quoted")
         ]
     );
+}
+
+#[test]
+fn separators_after_the_tilde_stay_under_the_home_folder() {
+    let drive = if cfg!(windows) { "C:" } else { "" };
+    let home = PathBuf::from(format!("{drive}/home/me"));
+    let cwd = PathBuf::from(format!("{drive}/work/project"));
+    assert_eq!(
+        approved_paths(
+            &[
+                risk("delete", Some("~//out")),
+                risk("overwrite", Some("~///etc/x"))
+            ],
+            &cwd,
+            Some(&home),
+        ),
+        vec![home.join("out"), home.join("etc/x")]
+    );
+    if let Some(own) = std::env::home_dir() {
+        assert_eq!(parse_writable("~//cache"), vec![own.join("cache")]);
+    }
 }
 
 #[test]

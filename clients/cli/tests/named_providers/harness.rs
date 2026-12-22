@@ -26,7 +26,7 @@ pub(super) async fn one_shot_prompt(
     let run = tokio::process::Command::new(env!("CARGO_BIN_EXE_lulu"))
         .args(args)
         .args(["-1", prompt])
-        .env("HOME", home)
+        .envs(common::home_env(home))
         .env("LULU_KEYRING", "memory")
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")

@@ -77,7 +77,7 @@ fn fold(path: &Path) -> PathBuf {
 /// `--separate-git-dir` checkout or a bare repository (`.git` holding
 /// `gitdir: ./.bare`), which is its own. A bare one is `None` either way.
 pub(super) fn common_git_dir(root: &Path) -> Option<PathBuf> {
-    let root = root.canonicalize().ok()?;
+    let root = dunce::canonicalize(root).ok()?;
     let start = if root.is_dir() {
         Some(root.as_path())
     } else {
@@ -87,18 +87,18 @@ pub(super) fn common_git_dir(root: &Path) -> Option<PathBuf> {
         let dot_git = holder.join(".git");
         match std::fs::symlink_metadata(&dot_git) {
             Ok(meta) if meta.is_dir() => {
-                let common = dot_git.canonicalize().ok()?;
+                let common = dunce::canonicalize(&dot_git).ok()?;
                 return (!git_core_config(&common).bare).then_some(common);
             }
             Ok(meta) if meta.is_file() => {
-                let admin = gitdir_pointer(&dot_git)?.canonicalize().ok()?;
+                let admin = dunce::canonicalize(&gitdir_pointer(&dot_git)?).ok()?;
                 return match read_regular_nofollow(&admin.join("commondir"), POINTER_BYTES) {
                     Some(text) => {
                         let common = Path::new(text.lines().next()?.trim());
                         if common.as_os_str().is_empty() {
                             return None;
                         }
-                        admin.join(common).canonicalize().ok()
+                        dunce::canonicalize(admin.join(common)).ok()
                     }
                     // No `commondir`: a submodule's or a separate git
                     // directory's own folder, which is also what a bare
@@ -127,7 +127,7 @@ pub(super) fn common_git_dir(root: &Path) -> Option<PathBuf> {
 /// walk hands the crate this answer, so the two must agree (a dangling `.git`
 /// link is no top for either).
 pub(super) fn is_below_repository_top(root: &Path) -> bool {
-    let Ok(root) = root.canonicalize() else {
+    let Ok(root) = dunce::canonicalize(root) else {
         return false;
     };
     if !root.is_dir() {
@@ -167,7 +167,7 @@ pub(super) fn is_worktree_of(dir: &Path, common: &Path) -> bool {
             .is_ok_and(|name| name.components().count() == 1)
     };
     let lexical = if target.is_relative() {
-        let Ok(dir) = dir.canonicalize() else {
+        let Ok(dir) = dunce::canonicalize(dir) else {
             return false;
         };
         fold(&dir.join(&target))
@@ -177,7 +177,7 @@ pub(super) fn is_worktree_of(dir: &Path, common: &Path) -> bool {
     if !in_worktrees(&lexical) {
         return false;
     }
-    let Ok(admin) = lexical.canonicalize() else {
+    let Ok(admin) = dunce::canonicalize(&lexical) else {
         return false;
     };
     if !in_worktrees(&admin) {
@@ -196,7 +196,7 @@ pub(super) fn is_worktree_of(dir: &Path, common: &Path) -> bool {
     };
     let back = admin.join(back);
     matches!(
-        (back.canonicalize(), dot_git.canonicalize()),
+        (dunce::canonicalize(&back), dunce::canonicalize(&dot_git)),
         (Ok(back), Ok(dot_git)) if back == dot_git
     )
 }
@@ -244,7 +244,7 @@ impl LinkedWorktrees {
             let Some(dir) = admin.path().join(back).parent().map(fold) else {
                 continue;
             };
-            if let Ok(dir) = dir.canonicalize() {
+            if let Ok(dir) = dunce::canonicalize(&dir) {
                 candidates.push(dir);
             }
         }
@@ -265,12 +265,17 @@ impl LinkedWorktrees {
     pub fn below(&self, root: &Path) -> Vec<PathBuf> {
         let mut outermost: Vec<PathBuf> = Vec::new();
         for dir in &self.candidates {
-            if dir != root
-                && dir.starts_with(root)
-                && !outermost.iter().any(|outer| dir.starts_with(outer))
+            // Named below `root` as `root` is spelled: on Windows a folder
+            // past the plain spelling's length is listed with `\\?\`.
+            let Some(rest) = super::rest_under(dir, root) else {
+                continue;
+            };
+            let listed = root.join(rest);
+            if !rest.as_os_str().is_empty()
+                && !outermost.iter().any(|outer| listed.starts_with(outer))
                 && is_worktree_of(dir, &self.common)
             {
-                outermost.push(dir.clone());
+                outermost.push(listed);
             }
         }
         outermost
@@ -291,7 +296,7 @@ impl LinkedWorktrees {
 /// path).
 #[must_use]
 pub fn nested_worktrees(root: &Path) -> Vec<PathBuf> {
-    let Ok(root) = root.canonicalize() else {
+    let Ok(root) = dunce::canonicalize(root) else {
         return Vec::new();
     };
     LinkedWorktrees::of(&root).map_or_else(Vec::new, |list| list.below(&root))

@@ -402,8 +402,8 @@ fn two_folders() -> (tempfile::TempDir, PathBuf, PathBuf) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
-    let primary = primary.canonicalize().unwrap();
-    let library = library.canonicalize().unwrap();
+    let primary = dunce::canonicalize(&primary).unwrap();
+    let library = dunce::canonicalize(&library).unwrap();
     (parent, primary, library)
 }
 
@@ -414,6 +414,16 @@ fn project_picker(primary: &Path, library: &Path) -> Picker {
         &[primary.to_path_buf(), library.to_path_buf()],
     ));
     picker
+}
+
+/// An absolute path as a mention writes it: with `/` on Windows too.
+fn mentioned(path: &Path) -> String {
+    let text = path.display().to_string();
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text
+    }
 }
 
 #[test]
@@ -444,15 +454,15 @@ fn a_file_only_in_another_folder_is_found_and_written_by_its_absolute_path() {
     assert!(picker.is_open());
     // Listed under the folder's name, the primary's rows first (none here).
     assert_eq!(labels(&picker), ["lib/src/parser.rs"]);
-    let wanted = library.join("src/parser.rs");
-    assert_eq!(picker.focused(), wanted.to_str());
+    let wanted = library.join("src").join("parser.rs");
+    assert_eq!(picker.focused(), Some(mentioned(&wanted).as_str()));
     assert_eq!(
         picker.rows()[0].lead,
         "lib/src/".chars().count(),
         "its folders are the muted part"
     );
     let done = picker.choose("see @pars", 9, true).unwrap();
-    assert_eq!(done.text, format!("see @{} ", wanted.display()));
+    assert_eq!(done.text, format!("see @{} ", mentioned(&wanted)));
 
     // What the text then holds is what the loader reads: the file, from
     // wherever the session runs.
@@ -478,7 +488,7 @@ fn the_primary_comes_first_and_each_other_folder_is_a_row_with_no_query() {
     picker.move_focus(1);
     let done = picker.choose("@", 1, true).unwrap();
     assert!(done.reopens);
-    assert_eq!(done.text, format!("@{}/", library.display()));
+    assert_eq!(done.text, format!("@{}/", mentioned(&library)));
     picker.follow(&done.text, done.cursor);
     assert_eq!(labels(&picker), ["lib/src/", "lib/notes.md"]);
     // And inside its folders, by the path as written.
@@ -498,8 +508,8 @@ fn rows_of_another_folder_leave_room_in_the_limit_after_the_primarys() {
     }
     std::fs::write(library.join("note-lib.md"), "").unwrap();
     let (primary, library) = (
-        primary.canonicalize().unwrap(),
-        library.canonicalize().unwrap(),
+        dunce::canonicalize(&primary).unwrap(),
+        dunce::canonicalize(&library).unwrap(),
     );
     let mut picker = project_picker(&primary, &library);
     picker.follow("@note", 5);

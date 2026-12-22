@@ -9,7 +9,6 @@
 //! Nothing here reads or writes the developer's own folders: the Lulu home is
 //! a temporary folder, the plugins live in another, and every config uses the
 //! `off` profile.
-#![cfg(unix)]
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -40,6 +39,9 @@ mod listing;
 mod proxy;
 #[path = "mcp/secrets.rs"]
 mod secrets;
+mod support;
+
+use support::alive;
 
 const SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
 const MCP_SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json";
@@ -127,7 +129,13 @@ impl Fx {
 
     fn plugin_dir(&self, project: bool, name: &str) -> PathBuf {
         if project {
-            self.workspace.path().join(".lulu/plugins").join(name)
+            // Joined by parts, as lulu spells the folder: the key it is
+            // switched by.
+            self.workspace
+                .path()
+                .join(".lulu")
+                .join("plugins")
+                .join(name)
         } else {
             self.home.path().join("plugins").join(name)
         }
@@ -163,10 +171,7 @@ impl Fx {
             json!({ "$schema": SCHEMA, "name": name }).to_string(),
         )
         .unwrap();
-        // A link, not a copy, as in turns.rs: a file this process wrote can be
-        // open for writing in a child forked and not yet exec'd, and running it
-        // then fails with "Text file busy".
-        std::fs::hard_link(server, dir.join("bin/server")).unwrap();
+        support::place_program(server.to_str().unwrap(), &dir.join("bin/server"));
         std::fs::write(
             dir.join("mcp.json"),
             json!({ "$schema": MCP_SCHEMA, "mcpServers": servers }).to_string(),
@@ -243,12 +248,7 @@ impl Fx {
     }
 }
 
-/// Whether process `pid` is still alive.
-fn alive(pid: i32) -> bool {
-    nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_ok()
-}
-
-fn pid_in(data: &Path) -> i32 {
+fn pid_in(data: &Path) -> u32 {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         if let Ok(text) = std::fs::read_to_string(data.join("pid")) {

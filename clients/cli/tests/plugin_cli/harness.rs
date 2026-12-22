@@ -17,7 +17,7 @@ pub(super) struct Fx {
 impl Fx {
     pub(super) fn new() -> Self {
         let tmp = TempDir::new().expect("temp dir");
-        let root = std::fs::canonicalize(tmp.path()).expect("canonical temp dir");
+        let root = dunce::canonicalize(tmp.path()).expect("canonical temp dir");
         let (home, work, src) = (root.join("home"), root.join("work"), root.join("src"));
         for dir in [&home, &work, &src] {
             std::fs::create_dir_all(dir).expect("make a folder");
@@ -35,7 +35,7 @@ impl Fx {
         command
             .env("LULU_KEYRING", "memory")
             .env_remove("LULU_HOME")
-            .env("HOME", &self.home)
+            .envs(common::home_env(&self.home))
             .current_dir(&self.work);
         no_developer_git(&mut command);
         command

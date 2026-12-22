@@ -30,7 +30,7 @@ fn dirs() -> Dirs {
         .unwrap();
     // As the file system names it (`/var` is `/private/var` on macOS), which
     // is how a plan names every path.
-    let base = root.path().canonicalize().unwrap();
+    let base = dunce::canonicalize(root.path()).unwrap();
     let source = base.join("project");
     let home = base.join("home");
     let temp = base.join("tmp");

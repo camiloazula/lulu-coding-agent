@@ -75,7 +75,13 @@ impl Fx {
 
     fn dir(&self, project: bool, name: &str) -> PathBuf {
         if project {
-            self.workspace.path().join(".lulu/plugins").join(name)
+            // Joined by parts, as lulu spells the folder it lists: a check's
+            // record is kept under that spelling.
+            self.workspace
+                .path()
+                .join(".lulu")
+                .join("plugins")
+                .join(name)
         } else {
             lulu_home().join("plugins").join(name)
         }

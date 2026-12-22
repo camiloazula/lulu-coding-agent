@@ -7,10 +7,7 @@ use super::{theme, with_theme, Background, Depth, Theme, Token};
 use crate::source_scan::{is_test_file, production_lines, rust_files};
 
 fn repository() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .unwrap()
+    dunce::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).unwrap()
 }
 
 /// Lulu orange stays the accent, whatever the diff palette.

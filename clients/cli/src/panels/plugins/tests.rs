@@ -24,10 +24,16 @@ pub(crate) mod fixtures {
         std::fs::write(path, text).unwrap();
     }
 
+    /// The folder of the project plugin `name`, joined by parts as lulu spells
+    /// it: the key its check record is kept by.
+    fn plugin_folder(workspace: &Path, name: &str) -> PathBuf {
+        workspace.join(".lulu").join("plugins").join(name)
+    }
+
     /// A project plugin `name`: a manifest saying `description`, a skill, and
     /// `hooks` as `dev.lulu/hooks.json`.
     fn project_plugin(workspace: &Path, name: &str, description: &str, hooks: &str) {
-        let dir = workspace.join(".lulu/plugins").join(name);
+        let dir = plugin_folder(workspace, name);
         write(
             &dir,
             "plugin.json",
@@ -59,7 +65,7 @@ pub(crate) mod fixtures {
         );
         // It bundles one server, which the sheet lists as a read-only line.
         write(
-            &workspace.join(".lulu/plugins/redact-paths"),
+            &plugin_folder(workspace, "redact-paths"),
             "mcp.json",
             r#"{"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json","mcpServers":{
                 "browser":{"type":"stdio","command":"npx","args":["-y","browser-mcp@1.2.0","--user-data-dir=${PLUGIN_DATA}/profile"]}}}"#,
@@ -87,14 +93,16 @@ pub(crate) mod fixtures {
             },
         );
         CheckRecord {
-            plugin: lulu_sdk::capabilities::plugins::switch_key(
-                &workspace.join(".lulu/plugins/redact-paths"),
-            ),
+            plugin: lulu_sdk::capabilities::plugins::switch_key(&plugin_folder(
+                workspace,
+                "redact-paths",
+            )),
             checked_at: 0,
             hooks,
-            content_hash: lulu_sdk::capabilities::plugins::content_hash(
-                &workspace.join(".lulu/plugins/redact-paths"),
-            )
+            content_hash: lulu_sdk::capabilities::plugins::content_hash(&plugin_folder(
+                workspace,
+                "redact-paths",
+            ))
             .unwrap(),
         }
         .write(&home.join("plugin-checks"))

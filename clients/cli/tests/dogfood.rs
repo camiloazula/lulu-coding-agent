@@ -66,10 +66,7 @@ fn dogfood() {
         println!("── run {run}/{runs}: {QUESTION}");
         // A fresh copy per run, so one run's leftovers never reach the next.
         let workspace = common::tracked_workspace(&repository);
-        let root = workspace
-            .path()
-            .canonicalize()
-            .expect("the run's workspace");
+        let root = dunce::canonicalize(workspace.path()).expect("the run's workspace");
         let mut lulu = Command::new(env!("CARGO_BIN_EXE_lulu"));
         if let Some(model) = &model {
             lulu.args(["-m", model]);

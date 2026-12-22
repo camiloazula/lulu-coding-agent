@@ -17,6 +17,7 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 use capabilities_core::guard_paths::canonical;
+use capabilities_core::workspace_fs::is_unasked_share;
 
 /// How many directory entries the patterns of one line may look at, all of
 /// them together, before the line counts as one that cannot be confirmed.
@@ -57,6 +58,10 @@ pub(super) fn place_stays_inside(place: &Path, paths: &Paths, lulu_home: &Path) 
 }
 
 fn read_stays_inside(read: &ReadPath, inside: &Inside, looked_at: &mut usize) -> bool {
+    // A share is not looked at before the user answered for the line.
+    if is_unasked_share(&read.path, &inside.0) {
+        return false;
+    }
     let Some(place) = resolve(&read.path) else {
         return false;
     };
@@ -170,7 +175,7 @@ fn resolve(path: &Path) -> Option<PathBuf> {
 /// cannot be confirmed.
 fn settle(written: &Path) -> Option<PathBuf> {
     for ancestor in written.ancestors() {
-        match fs::canonicalize(ancestor) {
+        match dunce::canonicalize(ancestor) {
             Ok(canonical) => return Some(canonical.join(written.strip_prefix(ancestor).ok()?)),
             Err(error) if is_absent(&error) => {
                 // Not there at all, or a link that leads nowhere.
@@ -457,7 +462,7 @@ fn checked_entry(folder: &Path, name: &OsStr, inside: &Inside, listed: bool) -> 
     };
     if kind.is_symlink() || name == OsStr::new(".") || name == OsStr::new("..") {
         // Where it leads, as a link or as a parent.
-        let leads = fs::canonicalize(&path).ok()?;
+        let leads = dunce::canonicalize(&path).ok()?;
         if !inside.holds(&leads) {
             return None;
         }

@@ -46,6 +46,23 @@ pub(super) fn is_device(target: &str) -> bool {
         .is_some_and(|fd| !fd.is_empty() && fd.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
+/// Whether `place` is spelled as Windows spells a network share or a device:
+/// two separators first (`\\server\share`, `//server/share`, `\\?\UNC\…`,
+/// `\\.\…`), or `\??\`. A drive's long spelling is a drive only as Windows
+/// takes it unchanged, `\\?\C:\…` with no `..`: any other is normalized first,
+/// and `//?/C:/../UNC/server/share` is then a share.
+#[must_use]
+pub fn is_share_or_device(place: &str) -> bool {
+    let separator = |byte: &u8| matches!(byte, b'/' | b'\\');
+    let drive = matches!(
+        place.as_bytes(),
+        [b'\\', b'\\', b'?', b'\\', letter, b':', b'\\', ..] if letter.is_ascii_alphabetic()
+    ) && !place.split(['/', '\\']).any(|part| part == "..");
+    let two =
+        matches!(place.as_bytes(), [first, second, ..] if separator(first) && separator(second));
+    (two && !drive) || place.starts_with(r"\??\")
+}
+
 /// The ways a path is spelled: as given, and as the file system names it
 /// (the canonical spelling of its deepest existing folder, with the rest
 /// after it), since `/tmp` is `/private/tmp` and `/var/folders/…` is
@@ -55,7 +72,7 @@ fn spellings(path: &Path) -> Vec<PathBuf> {
     let mut rest = PathBuf::new();
     let mut at = path;
     loop {
-        if let Ok(real) = at.canonicalize() {
+        if let Ok(real) = dunce::canonicalize(at) {
             let mut spelled = real;
             spelled.push(&rest);
             if spelled != path {
@@ -89,6 +106,10 @@ fn below(path: &[PathBuf], base: &Path, or_is: bool) -> bool {
 /// real file otherwise; a path with `..` in it may lead anywhere, so it is a
 /// real file; so is one with a variable in it, which is relative.
 pub(super) fn is_scratch(target: &str, scope: ShellScope<'_>, moves: bool) -> bool {
+    #[cfg(windows)]
+    if target.starts_with('/') && !target.starts_with("//") {
+        return is_shell_scratch(target, scope.roots);
+    }
     let path = Path::new(target);
     let path = if path.is_absolute() {
         path.to_path_buf()
@@ -99,6 +120,11 @@ pub(super) fn is_scratch(target: &str, scope: ShellScope<'_>, moves: bool) -> bo
         }
     };
     if path.components().any(|part| part.as_os_str() == "..") {
+        return false;
+    }
+    // This is asked before the call is, and looking at a share sends its
+    // server the user's credentials: a share or a device is a real file.
+    if cfg!(windows) && is_share_or_device(&path.to_string_lossy()) {
         return false;
     }
     let spelled = spellings(&path);
@@ -114,6 +140,29 @@ pub(super) fn is_scratch(target: &str, scope: ShellScope<'_>, moves: bool) -> bo
         .map(Path::new)
         .any(|folder| below(&spelled, folder, false))
         || (temp_is_specific && below(&spelled, &temp, false))
+}
+
+/// Whether `target`, a path from `/` as Git Bash reads it, is scratch on
+/// Windows, where it is no Windows path: below a scratch folder. `/tmp` is the
+/// user's temp folder there, so a file under it that lands in a workspace root
+/// of `roots` is the workspace's.
+#[cfg(windows)]
+fn is_shell_scratch(target: &str, roots: &[PathBuf]) -> bool {
+    let path = Path::new(target);
+    if path.components().any(|part| part.as_os_str() == "..") {
+        return false;
+    }
+    let below_folder = SCRATCH_FOLDERS.iter().find_map(|folder| {
+        let rest = path.strip_prefix(folder).ok()?;
+        (!rest.as_os_str().is_empty()).then_some((*folder, rest))
+    });
+    let Some((folder, rest)) = below_folder else {
+        return false;
+    };
+    folder != "/tmp" || {
+        let spelled = spellings(&std::env::temp_dir().join(rest));
+        !roots.iter().any(|root| below(&spelled, root, true))
+    }
 }
 
 /// Words a command can start with that run the command after them: the

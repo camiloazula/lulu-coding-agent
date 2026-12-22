@@ -197,7 +197,7 @@ fn new_history_events_use_the_versioned_lineage_shape() {
 #[test]
 fn journal_round_trips() {
     let dir = tempfile::TempDir::new().unwrap();
-    let workspace = dir.path().canonicalize().unwrap();
+    let workspace = dunce::canonicalize(dir.path()).unwrap();
     let mut event = HistoryEvent::new("session-test", "run-test", 1, HistoryKind::UserRequest);
     event.summary = Some("hello".into());
     let layout = layout("session-test");
@@ -210,7 +210,7 @@ fn journal_round_trips() {
 #[test]
 fn a_journal_counts_its_lines_not_the_events_it_could_read() {
     let dir = tempfile::TempDir::new().unwrap();
-    let workspace = dir.path().canonicalize().unwrap();
+    let workspace = dunce::canonicalize(dir.path()).unwrap();
     let layout = layout("session-lines");
     let event = HistoryEvent::new("session-lines", "run", 1, HistoryKind::UserRequest);
     append_event_nofollow(&workspace, &layout, &event).unwrap();
@@ -239,7 +239,7 @@ fn journal_rejects_symlinked_file_targets() {
     use std::os::unix::fs::symlink;
 
     let dir = tempfile::TempDir::new().unwrap();
-    let workspace = dir.path().canonicalize().unwrap();
+    let workspace = dunce::canonicalize(dir.path()).unwrap();
     let layout = layout("session-symlink");
     let session_dir = ensure_journal_dir_nofollow(&workspace, &layout).unwrap();
     let outside = dir.path().join("outside.jsonl");

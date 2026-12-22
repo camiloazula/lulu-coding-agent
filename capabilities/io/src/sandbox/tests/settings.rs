@@ -109,7 +109,7 @@ fn a_writable_entry_that_holds_the_home_is_not_granted() {
     };
     let plan = plan(&dirs, &settings);
     assert!(!plan.write_dirs.iter().any(|dir| dir.parent().is_none()));
-    if let Some(home) = std::env::home_dir().and_then(|home| home.canonicalize().ok()) {
+    if let Some(home) = std::env::home_dir().and_then(|home| dunce::canonicalize(&home).ok()) {
         assert!(!plan.write_dirs.contains(&home));
     }
 }

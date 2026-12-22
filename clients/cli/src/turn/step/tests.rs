@@ -126,7 +126,7 @@ fn no_tool_name_is_a_literal_outside_tool_identity() {
             .strip_prefix(&root)
             .unwrap()
             .to_string_lossy()
-            .into_owned();
+            .replace('\\', "/");
         for (at, code) in production_lines(&source) {
             for literal in string_literals(code)
                 .into_iter()

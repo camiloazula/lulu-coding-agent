@@ -4,9 +4,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use capabilities_core::plugin_wire::HookPoint;
+use capabilities_core::workspace_fs::slash_spelled;
 use capabilities_core::{PluginMcpServer, PluginMcpTransport};
 use config::Config;
 
@@ -290,7 +291,12 @@ pub fn server_row(server: &PluginMcpServer, guarded: bool, outside: Option<&str>
                 text.replace(data.as_ref(), "${PLUGIN_DATA}")
                     .replace(root.as_ref(), "${PLUGIN_ROOT}")
             };
-            let mut starts = shorten(command);
+            // lulu joined a program of the plugin's to its folder: `./bin/x`
+            // reads back with `/`, as written.
+            let mut starts = Path::new(command).strip_prefix(root.as_ref()).map_or_else(
+                |_| shorten(command),
+                |rest| format!("${{PLUGIN_ROOT}}/{}", slash_spelled(rest)),
+            );
             for arg in args {
                 starts.push(' ');
                 starts.push_str(&shorten(arg));
