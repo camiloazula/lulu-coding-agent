@@ -2,7 +2,8 @@
 //! headlessly from scripted sessions with the clock held still (a step takes
 //! the time the script lets pass), written to `target/screenshots/`, compared
 //! with their references (`golden`) and asserted on their key elements; and the 2,000-step session the list has
-//! to scroll at the frame rate.
+//! to scroll at the frame rate. The README's board (`boards/readme.rs`) is only
+//! written, not compared.
 
 use crate::Settle as _;
 use std::path::{Path, PathBuf};
@@ -27,11 +28,14 @@ mod changes_pane;
 mod done;
 #[path = "boards/panes.rs"]
 mod panes;
+#[path = "boards/readme.rs"]
+mod readme;
 #[path = "boards/working.rs"]
 mod working;
 pub(crate) use changes_pane::*;
 pub(crate) use done::*;
 pub(crate) use panes::*;
+pub(crate) use readme::*;
 pub(crate) use working::*;
 
 /// A beat of a script: what the agent sends, or time passing.

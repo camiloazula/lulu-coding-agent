@@ -1,4 +1,5 @@
-//! README visuals, generated — never recorded by hand.
+//! The terminal pictures (`docs/tour.gif` and the stills), generated — never
+//! recorded by hand.
 //!
 //! Regenerate with `just screenshots`, which runs
 //!
@@ -6,9 +7,9 @@
 //! cargo test -p lulu --all-features --locked -- --ignored screenshots --nocapture
 //! ```
 //!
-//! and leaves `docs/tour.gif` and the stills `docs/screenshots/session.png`,
-//! `docs/screenshots/panel.png`, `docs/screenshots/providers.png` and
-//! `docs/screenshots/provider-form.png` behind.
+//! and leaves `docs/tour.gif` and the stills `docs/screenshots/panel.png`,
+//! `docs/screenshots/providers.png` and `docs/screenshots/provider-form.png`
+//! behind.
 //! The tests are `#[ignore]`d so a plain `cargo test` never touches `docs/`.
 //!
 //! How it works: a scripted session drives the real TUI — the composer through
@@ -76,7 +77,7 @@ const WORKSPACE_FILE: &str = "clients/cli/src/status.rs";
 
 /// The file the scripted `edit` changes, before and after. Short on purpose:
 /// the settled turn (prompt, thought, read, text, this diff, answer, stats)
-/// has to fit the 32-row screen for the `session.png` still.
+/// has to fit the 32-row screen.
 const STATUS_BEFORE: &str = "\
 pub fn run(args: &StatusArgs) -> anyhow::Result<()> {
     let report = collect(args.all)?;
@@ -285,15 +286,27 @@ impl Session {
     }
 }
 
+/// The name the session's local server goes by.
+fn ollama() -> ProviderName {
+    ProviderName::new("ollama").expect("a provider name")
+}
+
 fn session_config() -> Config {
+    use agent::config::schema::ProviderConfig;
+    use agent::BackendProtocol;
+
     let mut cfg = Config {
-        model: Some(ModelRef::new(ProviderName::openai(), "qwen2.5-coder:14b")),
+        model: Some(ModelRef::new(ollama(), "qwen3-coder:30b")),
         ..Config::default()
     };
-    cfg.providers
-        .entry(ProviderName::openai())
-        .or_default()
-        .base_url = Some("http://localhost:11434/v1".to_string());
+    cfg.providers.insert(
+        ollama(),
+        ProviderConfig {
+            protocol: Some(BackendProtocol::OpenAi),
+            base_url: Some("http://localhost:11434/v1".to_string()),
+            ..Default::default()
+        },
+    );
     cfg
 }
 
@@ -509,10 +522,10 @@ async fn the_sheets(session: &mut Session) {
         &session.app.settings.config,
         &[
             (
-                ProviderName::openai(),
+                ollama(),
                 vec![
                     "llama3.1:8b".to_string(),
-                    "qwen2.5-coder:14b".to_string(),
+                    "qwen3-coder:30b".to_string(),
                     "deepseek-r1:14b".to_string(),
                     "gemma3:12b".to_string(),
                 ],
@@ -538,12 +551,15 @@ async fn the_sheets(session: &mut Session) {
     session.app.settings.global_config = providers;
     session.type_text("/provider");
     session.submit().await;
+    // Down past the two cloud providers to the local one.
+    session.key(KeyCode::Down);
     session.key(KeyCode::Down);
     session.shoot(0);
 
     // 13. The form of a provider (`enter` on Groq): the variable that can hold
     // its key, and `Test connection`. A still only: the tour ends on the list
     // above.
+    session.key(KeyCode::Up);
     session.key(KeyCode::Up);
     session.key(KeyCode::Enter);
     // Down to `Engine`: the window then shows the key variable and
@@ -590,7 +606,7 @@ fn write_gif(frames: &[image::RgbImage], path: &Path) {
     }
 }
 
-/// `just screenshots`: renders the tour and writes the GIF and the four stills.
+/// `just screenshots`: renders the tour and writes the GIF and the three stills.
 #[tokio::test]
 #[ignore = "writes docs/; run via `just screenshots`"]
 async fn screenshots_tour_and_stills() {
@@ -606,17 +622,11 @@ async fn screenshots_tour_and_stills() {
     let docs = docs_dir();
     std::fs::create_dir_all(docs.join("screenshots")).expect("docs/screenshots");
 
-    // The stills: the settled conversation (tool call + diff), the Model tab,
-    // the Providers tab and a provider's form. The tour ends on the Providers
-    // tab; the form is a still only.
-    let session_frame = shots.len() - 5;
+    // The stills: the Model tab, the Providers tab and a provider's form. The
+    // tour ends on the Providers tab; the form is a still only.
     let panel_frame = shots.len() - 3;
     let providers_frame = shots.len() - 2;
     let form_frame = shots.len() - 1;
-    write_png(
-        &frames[session_frame],
-        &docs.join("screenshots/session.png"),
-    );
     write_png(&frames[panel_frame], &docs.join("screenshots/panel.png"));
     write_png(
         &frames[providers_frame],
@@ -630,7 +640,6 @@ async fn screenshots_tour_and_stills() {
 
     for name in [
         "tour.gif",
-        "screenshots/session.png",
         "screenshots/panel.png",
         "screenshots/providers.png",
         "screenshots/provider-form.png",
