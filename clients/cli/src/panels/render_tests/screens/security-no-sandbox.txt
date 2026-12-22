@@ -1,0 +1,40 @@
+  Added a line for --json to lulu status --help.
+
+  1.1s · 2k in · 64 out
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ❯                                                                                                                    │
+├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ Settings   saved to ~/.lulu/config.yaml                                                                    esc close │
+│                                                                                                                      │
+│ Model   Providers   Permissions   Security   Effort   Profile   Capabilities   Integrations   Logs                   │
+│                                                                                                                      │
+│ filter  type to narrow the list                                                                                      │
+│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
+│                                                                                                                      │
+│ Sandbox                                                                                                              │
+│      The sandbox is unavailable on Windows: commands run without it.                                                 │
+│                                                                                                                      │
+│ Permission mode                                                                                                      │
+│  › ● Manual                            Asks before anything that changes the machine or reads beyond the workspace.  │
+│    ○ Auto                              Safe shell lines and file writes run, risky ones ask; a model screens the re… │
+│    ○ Bypass                            Never ask. Refuses lines that delete, wipe a disk or stop the system.         │
+│                                                                                                                      │
+│ Guards                                                                                                               │
+│      The guards have no settings: what lulu does with a finding is the mode's.                                       │
+│    … 12 more                                                                                                         │
+│                                                                                                                      │
+│ Sandbox changes apply from the next command; where keys are kept, from the next start.                               │
+│                                                                                                                      │
+│ ↑↓ move  ·  ←→ section  ·  enter use  ·  esc close                                                                   │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+
+
+
