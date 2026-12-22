@@ -251,11 +251,9 @@ async fn a_stdio_server_starts_in_its_own_cwd_when_it_names_one() {
 /// program stays in the plugin's folder, its working folder there or in the
 /// data folder, and the data folder exists. The loader refused the links it
 /// saw; these are made after it looked.
-#[cfg(unix)]
 #[tokio::test]
 async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
     use crate::server_config::PluginFolders;
-    use std::os::unix::fs::symlink;
 
     let base = scratch_folder("confine");
     let (root, data, outside) = (base.join("root"), base.join("data"), base.join("outside"));
@@ -264,8 +262,10 @@ async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
     }
     std::fs::write(root.join("server"), "x").unwrap();
     std::fs::write(outside.join("server"), "x").unwrap();
-    symlink(outside.join("server"), root.join("linked")).unwrap();
-    symlink(&outside, root.join("away")).unwrap();
+    // Windows gives a file link only to the privileged.
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(outside.join("server"), root.join("linked")).unwrap();
+    link_folder(&outside, &root.join("away"));
     let folders = PluginFolders::new(root.clone(), data.clone(), None);
     let program = |name: &str| root.join(name).display().to_string();
 
@@ -283,16 +283,24 @@ async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
             .map_err(|error| error.to_string()),
         Ok(())
     );
-    let escaped = folders
-        .check(&program("linked"), Some(&root))
-        .await
-        .map_err(|error| error.to_string());
-    assert!(
-        escaped
-            .as_ref()
-            .is_err_and(|error| error.contains("resolves outside its plugin")),
-        "{escaped:?}"
-    );
+    let through = root.join("away").join("server").display().to_string();
+    let linked = if cfg!(unix) {
+        vec![program("linked"), through]
+    } else {
+        vec![through]
+    };
+    for linked in linked {
+        let escaped = folders
+            .check(&linked, Some(&root))
+            .await
+            .map_err(|error| error.to_string());
+        assert!(
+            escaped
+                .as_ref()
+                .is_err_and(|error| error.contains("resolves outside its plugin")),
+            "{escaped:?}"
+        );
+    }
     let escaped = folders
         .check("node", Some(&root.join("away")))
         .await
@@ -358,14 +366,30 @@ async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
     std::fs::remove_dir_all(&base).unwrap();
 }
 
+/// A link to the folder `target` at `link`: a symlink on Unix, a junction on
+/// Windows, which needs no privilege there.
+fn link_folder(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    {
+        // `mklink` reads a `/` as the start of a switch.
+        let spelled = |path: &Path| path.components().collect::<std::path::PathBuf>();
+        let made = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .args([spelled(link), spelled(target)])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+    }
+}
+
 /// A plugin folder swapped for a link after the server was configured
 /// resolves elsewhere: the check refuses it instead of taking the link's
 /// target as the new boundary, though the program is "inside" that target.
-#[cfg(unix)]
 #[tokio::test]
 async fn a_plugin_folder_swapped_for_a_link_is_not_the_boundary() {
     use crate::server_config::PluginFolders;
-    use std::os::unix::fs::symlink;
 
     let base = scratch_folder("swapped");
     let (root, data, elsewhere) = (base.join("root"), base.join("data"), base.join("elsewhere"));
@@ -385,7 +409,7 @@ async fn a_plugin_folder_swapped_for_a_link_is_not_the_boundary() {
     );
 
     std::fs::rename(&root, base.join("loaded")).unwrap();
-    symlink(&elsewhere, &root).unwrap();
+    link_folder(&elsewhere, &root);
     let swapped = folders
         .check(&program, Some(&root))
         .await
