@@ -715,9 +715,12 @@ fn the_global_ignore_file_still_applies_to_every_kind_of_root() {
     let excludes = workspace.path().join("global-ignore");
     std::fs::write(&excludes, "*.globalonly\n").unwrap();
     let config = workspace.path().join("global-config");
+    // The long name, with `/`: a `~` in a Windows short name would be read as
+    // the home folder, and git reads `\` as an escape.
+    let excludes = dunce::canonicalize(&excludes).unwrap();
     std::fs::write(
         &config,
-        format!("[core]\n\texcludesFile = {}\n", excludes.display()),
+        format!("[core]\n\texcludesFile = {}\n", slash_spelled(&excludes)),
     )
     .unwrap();
     let _config = EnvGuard::set("GIT_CONFIG_GLOBAL", &config);
