@@ -36,6 +36,10 @@ pub(crate) async fn run_edit(
                 format!("{path} is {size} bytes, over the {MAX_FILE_BYTES}-byte edit ceiling"),
             );
         }
+        Err(error @ SandboxError::NotFound) => {
+            let said = format!("{error}{}", crate::tools::tool_errors::drive_hint(&path));
+            return ToolResponse::error(err_summary(&error), said);
+        }
         Err(error) => return ToolResponse::error(err_summary(&error), error.to_string()),
     };
     let before_str = String::from_utf8_lossy(&before_bytes).into_owned();
