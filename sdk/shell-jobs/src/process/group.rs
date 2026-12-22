@@ -132,17 +132,6 @@ pub fn spawn_group_leader(command: &mut Command) -> std::io::Result<(Child, Opti
     }
 }
 
-/// Keep `command`'s child from opening a console window of its own (Windows).
-pub fn no_window(command: &mut std::process::Command) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    #[cfg(not(windows))]
-    let _ = command;
-}
-
 /// A look at one group, asked again and again: on Linux it remembers the
 /// member it found, so that the next look reads that one process's `/proc`
 /// entry and scans the whole table only once the member is gone.

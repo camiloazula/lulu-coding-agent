@@ -13,7 +13,7 @@ use tokio::io::AsyncReadExt;
 mod group;
 
 pub use group::{
-    no_window, spawn_group_leader, spawn_grouped, terminate_and_reap, GroupWatch, KillGroupOnDrop,
+    spawn_group_leader, spawn_grouped, terminate_and_reap, GroupWatch, KillGroupOnDrop,
     ProcessGroup,
 };
 
