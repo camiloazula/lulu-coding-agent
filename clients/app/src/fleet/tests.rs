@@ -294,7 +294,7 @@ fn a_second_folder_runs_on_its_own_project_config() {
         Some("openai:project-model"),
         "the folder's project config chose the model"
     );
-    let path = agent::text::path_text(&folder_b.join(".lulu/config.yaml"));
+    let path = agent::text::path_text(&folder_b.join(".lulu").join("config.yaml"));
     assert_eq!(
         second.notices,
         [format!(

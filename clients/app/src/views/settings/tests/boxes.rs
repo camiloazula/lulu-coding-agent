@@ -55,14 +55,19 @@ fn each_page_draws_its_boxes(cx: &mut TestAppContext) {
             ],
         ),
         (NavSection::Permissions, vec![]),
+        // With no sandbox there is nothing for it to make writable.
         (
             NavSection::Security,
-            vec![boxed(
-                "i.set:io-local/sandbox_writable",
-                "",
-                "  default",
-                false,
-            )],
+            if agent::capabilities_core::sandbox::PLATFORM_HAS_SANDBOX {
+                vec![boxed(
+                    "i.set:io-local/sandbox_writable",
+                    "",
+                    "  default",
+                    false,
+                )]
+            } else {
+                vec![]
+            },
         ),
         (NavSection::Profiles, vec![]),
         (NavSection::Capabilities, vec![]),
