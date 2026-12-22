@@ -3,6 +3,7 @@
 //! the forms of the not-found error.
 
 use super::*;
+use capabilities_core::workspace_fs::slash_spelled;
 
 /// The result of a search whose hits are `hits`.
 fn searched(hits: &str) -> String {
@@ -307,12 +308,12 @@ async fn a_read_that_found_the_twin_records_the_twin_as_the_file_read() {
         capability.lock().reads.unchanged_reads(),
         vec!["src/views/mod.rs"]
     );
-    let twin = format!("{}/src/views/mod.rs", dir.path().display());
+    let twin = format!("{}/src/views/mod.rs", slash_spelled(dir.path()));
     assert!(capability.lock().reads.is_read(&twin));
     assert!(!capability
         .lock()
         .reads
-        .is_read(&format!("{}/src/views.rs", dir.path().display())));
+        .is_read(&format!("{}/src/views.rs", slash_spelled(dir.path()))));
     // The twin is what the model may edit, and the asked path is no miss.
     let mut edit = json!({"path": "src/views/mod.rs", "old_str": "a", "new_str": "b"});
     assert!(matches!(

@@ -153,3 +153,18 @@ fn a_build_folder_does_not_stop_a_missing_file_from_being_named() {
     let mut resolver = Resolver::new(&shown, &roots).with_max_walk(40);
     assert_eq!(resolver.resolve("made_up.rs"), Resolved::Unknown);
 }
+
+/// A Windows drive stays with the path it starts, and no other `x:` does.
+#[test]
+fn a_drive_is_taken_with_its_path() {
+    for (before, path, start) in [
+        ("see C:", "/ws/a.rs:3", "see ".len()),
+        ("c:", "/ws/a.rs:3", 0),
+        ("ab:", "/ws/a.rs:3", "ab:".len()),
+        ("see C:", "a.rs:3", "see C:".len()),
+        ("see ", "/ws/a.rs:3", "see ".len()),
+    ] {
+        let text = format!("{before}{path}");
+        assert_eq!(with_drive(&text, before.len()), start, "{text}");
+    }
+}

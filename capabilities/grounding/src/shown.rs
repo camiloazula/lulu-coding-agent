@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use capabilities_core::history::{self, HistoryKind, Journal};
+use capabilities_core::workspace_fs::slash_spelled;
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{CapabilityContext, SessionState, ShellLine, ToolIdentity};
 
@@ -318,10 +319,10 @@ impl Shown {
     /// components: `withheld_key.rs` and `schema/withheld_key.rs` are
     /// `sdk/config/src/schema/withheld_key.rs`; `key.rs` is not.
     pub(super) fn candidates(&self, cited: &str) -> Vec<&str> {
-        let cited = cited.trim_start_matches("./");
+        let cited = slash_spelled(Path::new(cited.trim_start_matches("./")));
         self.files
             .keys()
-            .filter(|path| ends_with_components(path, cited))
+            .filter(|path| ends_with_components(path, &cited))
             .map(String::as_str)
             .collect()
     }

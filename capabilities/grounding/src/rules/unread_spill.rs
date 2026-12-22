@@ -1,5 +1,6 @@
 use std::path::{Component, Path, PathBuf};
 
+use capabilities_core::workspace_fs::slash_spelled;
 use capabilities_core::{spill, SessionLayout};
 
 use crate::ledger::reads::ShellView;
@@ -275,6 +276,8 @@ pub(crate) fn strip_line_suffix(span: &str) -> &str {
 
 /// Lexically resolve `path` to an absolute, `.`/`..`-folded string against the
 /// workspace root (no filesystem access, so it works for not-yet-created files).
+/// It is spelled with `/` as results and citations spell paths, so that the
+/// keys compare as text.
 pub(crate) fn norm_at(path: &str, workspace: &Path) -> String {
     let file = Path::new(path);
     let joined = if file.is_absolute() {
@@ -292,5 +295,5 @@ pub(crate) fn norm_at(path: &str, workspace: &Path) -> String {
             other => out.push(other.as_os_str()),
         }
     }
-    out.to_string_lossy().into_owned()
+    slash_spelled(&out)
 }
