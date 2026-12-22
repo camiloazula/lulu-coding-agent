@@ -6,8 +6,8 @@ agent in this repository depends on: it re-exports the curated agent API
 `#[tool]` macro for your own tools, and Lulu's capabilities, one feature flag
 each. The crates behind it are internal and free to change.
 
-Nothing is released: the SDK is for agents built inside this private
-repository, and it is never published.
+The SDK is not on crates.io: an agent depends on it by path, from a clone of
+this repository.
 
 ## Use it
 
