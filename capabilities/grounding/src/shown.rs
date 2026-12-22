@@ -223,13 +223,16 @@ impl Shown {
             Looked::Anywhere => self.looked_anywhere_before = true,
             Looked::At(paths) => {
                 for path in &paths {
-                    if folders.is_empty() && !Path::new(path).is_absolute() {
+                    // The line's paths are the shell's, where `/x` needs no
+                    // folder to say where it is, Git Bash's too.
+                    let rooted = Path::new(path).has_root();
+                    if folders.is_empty() && !rooted {
                         self.looked_anywhere_before = true;
                     }
                     for folder in folders {
                         self.looked_before.push(key_at(path, folder));
                     }
-                    if folders.is_empty() && Path::new(path).is_absolute() {
+                    if folders.is_empty() && rooted {
                         self.looked_before.push(key_at(path, Path::new("/")));
                     }
                 }
