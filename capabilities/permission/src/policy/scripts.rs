@@ -190,7 +190,13 @@ fn place(written: &str, base: &Place, paths: &Paths) -> Place {
         return Place::At(paths.home.clone());
     }
     if let Some(rest) = written.strip_prefix("~/") {
-        return Place::At(paths.home.join(rest));
+        // `~//x` is `x` under the home folder: joined with its separator it
+        // would be `/x`.
+        return Place::At(
+            paths
+                .home
+                .join(rest.trim_start_matches(std::path::is_separator)),
+        );
     }
     if cfg!(windows) {
         match bash_path_on_windows(written) {

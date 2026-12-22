@@ -41,6 +41,27 @@ fn only_a_write_or_a_delete_names_a_path_to_grant() {
 }
 
 #[test]
+fn separators_after_the_tilde_stay_under_the_home_folder() {
+    let drive = if cfg!(windows) { "C:" } else { "" };
+    let home = PathBuf::from(format!("{drive}/home/me"));
+    let cwd = PathBuf::from(format!("{drive}/work/project"));
+    assert_eq!(
+        approved_paths(
+            &[
+                risk("delete", Some("~//out")),
+                risk("overwrite", Some("~///etc/x"))
+            ],
+            &cwd,
+            Some(&home),
+        ),
+        vec![home.join("out"), home.join("etc/x")]
+    );
+    if let Some(own) = std::env::home_dir() {
+        assert_eq!(parse_writable("~//cache"), vec![own.join("cache")]);
+    }
+}
+
+#[test]
 fn a_grant_is_for_its_call_and_its_line_once() {
     let mut ctx = crate::CapabilityContext::detached();
     grant(&ctx, "call-1", "cp a /tmp/a", vec![PathBuf::from("/tmp/a")]);

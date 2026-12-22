@@ -263,6 +263,11 @@ fn a_leading_tilde_is_the_home_folder() {
         with_home(ProjectRequest::Add("~/lib".to_string()), Some(home)),
         ProjectRequest::Add(lib.clone())
     );
+    // More separators after the `~` are the same folder, not one at the top.
+    assert_eq!(
+        with_home(ProjectRequest::Add("~//lib".to_string()), Some(home)),
+        ProjectRequest::Add(lib.clone())
+    );
     // A `\` after the `~` separates on Windows and is a name's character
     // elsewhere.
     let typed = r"~\lib".to_string();

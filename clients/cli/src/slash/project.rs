@@ -80,7 +80,9 @@ fn with_home(request: ProjectRequest, home: Option<&Path>) -> ProjectRequest {
             Some("") => home.display().to_string(),
             // `~\lib` too on Windows, where `\` separates.
             Some(rest) if rest.starts_with(std::path::is_separator) => {
-                let under = PathBuf::from(home).join(&rest[1..]);
+                // `~//lib` joined with its separator would be `/lib`.
+                let under =
+                    PathBuf::from(home).join(rest.trim_start_matches(std::path::is_separator));
                 // `~/a/b` under `C:\Users\me` mixes the two separators.
                 native_separators(&under).display().to_string()
             }

@@ -374,6 +374,12 @@ fn switch(value: &serde_json::Value) -> Option<bool> {
     }
 }
 
+/// The place `~/rest` names. `rest` may start with more separators
+/// (`~//x`), which joined as they are would drop the home folder.
+fn under_home(home: &std::path::Path, rest: &str) -> PathBuf {
+    home.join(rest.trim_start_matches(std::path::is_separator))
+}
+
 /// `sandbox_writable` as folders: one per line or comma-separated, blanks
 /// dropped, `~/` read as the home folder.
 #[must_use]
@@ -383,7 +389,7 @@ pub fn parse_writable(text: &str) -> Vec<PathBuf> {
         .map(str::trim)
         .filter(|entry| !entry.is_empty())
         .map(|entry| match (entry.strip_prefix("~/"), &home) {
-            (Some(rest), Some(home)) => home.join(rest),
+            (Some(rest), Some(home)) => under_home(home, rest),
             _ => PathBuf::from(entry),
         })
         .collect()
@@ -530,7 +536,7 @@ pub fn approved_paths(
                 return None;
             }
             let path = match (target.strip_prefix("~/"), home) {
-                (Some(rest), Some(home)) if !quoted => home.join(rest),
+                (Some(rest), Some(home)) if !quoted => under_home(home, rest),
                 _ if target == "~" && !quoted => home.map(PathBuf::from)?,
                 _ => cwd.join(target),
             };
