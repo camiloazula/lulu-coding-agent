@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use capabilities_core::link_folder;
 use capabilities_core::plugin_wire::{AckReply, HookPoint};
 use capability_plugins::hooks::{HookMode, HookSpec};
 use capability_plugins::runner::MAX_ASYNC;
@@ -21,7 +22,7 @@ use tempfile::TempDir;
 #[expect(dead_code, reason = "each test target uses its own part of it")]
 mod support;
 
-use support::{alive, link_folder};
+use support::alive;
 
 const HOOK: &str = env!("CARGO_BIN_EXE_test_hook");
 

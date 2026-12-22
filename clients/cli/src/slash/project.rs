@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
+use agent::capabilities_core::native_separators;
 use agent::project::command::{self, ProjectAnswer, ProjectRequest};
 
 use crate::app::App;
@@ -80,16 +81,8 @@ fn with_home(request: ProjectRequest, home: Option<&Path>) -> ProjectRequest {
             // `~\lib` too on Windows, where `\` separates.
             Some(rest) if rest.starts_with(std::path::is_separator) => {
                 let under = PathBuf::from(home).join(&rest[1..]);
-                if cfg!(windows) {
-                    // `~/a/b` under `C:\Users\me` mixes the two separators.
-                    under
-                        .components()
-                        .collect::<PathBuf>()
-                        .display()
-                        .to_string()
-                } else {
-                    under.display().to_string()
-                }
+                // `~/a/b` under `C:\Users\me` mixes the two separators.
+                native_separators(&under).display().to_string()
             }
             _ => path,
         }

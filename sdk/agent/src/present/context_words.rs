@@ -372,11 +372,7 @@ pub fn setting_overridden(
 /// Windows it has `\` throughout, whichever separator it was given in.
 #[must_use]
 pub fn folder(path: &std::path::Path, home: Option<&std::path::Path>) -> String {
-    let path: std::path::PathBuf = if cfg!(windows) {
-        path.components().collect()
-    } else {
-        path.to_path_buf()
-    };
+    let path = capabilities_core::native_separators(path);
     // An empty or relative "home" (`HOME=""`) is no home to shorten under.
     let home = home.filter(|home| home.is_absolute());
     match home.and_then(|home| path.strip_prefix(home).ok()) {

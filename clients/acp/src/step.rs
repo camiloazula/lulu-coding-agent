@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use agent::capabilities_core::ToolIdentity;
+use agent::capabilities_core::{native_separators, ToolIdentity};
 use agent::present::{self, StepSource};
 use agent::turn::steps;
 use agent::{Held, ToolLabel};
@@ -128,11 +128,7 @@ fn absolute(path: &str, cwd: Option<&Path>) -> PathBuf {
         Some(cwd) if path.is_relative() => cwd.join(path),
         _ => path.to_path_buf(),
     };
-    if cfg!(windows) {
-        whole.components().collect()
-    } else {
-        whole
-    }
+    native_separators(&whole)
 }
 
 #[cfg(test)]

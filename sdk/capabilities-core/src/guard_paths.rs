@@ -23,11 +23,17 @@ use milo_guards::{Finding, Paths, Protected};
 use crate::{shell_cwd_now, shell_program, CapabilityContext};
 
 mod drive_mounts;
+#[cfg(feature = "test-support")]
+mod link_folder;
+mod native_separators;
 
 pub use drive_mounts::{
     bash_path_on_windows, machine_drive_mounts, windows_drive_spelling, BashPathOnWindows,
     GIT_BASH_MOUNTS,
 };
+#[cfg(feature = "test-support")]
+pub use link_folder::link_folder;
+pub use native_separators::native_separators;
 
 /// What a question calls lulu's own folders: it follows `deletes` or
 /// `writes to` in the guard's reason (`deletes lulu's settings`).

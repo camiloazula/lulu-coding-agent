@@ -1,6 +1,7 @@
 //! A plugin's servers: withheld tools, names beside the user's, folders and guard.
 
 use super::*;
+use capabilities_core::link_folder;
 
 /// A withheld tool is refused under every spelling a server that normalises
 /// names could read as it: padded, with an invisible character, in another
@@ -364,24 +365,6 @@ async fn a_plugin_server_is_kept_in_its_folders_each_time_it_spawns() {
     let error = started.err().expect("the start is refused").to_string();
     assert!(error.contains("data folder"), "{error}");
     std::fs::remove_dir_all(&base).unwrap();
-}
-
-/// A link to the folder `target` at `link`: a symlink on Unix, a junction on
-/// Windows, which needs no privilege there.
-fn link_folder(target: &Path, link: &Path) {
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(target, link).unwrap();
-    #[cfg(windows)]
-    {
-        // `mklink` reads a `/` as the start of a switch.
-        let spelled = |path: &Path| path.components().collect::<std::path::PathBuf>();
-        let made = std::process::Command::new("cmd")
-            .args(["/c", "mklink", "/J"])
-            .args([spelled(link), spelled(target)])
-            .output()
-            .unwrap();
-        assert!(made.status.success(), "{made:?}");
-    }
 }
 
 /// A plugin folder swapped for a link after the server was configured

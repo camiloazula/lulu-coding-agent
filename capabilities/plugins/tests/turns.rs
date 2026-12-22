@@ -35,7 +35,6 @@ mod finish;
 mod gates;
 #[path = "turns/hook_points.rs"]
 mod hook_points;
-#[expect(dead_code, reason = "each test target uses its own part of it")]
 mod support;
 #[path = "turns/trust.rs"]
 mod trust;

@@ -36,21 +36,3 @@ pub(crate) fn alive(pid: u32) -> bool {
         String::from_utf8_lossy(&listed.stdout).contains(&format!("\"{pid}\""))
     }
 }
-
-/// A link to the folder `target` at `link`: a symlink on Unix, a junction on
-/// Windows, which needs no privilege there.
-pub(crate) fn link_folder(target: &Path, link: &Path) {
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(target, link).unwrap();
-    #[cfg(windows)]
-    {
-        // `mklink` reads a `/` as the start of a switch.
-        let spelled = |path: &Path| path.components().collect::<std::path::PathBuf>();
-        let made = std::process::Command::new("cmd")
-            .args(["/c", "mklink", "/J"])
-            .args([spelled(link), spelled(target)])
-            .output()
-            .unwrap();
-        assert!(made.status.success(), "{made:?}");
-    }
-}

@@ -39,7 +39,6 @@ mod listing;
 mod proxy;
 #[path = "mcp/secrets.rs"]
 mod secrets;
-#[expect(dead_code, reason = "each test target uses its own part of it")]
 mod support;
 
 use support::alive;

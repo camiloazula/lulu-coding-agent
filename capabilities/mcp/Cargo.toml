@@ -37,6 +37,7 @@ process-wrap = { version = "10.0", default-features = false, features = ["creati
 windows      = { version = "0.62.2", features = ["Win32_System_Threading"] }
 
 [dev-dependencies]
+# The folder link the tests make (`link_folder`).
 capabilities-core = { path = "../../sdk/capabilities-core", features = ["test-support"] }
 capability-vision = { path = "../vision" }
 rmcp              = { version = "3.4", default-features = false, features = ["server", "transport-io"] }

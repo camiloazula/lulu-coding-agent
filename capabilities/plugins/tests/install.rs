@@ -390,14 +390,14 @@ async fn what_is_not_a_plugin_is_refused_and_nothing_is_installed() {
     #[cfg(unix)]
     std::os::unix::fs::symlink("/etc/hosts", dir.join("hosts")).unwrap();
     #[cfg(windows)]
-    support::link_folder(&fixture.sources, &dir.join("hosts"));
+    capabilities_core::link_folder(&fixture.sources, &dir.join("hosts"));
     let error = fixture.add(&dir, Scope::Global, false).await.unwrap_err();
     assert!(error.contains("is a link"), "{error}");
 
     // A link as the source itself.
     let real = fixture.source("real", "0.1.0", &json!({}));
     let link = fixture.sources.join("link");
-    support::link_folder(&real, &link);
+    capabilities_core::link_folder(&real, &link);
     let error = fixture.add(&link, Scope::Global, false).await.unwrap_err();
     assert!(error.contains("is a link"), "{error}");
 

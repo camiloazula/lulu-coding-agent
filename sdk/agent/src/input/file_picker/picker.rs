@@ -4,6 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use capabilities_core::workspace_fs::slash_spelled;
+
 use super::{detect_at_mention, mention, pick, query_files, FileEntry, Pick, Scan, LIMIT};
 
 /// What choosing an entry wrote into the text.
@@ -90,22 +92,12 @@ fn folder_name(folder: &Path) -> String {
 }
 
 /// `entry`, a file of the folder `root`, by its absolute path: what a mention
-/// of it carries.
+/// of it carries, with `/` on Windows too, where a `\\` in a mention would be
+/// escaped.
 fn absolute(root: &Path, entry: &FileEntry) -> FileEntry {
     FileEntry {
-        rel_path: written(&root.join(&entry.rel_path)),
+        rel_path: slash_spelled(&root.join(&entry.rel_path)),
         ..entry.clone()
-    }
-}
-
-/// An absolute path as a mention writes it: with `/` on Windows too, where a
-/// `\` in a mention would be escaped, and as the listed paths are written.
-fn written(path: &Path) -> String {
-    let text = path.to_string_lossy();
-    if cfg!(windows) {
-        text.replace('\\', "/")
-    } else {
-        text.into_owned()
     }
 }
 
@@ -270,7 +262,7 @@ impl Picker {
                     break;
                 }
                 found.push(FileEntry {
-                    rel_path: written(root),
+                    rel_path: slash_spelled(root),
                     name: folder_name(root),
                     is_dir: true,
                     len: 0,
@@ -300,7 +292,7 @@ impl Picker {
     /// `/` and more.
     fn inside<'a>(&'a self, query: &'a str) -> Option<(&'a Path, &'a [FileEntry], &'a str)> {
         self.sources.iter().find_map(|(root, files)| {
-            let rest = query.strip_prefix(&written(root))?;
+            let rest = query.strip_prefix(&slash_spelled(root))?;
             let rest = match rest.strip_prefix('/') {
                 Some(rest) => rest,
                 None if rest.is_empty() => rest,

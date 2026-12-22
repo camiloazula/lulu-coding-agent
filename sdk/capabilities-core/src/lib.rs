@@ -48,6 +48,9 @@ pub use context_store::{
     TRACE_VERSION,
 };
 pub use defaults::materialize_defaults;
+#[cfg(feature = "test-support")]
+pub use guard_paths::link_folder;
+pub use guard_paths::native_separators;
 pub use held::{GuideFiles, Held};
 pub use hooks::{
     DeferredApproval, DeniedApproval, FinishHooks, HookStatus, HookStatusGuard, Hooks, Lifecycle,

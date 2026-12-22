@@ -192,13 +192,6 @@ fn symlink(target: &Path, link: &Path) {
         } else {
             target
         };
-        // `mklink` reads a `/` as the start of a switch.
-        let spelled = |path: &Path| path.components().collect::<PathBuf>();
-        let made = std::process::Command::new("cmd")
-            .args(["/c", "mklink", "/J"])
-            .args([spelled(link), spelled(folder)])
-            .output()
-            .unwrap();
-        assert!(made.status.success(), "{made:?}");
+        capabilities_core::link_folder(folder, link);
     }
 }

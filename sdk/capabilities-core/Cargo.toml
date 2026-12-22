@@ -12,7 +12,8 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
-# `test-support` passes on `shell-jobs`'s `Witness` to the tests above.
+# `test-support` passes on `shell-jobs`'s `Witness` to the tests above, and
+# gives them the folder link they make (`link_folder`).
 [features]
 test-support = ["shell-jobs/test-support"]
 

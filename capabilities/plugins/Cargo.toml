@@ -30,6 +30,8 @@ tracing           = { workspace = true }
 tokio             = { workspace = true }
 
 [dev-dependencies]
+# The folder link the tests make (`link_folder`).
+capabilities-core = { path = "../../sdk/capabilities-core", features = ["test-support"] }
 tempfile           = "3"
 # The runner log test captures what reaches the warn log.
 tracing-subscriber = { workspace = true }
