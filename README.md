@@ -6,12 +6,14 @@
 
 <p align="center">
   <b>A harness tailor-made for local models.</b><br>
-  A fully open-source coding agent, for your terminal and your desktop.
+  A fully open-source coding agent, for your desktop, your terminal and your editor.
 </p>
 
 <p align="center">
   <a href="#install">Install</a> ·
-  <a href="#made-for-local-models">Why local</a> ·
+  <a href="#made-for-local-models">Made for local models</a> ·
+  <a href="#app-terminal-editor">App, terminal, editor</a> ·
+  <a href="#whats-inside">What's inside</a> ·
   <a href="docs/configuration.md">Docs</a> ·
   <a href="#licence">MIT or Apache-2.0</a>
 </p>
@@ -25,20 +27,97 @@
 
 ## Made for local models
 
-Small models stall, loop and say "done" too early. The harness expects that,
-and handles it in code instead of hoping the prompt is enough.
+On your own machine the context window is small, every prompt token takes
+time, and each model server has its own rules. LULU's harness is designed
+around those facts.
 
-| When the model | The harness |
+- **Small requests.** LULU's own instructions and its core tools come to about
+  10 KB of every request. Other tools are listed by name and load when the
+  model calls one, so the window goes to your code.
+- **A stable start.** What changes during a turn goes at the end of a request,
+  not the start, so your server can reuse its prompt cache.
+- **Knows your server.** LULU recognises Ollama, llama.cpp, LM Studio, vLLM,
+  SGLang, oMLX, mlx_lm and Splash from their own answers. It reads the window
+  the server enforces, or takes the one you set, and uses the engine's own
+  setting for thinking where it has one.
+- **Fits the window.** Every request is sized to that window, with room for
+  the reply set aside first. A long tool result goes to a file, with an
+  excerpt left in its place, and a long session is summarised before the
+  window fills.
+- **Answers from evidence.** LULU records what each turn read, changed and
+  ran. A claim that tests pass, a count of matches or a `file:line` reference
+  is checked against that record.
+
+Any other server that speaks the OpenAI or Anthropic protocol works too, cloud
+or local.
+
+## App, terminal, editor
+
+The same agent, three ways to use it.
+
+- **Desktop app (macOS).** Several sessions at once, grouped by project. Each
+  file the agent edits is listed for you to review, revert or commit. It is
+  the picture at the top, and you [build it](#the-desktop-app-macos) from source.
+- **Terminal UI.** Run `lulu` in any project folder. `lulu -1 "explain src/main.rs"`
+  answers once and exits.
+- **Editor, over ACP.** `lulu acp` serves any editor that speaks the Agent
+  Client Protocol, such as Zed.
+
+<p align="center">
+  <img src="docs/tour.gif" width="760" alt="A session in the terminal: a request, the answer streaming in, an edit waiting for approval and then its diff, the command palette, and the settings">
+</p>
+
+## What's inside
+
+### Capabilities
+
+LULU's tools and safeguards are capabilities, built in and listed under
+`/capabilities`.
+
+| Capability | What it does |
 | --- | --- |
-| says "let me…" and stops | says that nothing ran, and asks for the tool call |
-| writes a tool call as plain text | recovers the call, or asks for a real one |
-| repeats itself | stops the stream early |
-| changes code and says "tests pass" with nothing run | sends the answer back |
-| has a small context window | reads the limit the server reports, or the one you set, and plans around it |
+| `io` | Reads, writes and edits files, searches text, and runs commands. |
+| `code` | Maps the symbols of a repository and searches code by its structure. |
+| `workspace-context` | Tells the model the folder, the branch, the languages and which guide to read (`AGENTS.md` or `CLAUDE.md`). |
+| `memory` | Saves sessions and recalls earlier turns. |
+| `compaction` | Summarises older turns as the window fills. |
+| `tool-search` | Loads a tool when the model needs it. |
+| `grounding` | Checks answers and package installs against evidence. |
+| `sanitizer` | Trims noisy tool output before the model reads it. |
+| `permission` | Decides what runs, what asks and what is refused. |
+| `redaction` | Scrubs the secrets it recognises from what the model is sent. |
+| `web-fetch` | Reads a web page as clean text. |
+| `vision` | Describes an image file, with a vision model. |
+| `skills` | Loads your `SKILL.md` guides when they fit. |
+| `mcp` | Adds the tools of your MCP servers. |
+| `plugins` | Adds skills, MCP servers and hooks from plugin folders. |
 
-LULU detects Ollama, llama.cpp, LM Studio, vLLM, SGLang, oMLX, mlx_lm and
-Splash from the server's own answers. Any other server that speaks the OpenAI
-or Anthropic protocol works too, cloud or local.
+### Guards
+
+Four guards from [milo-guards](https://github.com/camiloazula/milo-guards) check
+commands, file paths, secrets and fetches before they happen. They run offline
+and ask no model.
+
+| Guard | What it reads |
+| --- | --- |
+| `shell` | Each command in a line, with its flags, paths and redirects. |
+| `file` | The path of each read, write and edit. |
+| `secrets` | Keys and passwords on their way into a file or a command. |
+| `url` | The address of each fetch. |
+
+They also read the arguments of MCP tools. In `manual` and `auto` a finding asks
+you first. In `bypass` it runs, except the most destructive commands, which are
+refused.
+
+### Plugins
+
+Install one with `lulu plugin add <name>`, or [write your own](docs/plugins.md).
+
+| Plugin | What it adds |
+| --- | --- |
+| `lulu-tavily`, `lulu-exa`, `lulu-brave` | Web search with Tavily, Exa or Brave Search. |
+| `lulu-chrome` | Browsing in your installed Chrome, with a profile of its own. |
+| `lulu-playwright` | Browsing in a Playwright browser. |
 
 ## Fully open source
 
@@ -51,15 +130,6 @@ repository, under MIT or Apache-2.0.
 - **You hold the gate.** Choose when LULU asks before it edits or runs
   something. On macOS and Linux its commands run in an OS sandbox
   ([what is guaranteed](SECURITY.md)).
-
-## In your terminal
-
-<p align="center">
-  <img src="docs/tour.gif" width="760" alt="A session in the terminal: a request, the answer streaming in, an edit waiting for approval and then its diff, the command palette, and the settings">
-</p>
-
-The same agent runs one request and exits with `lulu -1 "explain src/main.rs"`,
-and works inside editors that speak the Agent Client Protocol with `lulu acp`.
 
 ## Install
 
