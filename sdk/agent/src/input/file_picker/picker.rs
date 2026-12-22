@@ -93,8 +93,19 @@ fn folder_name(folder: &Path) -> String {
 /// of it carries.
 fn absolute(root: &Path, entry: &FileEntry) -> FileEntry {
     FileEntry {
-        rel_path: root.join(&entry.rel_path).to_string_lossy().into_owned(),
+        rel_path: written(&root.join(&entry.rel_path)),
         ..entry.clone()
+    }
+}
+
+/// An absolute path as a mention writes it: with `/` on Windows too, where a
+/// `\` in a mention would be escaped, and as the listed paths are written.
+fn written(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text.into_owned()
     }
 }
 
@@ -259,7 +270,7 @@ impl Picker {
                     break;
                 }
                 found.push(FileEntry {
-                    rel_path: root.to_string_lossy().into_owned(),
+                    rel_path: written(root),
                     name: folder_name(root),
                     is_dir: true,
                     len: 0,
@@ -289,8 +300,7 @@ impl Picker {
     /// `/` and more.
     fn inside<'a>(&'a self, query: &'a str) -> Option<(&'a Path, &'a [FileEntry], &'a str)> {
         self.sources.iter().find_map(|(root, files)| {
-            let root_text = root.to_str()?;
-            let rest = query.strip_prefix(root_text)?;
+            let rest = query.strip_prefix(&written(root))?;
             let rest = match rest.strip_prefix('/') {
                 Some(rest) => rest,
                 None if rest.is_empty() => rest,

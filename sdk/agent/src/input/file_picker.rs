@@ -278,7 +278,7 @@ pub fn detect_at_mention(input: &str, cursor_pos: usize) -> Option<(usize, Strin
     let mut at = 0;
     while at < fragment.len() {
         match fragment[at] {
-            '\\' if at + 1 < fragment.len() => {
+            '\\' if at + 1 < fragment.len() && (!cfg!(windows) || fragment[at + 1] == ' ') => {
                 raw.push('\\');
                 raw.push(fragment[at + 1]);
                 at += 2;
@@ -290,8 +290,21 @@ pub fn detect_at_mention(input: &str, cursor_pos: usize) -> Option<(usize, Strin
             }
         }
     }
-    let query = capabilities_core::attach::unescape_name(&raw);
-    Some((at_pos, query))
+    Some((at_pos, query_of(&raw)))
+}
+
+/// What a mention's text asks for, its escapes undone. On Windows `\`
+/// separates folders, as `/` does in the listed paths: only `\ ` and a leading
+/// `\~` are escapes there.
+fn query_of(raw: &str) -> String {
+    if !cfg!(windows) {
+        return capabilities_core::attach::unescape_name(raw);
+    }
+    let name = match raw.strip_prefix('\\') {
+        Some(rest) if rest.starts_with('~') => rest,
+        _ => raw,
+    };
+    name.replace("\\ ", " ").replace('\\', "/")
 }
 
 /// Resolve the scan root from the active agent bundle's workspace roots.

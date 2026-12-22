@@ -120,10 +120,32 @@ fn image_marker(path: &Path) -> String {
 fn at_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
+        // On Windows `\` separates folders: only `\ ` is taken as one unit.
+        let pattern = if cfg!(windows) {
+            r"@((?:\\ |[^\s])+)"
+        } else {
+            r"@((?:[^\s\\]|\\.)+)"
+        };
         #[expect(clippy::unwrap_used, reason = "regex is a constant literal")]
-        Regex::new(r"@((?:[^\s\\]|\\.)+)").unwrap()
+        Regex::new(pattern).unwrap()
     })
 }
+
+/// How an absolute or home path starts in a dropped image path: `/` or `~/`,
+/// and on Windows a drive (`C:\`, `C:/`) or `\` too.
+const PATH_START: &str = if cfg!(windows) {
+    r"(?:~?[\\/]|[A-Za-z]:[\\/])"
+} else {
+    r"~?/"
+};
+
+/// The scheme a dropped path may carry. A Windows one has a `/` of its own
+/// before the drive (`file:///C:/…`).
+const FILE_SCHEME: &str = if cfg!(windows) {
+    r"(?:file:///?)?"
+} else {
+    r"(?:file://)?"
+};
 
 /// Bare absolute image path. A path char is a backslash-escaped space (`\ `,
 /// how terminals deliver a dragged file whose name has spaces — e.g. macOS
@@ -133,9 +155,11 @@ fn at_re() -> &'static Regex {
 fn bare_img_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        #[expect(clippy::unwrap_used, reason = "regex is a constant literal")]
-        Regex::new(r#"(^|\s)((?:file://)?(~?/(?:\\ |[^\s'"])+\.(?:png|jpg|jpeg|gif|webp)))(\s|$)"#)
-            .unwrap()
+        let pattern = format!(
+            r#"(^|\s)({FILE_SCHEME}({PATH_START}(?:\\ |[^\s'"])+\.(?:png|jpg|jpeg|gif|webp)))(\s|$)"#
+        );
+        #[expect(clippy::unwrap_used, reason = "the pattern is made of constants")]
+        Regex::new(&pattern).unwrap()
     })
 }
 
@@ -146,8 +170,10 @@ fn bare_img_re() -> &'static Regex {
 fn quoted_img_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        #[expect(clippy::unwrap_used, reason = "regex is a constant literal")]
-        Regex::new(r#"['"]((?:file://)?~?/[^'"]+\.(?:png|jpg|jpeg|gif|webp))['"]"#).unwrap()
+        let pattern =
+            format!(r#"['"]({FILE_SCHEME}{PATH_START}[^'"]+\.(?:png|jpg|jpeg|gif|webp))['"]"#);
+        #[expect(clippy::unwrap_used, reason = "the pattern is made of constants")]
+        Regex::new(&pattern).unwrap()
     })
 }
 
@@ -208,67 +234,90 @@ pub fn expand_at_refs(text: &str, cwd: &Path) -> (String, Vec<Part>) {
         .to_string();
 
     // Replace @refs
-    result = at_re()
-        .replace_all(&result, |captures: &regex::Captures| {
-            let raw = &captures[1];
-            let unescaped = unescape(raw);
-            let mention = Path::new(&unescaped);
-            let full = if mention.is_absolute() {
-                mention.to_path_buf()
-            } else {
-                let Ok(resolved) = capabilities_core::workspace_fs::resolve_existing(
-                    &[cwd.to_path_buf()],
-                    Some(mention),
-                ) else {
-                    return captures[0].to_string();
-                };
-                resolved.path
-            };
-            let Ok(metadata) =
-                capabilities_core::workspace_fs::metadata_nofollow(&full, "@ mention")
-            else {
-                return captures[0].to_string();
-            };
-
-            if metadata.is_file() {
-                let ext = full
-                    .extension()
-                    .and_then(|error| error.to_str())
-                    .unwrap_or("")
-                    .to_lowercase();
-                if IMAGE_EXTS.contains(&ext.as_str()) {
-                    if let Some(part) = load_image_part(&full) {
-                        images.borrow_mut().push(part);
-                        return image_marker(&full);
-                    }
-                    return format!("[image too large to attach: {}]", full.display());
-                }
-                match read_capped(&full) {
-                    Some((content, truncated)) => {
-                        let lang = if ext.is_empty() {
-                            "text".to_string()
-                        } else {
-                            ext
-                        };
-                        let note = if truncated {
-                            format!("\n… (truncated at {} KiB)", MAX_FILE_BYTES / 1024)
-                        } else {
-                            String::new()
-                        };
-                        format!("\n[file: {unescaped}]\n```{lang}\n{content}{note}\n```")
-                    }
-                    None => captures[0].to_string(),
-                }
-            } else if metadata.is_dir() {
-                let listing = list_dir(&full);
-                format!("\n[folder: {unescaped}/]\n{listing}")
-            } else {
-                captures[0].to_string()
-            }
-        })
-        .to_string();
+    result = expand_mentions(&result, cwd, &images);
 
     (result, images.into_inner())
+}
+
+/// `text` with each `@file` and `@dir` mention that names one replaced by
+/// what it holds.
+fn expand_mentions(text: &str, cwd: &Path, images: &RefCell<Vec<Part>>) -> String {
+    at_re()
+        .replace_all(text, |captures: &regex::Captures| {
+            readings(&captures[1])
+                .into_iter()
+                .find_map(|(name, rest)| {
+                    let expanded = expand_mention(&name, cwd, images)?;
+                    Some(expanded + &expand_mentions(rest, cwd, images))
+                })
+                .unwrap_or_else(|| captures[0].to_string())
+        })
+        .into_owned()
+}
+
+/// What the text of a mention, `raw`, can name, in the order to try: each a
+/// path, and the text after it that is no part of it. It is read as a mention
+/// writes it (`\ ` a space). On Windows `\` separates folders before it escapes
+/// anything, so the text is also read as written (`\\server\share`), and a
+/// mention that ends at a folder's `\` leaves the words after the space.
+fn readings(raw: &str) -> Vec<(String, &str)> {
+    let mut readings = vec![(unescape(raw), "")];
+    if cfg!(windows) {
+        readings.push((raw.to_string(), ""));
+        readings.extend(raw.rmatch_indices("\\ ").map(|(at, _)| {
+            let (named, rest) = raw.split_at(at + 1);
+            (unescape(named), rest)
+        }));
+    }
+    readings
+}
+
+/// What the mention of `name` puts in the prompt: the file, the folder's
+/// listing or the image's marker (the image going to `images`). `None` when it
+/// names nothing that can be read.
+fn expand_mention(name: &str, cwd: &Path, images: &RefCell<Vec<Part>>) -> Option<String> {
+    let mention = Path::new(name);
+    let full = if mention.is_absolute() {
+        mention.to_path_buf()
+    } else {
+        capabilities_core::workspace_fs::resolve_existing(&[cwd.to_path_buf()], Some(mention))
+            .ok()?
+            .path
+    };
+    let metadata = capabilities_core::workspace_fs::metadata_nofollow(&full, "@ mention").ok()?;
+
+    if metadata.is_dir() {
+        // A Windows folder may be named with its `\`.
+        let name = name.trim_end_matches(|ch| cfg!(windows) && ch == '\\');
+        return Some(format!("\n[folder: {name}/]\n{}", list_dir(&full)));
+    }
+    if !metadata.is_file() {
+        return None;
+    }
+    let ext = full
+        .extension()
+        .and_then(|error| error.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    if IMAGE_EXTS.contains(&ext.as_str()) {
+        if let Some(part) = load_image_part(&full) {
+            images.borrow_mut().push(part);
+            return Some(image_marker(&full));
+        }
+        return Some(format!("[image too large to attach: {}]", full.display()));
+    }
+    let (content, truncated) = read_capped(&full)?;
+    let lang = if ext.is_empty() {
+        "text".to_string()
+    } else {
+        ext
+    };
+    let note = if truncated {
+        format!("\n… (truncated at {} KiB)", MAX_FILE_BYTES / 1024)
+    } else {
+        String::new()
+    };
+    Some(format!("\n[file: {name}]\n```{lang}\n{content}{note}\n```"))
 }
 
 #[cfg(test)]

@@ -154,3 +154,21 @@ fn plain_text_yields_no_images_and_is_unchanged() {
 
 // `load_dropped_image` (the composer attachment model) and the path/image
 // primitives now live in `capabilities_core::attach`, tested there.
+
+/// A `\` separates folders on Windows: a mention that ends at one does not
+/// take the words after it, and `\ ` in a name is still a space.
+#[cfg(windows)]
+#[test]
+fn a_windows_mention_ends_at_a_folders_backslash() {
+    let dir = tempfile::tempdir().unwrap();
+    let sub = dir.path().join("sub");
+    std::fs::create_dir(&sub).unwrap();
+    std::fs::write(sub.join("a b.rs"), "fn a() {}").unwrap();
+
+    let (text, _) = expand_at_refs(&format!(r"@{}\ then", sub.display()), dir.path());
+    assert!(text.contains("- a b.rs"), "text: {text}");
+    assert!(text.ends_with(" then"), "text: {text}");
+
+    let (text, _) = expand_at_refs(r"see @sub\a\ b.rs", dir.path());
+    assert!(text.contains("fn a() {}"), "text: {text}");
+}

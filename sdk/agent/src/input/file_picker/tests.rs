@@ -416,6 +416,16 @@ fn project_picker(primary: &Path, library: &Path) -> Picker {
     picker
 }
 
+/// An absolute path as a mention writes it: with `/` on Windows too.
+fn mentioned(path: &Path) -> String {
+    let text = path.display().to_string();
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text
+    }
+}
+
 #[test]
 fn a_project_is_scanned_in_each_folder_and_the_primary_once() {
     let (_parent, primary, library) = two_folders();
@@ -444,15 +454,15 @@ fn a_file_only_in_another_folder_is_found_and_written_by_its_absolute_path() {
     assert!(picker.is_open());
     // Listed under the folder's name, the primary's rows first (none here).
     assert_eq!(labels(&picker), ["lib/src/parser.rs"]);
-    let wanted = library.join("src/parser.rs");
-    assert_eq!(picker.focused(), wanted.to_str());
+    let wanted = library.join("src").join("parser.rs");
+    assert_eq!(picker.focused(), Some(mentioned(&wanted).as_str()));
     assert_eq!(
         picker.rows()[0].lead,
         "lib/src/".chars().count(),
         "its folders are the muted part"
     );
     let done = picker.choose("see @pars", 9, true).unwrap();
-    assert_eq!(done.text, format!("see @{} ", wanted.display()));
+    assert_eq!(done.text, format!("see @{} ", mentioned(&wanted)));
 
     // What the text then holds is what the loader reads: the file, from
     // wherever the session runs.
@@ -478,7 +488,7 @@ fn the_primary_comes_first_and_each_other_folder_is_a_row_with_no_query() {
     picker.move_focus(1);
     let done = picker.choose("@", 1, true).unwrap();
     assert!(done.reopens);
-    assert_eq!(done.text, format!("@{}/", library.display()));
+    assert_eq!(done.text, format!("@{}/", mentioned(&library)));
     picker.follow(&done.text, done.cursor);
     assert_eq!(labels(&picker), ["lib/src/", "lib/notes.md"]);
     // And inside its folders, by the path as written.
