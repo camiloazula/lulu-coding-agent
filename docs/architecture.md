@@ -309,7 +309,8 @@ tests run there. Keep these when you change code:
   (`guard_paths::line_shell`); a bare `bash` is never started.
 - **A command's processes are a job object** (`shell_jobs::process`): the child
   starts suspended and joins the job before it runs, so nothing it starts is
-  outside. Start a command with `spawn_grouped`.
+  outside. Start a command with `spawn_grouped`. An MCP stdio server is one too, through
+  the wrapper `rmcp` spawns it with.
 - **A program a user named** is looked for with `program_to_start`, since
   `Command` does not find `npx.cmd`; a child gets no console window
   (`no_window`).

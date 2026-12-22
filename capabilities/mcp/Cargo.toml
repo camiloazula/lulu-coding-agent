@@ -30,7 +30,14 @@ dunce              = { workspace = true }
 tokio              = { workspace = true }
 tracing            = { workspace = true }
 
+# A stdio server and all it starts are one job object, through the wrapper
+# `rmcp` spawns it with.
+[target.'cfg(windows)'.dependencies]
+process-wrap = { version = "10.0", default-features = false, features = ["creation-flags", "job-object", "tokio1"] }
+windows      = { version = "0.62.2", features = ["Win32_System_Threading"] }
+
 [dev-dependencies]
+capabilities-core = { path = "../../sdk/capabilities-core", features = ["test-support"] }
 capability-vision = { path = "../vision" }
 rmcp              = { version = "3.4", default-features = false, features = ["server", "transport-io"] }
 serde_yaml        = { workspace = true }
