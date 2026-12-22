@@ -24,7 +24,10 @@ use crate::{shell_cwd_now, shell_program, CapabilityContext};
 
 mod drive_mounts;
 
-pub use drive_mounts::{machine_drive_mounts, GIT_BASH_MOUNTS};
+pub use drive_mounts::{
+    bash_path_on_windows, machine_drive_mounts, windows_drive_spelling, BashPathOnWindows,
+    GIT_BASH_MOUNTS,
+};
 
 /// What a question calls lulu's own folders: it follows `deletes` or
 /// `writes to` in the guard's reason (`deletes lulu's settings`).

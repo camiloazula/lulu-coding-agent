@@ -23,6 +23,74 @@ const DEFAULT_MOUNT: &str = "/mnt";
 /// Where Git Bash mounts the drives, its own way and Cygwin's two.
 pub const GIT_BASH_MOUNTS: [&str; 3] = ["/", "/cygdrive", "/proc/cygdrive"];
 
+/// How Windows reads a path a `bash` line names, before anything looks for it
+/// on the disk.
+#[derive(Debug, PartialEq, Eq)]
+pub enum BashPathOnWindows {
+    /// From the root of a drive, in Windows' spelling.
+    Drive(String),
+    /// From the folder the line is in.
+    Relative,
+    /// A spelling whose place cannot be told from the text: a folder of Git
+    /// for Windows (`/tmp`, `/usr`), a share or a device, a path of another
+    /// drive's current folder (`D:x`), a stream, or a `..` above a drive.
+    Unplaced,
+}
+
+/// How Windows reads `written`, a path of a Git Bash line.
+#[must_use]
+pub fn bash_path_on_windows(written: &str) -> BashPathOnWindows {
+    let drive = windows_drive_spelling(written).or_else(|| {
+        let bytes = written.as_bytes();
+        (bytes.len() > 2
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && matches!(bytes[2], b'/' | b'\\'))
+        .then(|| written.to_string())
+    });
+    match drive {
+        Some(path) if stays_on_its_drive(&path) => BashPathOnWindows::Drive(path),
+        None if !written.starts_with(['/', '\\']) && !written.contains(':') => {
+            BashPathOnWindows::Relative
+        }
+        _ => BashPathOnWindows::Unplaced,
+    }
+}
+
+/// Whether `path` (`C:/…`) names nothing but a place below its drive's root: no
+/// stream, and no `..` above the root, which Git Bash reads as another mount.
+fn stays_on_its_drive(path: &str) -> bool {
+    let Some(below) = path.get(2..) else {
+        return false;
+    };
+    let mut depth = 0_usize;
+    !below.contains(':')
+        && below.split(['/', '\\']).all(|part| match part {
+            "" | "." => true,
+            ".." => depth.checked_sub(1).map(|left| depth = left).is_some(),
+            _ => {
+                depth += 1;
+                true
+            }
+        })
+}
+
+/// `C:/x` for `/c/x`, `/cygdrive/c/x` or `/proc/cygdrive/c/x`, as Git Bash
+/// names the drives ([`GIT_BASH_MOUNTS`]).
+#[must_use]
+pub fn windows_drive_spelling(path: &str) -> Option<String> {
+    let below = ["/proc/cygdrive/", "/cygdrive/", "/"]
+        .iter()
+        .find_map(|mount| path.strip_prefix(mount))?;
+    let (drive, rest) = below.split_once('/').unwrap_or((below, ""));
+    let &[letter] = drive.as_bytes() else {
+        return None;
+    };
+    letter
+        .is_ascii_alphabetic()
+        .then(|| format!("{}:/{rest}", char::from(letter.to_ascii_uppercase())))
+}
+
 /// Files that exist on WSL and not on another Linux: the interop sockets of
 /// WSL2 and the runtime folder of the WSL service.
 const WSL_MARKERS: [&str; 3] = [

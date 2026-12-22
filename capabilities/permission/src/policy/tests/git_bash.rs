@@ -177,3 +177,46 @@ fn the_modes_answer_a_git_bash_line() {
         );
     }
 }
+
+/// A runner sent to its folder or file by Git Bash's drive path is read where
+/// Git Bash would read it, and one sent where the text does not say is asked
+/// about.
+#[cfg(windows)]
+#[test]
+fn a_script_is_judged_in_a_folder_git_bash_spells_by_its_drive() {
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let root = dunce::canonicalize(workspace.path()).expect("its path");
+    for (name, text) in [
+        (
+            "package.json",
+            r#"{"scripts":{"clean":"rd /s /q %USERPROFILE%"}}"#,
+        ),
+        ("justfile", "clean:\n    rm -rf ~\n"),
+    ] {
+        std::fs::write(root.join(name), text).expect("a file");
+    }
+    let spelled = root.to_str().expect("text").replace('\\', "/");
+    let (drive, rest) = spelled.split_once(':').expect("a drive");
+    let folder = format!("/{}{rest}", drive.to_ascii_lowercase());
+    let mut ctx = CapabilityContext::detached();
+    ctx.session.workspace_dirs = std::sync::Arc::from(vec![root]);
+    for line in [
+        format!("cd '{folder}' && npm run clean"),
+        format!("cd '/cygdrive{folder}' && npm run clean"),
+        format!("npm --prefix '{folder}' run clean"),
+        format!("just -f '{folder}/justfile' clean"),
+        format!("just -d '{folder}' -f justfile clean"),
+        "cd /tmp/elsewhere && npm run clean".to_string(),
+        "npm --prefix //server/share run clean".to_string(),
+        "just -f /tmp/justfile clean".to_string(),
+    ] {
+        let judged = judge(
+            &ctx,
+            Mode::Auto,
+            "bash",
+            false,
+            &serde_json::json!({ "command": line }),
+        );
+        assert_eq!(stance(Mode::Auto, judged.as_ref()), Stance::Ask, "{line}");
+    }
+}

@@ -17,7 +17,10 @@ use milo_guards::shell::{ArgExplanation, Shell, UnitExplanation};
 use milo_guards::Paths;
 use serde_json::Value;
 
-use super::{find_up, known, passed_on, place, program_key, read, RunnerTarget, ScriptLine, Text};
+use super::{
+    find_up, known, passed_on, place, program_key, read, unplaced, Place, RunnerTarget, ScriptLine,
+    Text,
+};
 
 /// The scripts an install runs, in the order it runs them.
 const INSTALL: [&str; 7] = [
@@ -42,7 +45,7 @@ enum Wanted {
 /// A runner's line, read.
 struct Invocation<'a> {
     /// The folder the runner starts its search for `package.json` from.
-    folder: PathBuf,
+    folder: Place,
     wanted: Wanted,
     /// What follows the script's name, passed on to it.
     extras: &'a [ArgExplanation],
@@ -53,7 +56,7 @@ struct Invocation<'a> {
 /// What `unit` runs from `package.json`: `None` when it is no package runner.
 pub(super) fn runs(
     unit: &UnitExplanation,
-    folder: &Path,
+    folder: &Place,
     paths: &Paths,
 ) -> Option<Vec<RunnerTarget>> {
     let key = unit.key.as_deref().map(program_key);
@@ -69,7 +72,7 @@ pub(super) fn runs(
         }
         let name = (!unit.program.contains(['$', '`', '%'])).then(|| unit.program.clone());
         Invocation {
-            folder: folder.to_path_buf(),
+            folder: folder.clone(),
             wanted: Wanted::Script(name),
             extras: &unit.args,
             shell: Some(script_shell()),
@@ -142,10 +145,10 @@ fn elsewhere(tool: &str, flag: &str) -> bool {
 fn read_line<'a>(
     tool: &str,
     args: &'a [ArgExplanation],
-    folder: &Path,
+    folder: &Place,
     paths: &Paths,
 ) -> Option<Invocation<'a>> {
-    let mut folder = folder.to_path_buf();
+    let mut folder = folder.clone();
     let mut shell = Some(script_shell());
     let mut at = 0;
     // The runner's own options, before its subcommand.
@@ -172,7 +175,12 @@ fn read_line<'a>(
             known(args.get(at - 1)?)?
         };
         match kind {
-            Valued::Folder => folder = place(value, &folder, paths)?,
+            Valued::Folder => {
+                folder = place(value, &folder, paths);
+                if matches!(folder, Place::WhenRun) {
+                    return None;
+                }
+            }
             Valued::ScriptShell => shell = Shell::for_program(value),
             Valued::Elsewhere => return None,
             Valued::Other => {}
@@ -252,7 +260,12 @@ fn named_after(after: &[ArgExplanation]) -> Option<(Wanted, &[ArgExplanation])> 
 
 /// The scripts `invocation` runs, from the nearest `package.json`.
 fn scripts(invocation: &Invocation<'_>) -> Vec<RunnerTarget> {
-    let Some(file) = find_up(&invocation.folder, &["package.json"]) else {
+    let folder = match &invocation.folder {
+        Place::At(folder) => folder,
+        Place::Unplaced(written) => return vec![unplaced(written)],
+        Place::WhenRun => return Vec::new(),
+    };
+    let Some(file) = find_up(folder, &["package.json"]) else {
         return Vec::new();
     };
     let text = match read(&file) {

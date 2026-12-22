@@ -1,6 +1,7 @@
 //! How a tool of the io capability fails when lulu could not run it: what
 //! becomes a [`ToolFault`] for the model; and a path a tool cannot place.
 
+use capabilities_core::guard_paths::windows_drive_spelling;
 use model::ToolFault;
 
 /// The code-intelligence work runs off the async threads; it fails when its
@@ -51,40 +52,4 @@ pub(crate) fn drive_hint(path: &str) -> String {
         .map_or_else(String::new, |spelled| {
             format!(". The file tools do not read `bash`'s drive paths: write it `{spelled}`")
         })
-}
-
-/// `C:/x` for `/c/x`, `/cygdrive/c/x` or `/proc/cygdrive/c/x`.
-fn windows_drive_spelling(path: &str) -> Option<String> {
-    let below = ["/proc/cygdrive/", "/cygdrive/", "/"]
-        .iter()
-        .find_map(|mount| path.strip_prefix(mount))?;
-    let (drive, rest) = below.split_once('/').unwrap_or((below, ""));
-    let &[letter] = drive.as_bytes() else {
-        return None;
-    };
-    letter
-        .is_ascii_alphabetic()
-        .then(|| format!("{}:/{rest}", char::from(letter.to_ascii_uppercase())))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::windows_drive_spelling;
-
-    #[test]
-    fn a_drive_as_git_bash_spells_it_has_a_windows_spelling() {
-        for (path, windows) in [
-            ("/c/Users/me/x.rs", Some("C:/Users/me/x.rs")),
-            ("/cygdrive/d/data", Some("D:/data")),
-            ("/proc/cygdrive/c/x", Some("C:/x")),
-            ("/c", Some("C:/")),
-            ("/tmp/x", None),
-            ("/cc/x", None),
-            ("c/x", None),
-            ("C:/x", None),
-            ("//server/share", None),
-        ] {
-            assert_eq!(windows_drive_spelling(path).as_deref(), windows, "{path}");
-        }
-    }
 }

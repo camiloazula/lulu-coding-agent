@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use milo_guards::shell::{Shell, UnitExplanation};
 use milo_guards::Paths;
 
-use super::{find_up, known, place, program_key, RunnerTarget, ScriptLine};
+use super::{find_up, known, place, program_key, unplaced, Place, RunnerTarget, ScriptLine};
 
 mod lines;
 mod load;
@@ -158,7 +158,7 @@ struct Line {
 /// What `unit` runs from a justfile: `None` when it is not `just`.
 pub(super) fn runs(
     unit: &UnitExplanation,
-    folder: &Path,
+    folder: &Place,
     paths: &Paths,
 ) -> Option<Vec<RunnerTarget>> {
     if unit.key.as_deref().map(program_key).as_deref() != Some("just") {
@@ -233,9 +233,18 @@ struct Context<'a> {
     overrides: HashMap<String, Value>,
 }
 
-fn recipes_run(line: &Line, folder: &Path, paths: &Paths) -> Option<Vec<RunnerTarget>> {
+fn recipes_run(line: &Line, from: &Place, paths: &Paths) -> Option<Vec<RunnerTarget>> {
+    let folder = match from {
+        Place::At(folder) => folder.as_path(),
+        Place::Unplaced(written) => return Some(vec![unplaced(written)]),
+        Place::WhenRun => return None,
+    };
     let path = match &line.file {
-        Some(file) => place(file, folder, paths)?,
+        Some(file) => match place(file, from, paths) {
+            Place::At(path) => path,
+            Place::Unplaced(written) => return Some(vec![unplaced(&written)]),
+            Place::WhenRun => return None,
+        },
         None => find_up(folder, &NAMES)?,
     };
     let file = match load(&path, paths) {
@@ -244,9 +253,14 @@ fn recipes_run(line: &Line, folder: &Path, paths: &Paths) -> Option<Vec<RunnerTa
     };
     let root = path.parent()?.to_path_buf();
     let cwd = match (&line.workdir, &file.working_directory) {
-        (Some(dir), _) => place(dir, folder, paths)?,
-        (None, Some(dir)) => place(dir, &root, paths)?,
-        (None, None) => root,
+        (Some(dir), _) => place(dir, from, paths),
+        (None, Some(dir)) => place(dir, &Place::At(root), paths),
+        (None, None) => Place::At(root),
+    };
+    let cwd = match cwd {
+        Place::At(cwd) => cwd,
+        Place::Unplaced(written) => return Some(vec![unplaced(&written)]),
+        Place::WhenRun => return None,
     };
     let shell_name = line
         .shell

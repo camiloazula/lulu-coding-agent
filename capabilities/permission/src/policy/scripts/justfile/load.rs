@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use milo_guards::Paths;
 
-use super::super::{place, read, RunnerTarget, Text};
+use super::super::{place, read, unplaced, Place, RunnerTarget, Text};
 use super::lines::{first_string, is_name, literal};
 use super::{Attrs, Body, Justfile, Param, Recipe, Value, MAX_FILES};
 
@@ -31,8 +31,10 @@ pub(super) fn load(path: &Path, paths: &Paths) -> Result<Option<Justfile>, Runne
         let Some(base) = from.parent() else {
             continue;
         };
-        let Some(target) = place(&import, base, paths) else {
-            continue;
+        let target = match place(&import, &Place::At(base.to_path_buf()), paths) {
+            Place::At(target) => target,
+            Place::Unplaced(written) => return Err(unplaced(&written)),
+            Place::WhenRun => continue,
         };
         if !seen.insert(canonical(&target)) {
             continue;
