@@ -239,7 +239,7 @@ impl Removal {
         if cfg!(windows) {
             capabilities_core::stop_programs_in(&self.dir);
         }
-        if let Err(error) = std::fs::remove_dir_all(&self.dir) {
+        if let Err(error) = delete_folder(&self.dir, &self.name) {
             return PluginFormNext::Refuse(format!("Not removed: {error}."));
         }
         // What a check found was of the folder that is gone.
@@ -262,6 +262,24 @@ impl Removal {
             changes,
         })
     }
+}
+
+/// Delete the plugin folder `dir`. Windows deletes no folder a program still
+/// runs in (an `async` hook of the plugin may), and a delete that fails half
+/// way can take the manifest, so that no retry finds the plugin. It renames no
+/// such folder either, and a refused rename changes nothing: there the folder
+/// is first renamed to a name discovery skips.
+fn delete_folder(dir: &Path, name: &str) -> std::io::Result<()> {
+    if !cfg!(windows) {
+        return std::fs::remove_dir_all(dir);
+    }
+    let aside = dir.with_file_name(format!(".remove-{name}-{}", std::process::id()));
+    std::fs::rename(dir, &aside)?;
+    // The plugin is gone from its root whatever happens now.
+    if let Err(error) = std::fs::remove_dir_all(&aside) {
+        tracing::warn!(folder = %aside.display(), "a removed plugin's files are left: {error}");
+    }
+    Ok(())
 }
 
 /// What a client asks before it removes a plugin.

@@ -371,3 +371,32 @@ fn remove_never_touches_a_folder_outside_a_plugin_root() {
     assert!(Removal::of(&linked, &roots).is_err());
     assert!(victim.join("precious").exists());
 }
+
+/// Windows deletes no folder something still holds, such as an `async` hook
+/// that runs in it: nothing is removed then, and a later yes finds the plugin.
+#[cfg(windows)]
+#[test]
+fn a_held_plugin_folder_is_left_whole() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let fixture = Fx::new();
+    let dir = fixture.skill_plugin(false, "held");
+    // Sorts after the manifest, and is shared for reading and writing but not
+    // for deletion.
+    std::fs::write(dir.join("zz-held"), "x").unwrap();
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(3)
+        .open(dir.join("zz-held"))
+        .unwrap();
+    let mut cfg = config();
+    let PluginFormNext::Ask(removal) = fixture.run(remove("held"), &cfg) else {
+        panic!("a removal asks first");
+    };
+    let words = refused(removal.confirm(&fixture.place(&cfg)));
+    assert!(words.starts_with("Not removed: "), "{words}");
+    assert!(dir.join("plugin.json").exists());
+    drop(held);
+    let step = removal.confirm(&fixture.place(&cfg));
+    saved(step, &mut cfg);
+    assert!(!dir.exists());
+}
