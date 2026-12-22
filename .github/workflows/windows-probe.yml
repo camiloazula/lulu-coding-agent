@@ -1,0 +1,56 @@
+# TEMPORARY, removed before this branch merges: every test on Windows, none
+# stopping the others, a hung one ended after a minute.
+name: Windows probe
+on:
+  push:
+    branches: [claude/project-thread-n0t72h]
+concurrency:
+  group: windows-probe
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  RUSTUP_TOOLCHAIN: "1.99.1"
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: "0"
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: dtolnay/rust-toolchain@fa04a1451ff1842e2626ccb99004d0195b455a88 # master
+        with:
+          toolchain: "1.99.1"
+          components: clippy
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          key: "epoch-${{ vars.RUST_CACHE_EPOCH || '1' }}"
+          save-if: true
+      - name: Machine
+        shell: bash
+        run: |
+          where bash sh git; ls 'C:/Program Files/Git/bin' 'C:/Program Files/Git/usr/bin' | head -20
+          echo "SHELL=$SHELL HOME=$HOME TEMP=$TEMP"; git config --get-all core.autocrlf
+      - name: Every test
+        shell: pwsh
+        run: |
+          @"
+          [profile.default]
+          slow-timeout = { period = "30s", terminate-after = 2 }
+          fail-fast = false
+          failure-output = "final"
+          status-level = "fail"
+          final-status-level = "slow"
+          [profile.default.junit]
+          path = "junit.xml"
+          "@ | Out-File -Encoding utf8 nextest-probe.toml
+          cargo nextest run --config-file nextest-probe.toml --workspace --all-features --locked --no-fail-fast --color never
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: junit
+          path: target/nextest/default/junit.xml
