@@ -39,8 +39,8 @@ wanted to decide myself. So it does these first:
   degrade to "not loaded" and never block the rest.
 - **A gate you can read.** File edits, shell commands and MCP calls pass an
   approval gate in a mode you choose (`manual`, `auto` or `bypass`), and the
-  model's shell commands run in an OS sandbox. What each guarantees, and what it
-  does not, is in [SECURITY.md](SECURITY.md).
+  model's shell commands run in an OS sandbox on macOS and Linux. What each
+  guarantees, and what it does not, is in [SECURITY.md](SECURITY.md).
 - **Features are capabilities.** Permission, compaction, redaction, fetch, MCP,
   skills: each is a crate under `capabilities/` that plugs into the loop in
   `sdk/` and shows up in `/capabilities`, where it can be inspected or switched.
@@ -68,6 +68,11 @@ This puts one binary, `lulu`, in your path. `--locked` builds with the exact
 dependency versions in the committed `Cargo.lock`, the set the tests and the
 licence and advisory audits ran against. To update a Cargo install, run the
 install command again; `cargo uninstall lulu` removes it.
+
+On Windows, also install [Git for Windows](https://gitforwindows.org): lulu runs
+commands with its `bash`
+([which one](docs/configuration.md#the-shell)). Windows has no OS sandbox, so
+there the permission gate is the only boundary ([SECURITY.md](SECURITY.md#windows)).
 
 ### The desktop app (macOS)
 

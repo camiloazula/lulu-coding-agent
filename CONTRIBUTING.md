@@ -105,6 +105,11 @@ written, a process gone. A limit a test must run past is followed only by what
 is certain once it has passed, and a limit it must stay inside is 30 s or more,
 so that a slow machine makes a test slow and never red.
 
+A test that runs on Windows starts no `sh`, `true`, `sleep` or `kill` by name:
+it runs a line through the shell lulu runs
+(`capabilities_core::shell_program`), and learns that a command's processes are
+gone from `shell-jobs`' `Witness` (its `test-support` feature).
+
 ## Golden files and screenshots
 
 What a person or a model reads is pinned by files in the repository. A change to
@@ -118,6 +123,9 @@ it rewrites them in the same pull request, and the diff is read in review.
 
 A change to what ACP sends is pinned by the protocol tests
 (`clients/acp/src/protocol_tests.rs`).
+
+The Security screens without an OS sandbox are the `*-no-sandbox.txt` files;
+`RUSTFLAGS="--cfg lulu_no_sandbox"` before the TUI's command rewrites them.
 
 Each app board is a headless render, dark and light, of a scripted session on a
 held clock, compared with its reference and written to `target/screenshots/`,
@@ -215,7 +223,7 @@ lulu's own log when `logger.enabled` is on in the config
 |---|---|---|---|
 | macOS (`aarch64-apple-darwin`; `x86_64-apple-darwin` is audited only) | everything, `lulu` and the app | everything: `just verify`, the screenshot boards, the bundle | yes |
 | Linux (`x86_64-unknown-linux-gnu`) | everything, `lulu` and the app | clippy and every test (`just lint`, `just test`); the screenshot test checks its table and `-- list` prints it, and its boards and flows are built and checked by clippy, not run (below) | yes |
-| Windows (`x86_64-pc-windows-msvc`) | everything, `lulu` and the app, and every test | clippy only: the tests are built, not run | yes |
+| Windows (`x86_64-pc-windows-msvc`) | everything, `lulu` and the app | clippy and every test (`just lint`, `just test`); no screenshot boards | yes |
 
 WSL runs the Linux build, and CI has no WSL runner: the drive-mount path
 (`capabilities_core::guard_paths::machine_drive_mounts`) is tested by its
@@ -225,15 +233,18 @@ CI (`.github/workflows/ci.yml`) checks every pull request on all three, and
 the first job to fail cancels the rest. Its `verify` job runs `just verify`
 on a macOS runner. Its `linux` and `windows` jobs run the commands of
 `just lint` and `just test`; Linux needs the libraries GPUI links (the job's
-`apt-get install` line names them). On Windows lulu's commands have no shell
-(the bash tool, `!cmd` and jobs spawn `sh`) and there is no OS sandbox, so its
-tests are built and not run. `just no-sandbox` builds the
-platform-without-a-sandbox path on a Mac or Linux with `--cfg lulu_no_sandbox`
+`apt-get install` line names them). On Windows the tests run lines in Git Bash
+and start `git`, so they need
+[Git for Windows](https://gitforwindows.org), which the runner has. A test of
+what only Unix has (the OS sandbox, mode bits, signals, file symlinks) is
+`cfg(unix)`. `just no-sandbox` builds the platform-without-a-sandbox path on a
+Mac or Linux with `--cfg lulu_no_sandbox`
 ([Architecture](docs/architecture.md#the-sandbox)). What the app asks of the
 system (opening an address, a folder or a file, the alert sound, the icon's
 count) has an answer for each of the three platforms in
-`clients/app/src/platform.rs`; the app is exercised on macOS only. The
-screenshot test's boards and flows run on macOS only.
+`clients/app/src/platform.rs`. On Windows the app is built and its tests run,
+but nobody runs it by hand: it is exercised on macOS only. The screenshot test's
+boards and flows run on macOS only.
 
 ## Submitting a change
 

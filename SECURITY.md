@@ -37,9 +37,9 @@ the Lulu home or a source's `.git/config` and hooks (Linux cannot hold the
 credential files and signals to other processes are settings of their own.
 A sandbox that cannot be applied runs no command. The sandbox is a setting
 (`sandbox`, on by default, which a project's config cannot change) and you
-can turn it off; Windows has none, and there a command can reach any
-file you can. Your own `!cmd`, the app's Terminal tab and the MCP servers your
-config names run outside it. A plugin's hooks and servers run inside it, except
+can turn it off; [Windows](#windows) has none. Your own `!cmd`, the app's
+Terminal tab and the MCP servers your config names run outside it. A plugin's
+hooks and servers run inside it, except
 a server the plugin declares outside it, which `lulu plugin add` and the
 plugin's row name. See [What the sandbox does not
 stop](#what-the-sandbox-does-not-stop).
@@ -165,8 +165,43 @@ The limits:
   may write the paths named in the question, for that one run.
   On Linux, approving a file that does not exist yet opens the folder it goes in.
 
-macOS uses Seatbelt and Linux uses Landlock (kernel 5.13 or later). Windows has
-no sandbox: commands run without one, whatever the settings say.
+macOS uses Seatbelt and Linux uses Landlock (kernel 5.13 or later).
+
+## Windows
+
+Windows has no OS sandbox: the permission gate is the only boundary between the
+model and your files, keys and network. A command the gate lets through, your
+`!` commands, and every plugin's hooks and servers run with all your rights,
+whatever the settings say. They can read your logins and the Lulu home, write
+wherever you can and connect anywhere. Provider and search keys are still taken
+out of the model's command environment; token variables such as `GITHUB_TOKEN`
+stay in it.
+
+lulu sets no file permissions there: the Lulu home and `.lulu` folders have
+those of the folder they are in. Your profile keeps other users out; a folder
+elsewhere may not.
+
+The model's commands run in Git Bash, and the gate reads each line as bash,
+placing its paths as Windows does, Git Bash's drive mounts (`/c/…`,
+`/cygdrive/c/…`) included. The line is run as written, never rewritten.
+
+The gate is stricter than on macOS and Linux. A write or delete spelled `/c/…`
+counts as outside the workspace even inside it (`manual` asks about a read
+too), `/tmp` is `C:\tmp` to it and not your temp folder, and a write or delete
+through a variable such as `$APPDATA` or `$TEMP` is unknown.
+
+The shell guard misses some spellings. In a `bash` line, each of these can reach
+a place the gate protects and is judged safe:
+
+- a folder with a trailing `.` or space, which Windows drops for a native
+  program: `.lulu./config.yaml`, `.git./config`, `~/.ssh./id_rsa`
+- a folder named by its stream: `.lulu::$INDEX_ALLOCATION/x`
+- a path relative to another drive's current folder: `rm -rf D:build`
+- a second home folder on another drive (a network `HOMEDRIVE` such as `H:`):
+  `cat /h/.ssh/id_rsa` is not a read of a key
+
+`auto` and `bypass` run these; `manual` asks, since none only reads inside the
+workspace.
 
 ## Where keys live
 
@@ -314,10 +349,11 @@ addresses; elsewhere it needs an explicit opt-in (`allow_insecure_http`).
 ## What stays on it
 
 Sessions, spilled tool output and logs live under the Lulu home (`~/.lulu`
-unless `--home` or `LULU_HOME` names another) and the workspace's `.lulu/`,
-owner-only; an existing folder you name as the home has its mode tightened to
-owner-only. Logs record tool names and sizes, not contents, unless payload
-capture is on. `logger.capture_raw_streams: true` also saves each model reply's
+unless `--home` or `LULU_HOME` names another) and the workspace's `.lulu/`. On
+macOS and Linux they are owner-only, and an existing folder you name as the home
+has its mode tightened to owner-only ([Windows](#windows) differs). Logs record
+tool names and sizes, not contents, unless payload capture is on.
+`logger.capture_raw_streams: true` also saves each model reply's
 raw stream under the home's `logs/`, pruned with the logs; it is off by default
 because replies can contain code.
 

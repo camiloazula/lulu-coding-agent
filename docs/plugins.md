@@ -160,8 +160,8 @@ skipped. The `$schema` version of `mcp.json` must equal the manifest's.
   plugin's name, it keeps the name and your main server goes by
   `<plugin>/<plugin>`.
 - **`command` and `cwd`.** A `command` is one token: a bare name found on
-  `PATH`, or a `./`-relative path. A `stdio` server runs in the plugin's folder
-  unless it gives a `cwd`, which is `./`-relative or starts at
+  `PATH`, or a `./`-relative path ([on Windows](#on-windows)). A `stdio`
+  server runs in the plugin's folder unless it gives a `cwd`, which is `./`-relative or starts at
   `${PLUGIN_ROOT}` or `${PLUGIN_DATA}` and stays inside that folder.
 - **Addresses.** A `url` is absolute, and `https` unless it is loopback.
   `headers` carry no secret.
@@ -362,6 +362,18 @@ runs the line as `bash`, so your hook sees it.
 You can put the same declaration inline in `plugin.json`, under
 `extensions["dev.lulu"].hooks`. Use one place or the other: a plugin with both
 is rejected.
+
+### On Windows
+
+A `command` works for hooks and `stdio` servers alike:
+
+- A bare name is looked for on `PATH` as `PATHEXT` says (`.com`, `.exe`,
+  `.bat`, `.cmd`), so `npx` finds `npx.cmd`.
+- `./dev.lulu/bin/hook` runs `hook.exe` when only that is there.
+- A `.py` or `.js` script is not a program: name its interpreter
+  (`["python", "./dev.lulu/gate.py"]`).
+
+There is no sandbox: your programs run with all the user's rights.
 
 ### Any language
 

@@ -129,7 +129,7 @@ mod platform;
 #[cfg(any(not(unix), lulu_no_sandbox))]
 mod platform {
     //! Windows: no backend. The signatures match the Unix ones so every
-    //! caller compiles on both (`just check-windows`).
+    //! caller compiles on both (`just no-sandbox` builds this on Unix).
     use std::path::PathBuf;
 
     use super::{LaunchError, Plan, Support};

@@ -16,8 +16,8 @@
 //! reading the plugin's folder, writing its data folder, with no network. A
 //! sandbox that cannot be applied runs nothing, and the hook fails safe.
 //!
-//! Each hook process leads a process group of its own, and the whole group is
-//! killed when the run ends, however it ends: a program that started another
+//! Each hook process has a group of its own (a job object on Windows), and the
+//! whole group is killed when the run ends, however it ends: a program that started another
 //! and exited leaves nothing behind, and a child that keeps the output pipe
 //! open cannot outlive the timeout.
 
