@@ -78,7 +78,7 @@ pub(super) fn capability_violations(workspace: &Workspace) -> Vec<String> {
                 .iter()
                 .map(|(file, line)| {
                     let file = file.strip_prefix(&workspace.root).unwrap_or(file);
-                    format!("{}:{line}", file.display())
+                    format!("{}:{line}", file.to_string_lossy().replace('\\', "/"))
                 })
                 .collect::<Vec<_>>()
                 .join(", ");

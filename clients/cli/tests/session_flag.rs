@@ -44,7 +44,9 @@ async fn one_shot(home: &Path, workspace: &Path, flags: &[&str]) -> std::process
         .env("LULU_KEYRING", "memory")
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")
-        .current_dir(workspace)
+        // As the folder is saved and named: Windows keeps the short names
+        // (`RUNNER~1`) of a working directory it was given.
+        .current_dir(real(workspace))
         .kill_on_drop(true)
         .output();
     tokio::time::timeout(DEADLINE, run)

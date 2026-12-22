@@ -136,7 +136,7 @@ async fn a_project_config_cannot_send_telemetry_anywhere() {
     );
     // One notice, naming the file and the keys.
     assert_eq!(stderr.matches("which lulu ignores").count(), 1, "{stderr}");
-    assert!(stderr.contains(".lulu/config.yaml"), "{stderr}");
+    assert!(stderr.contains(common::LULU_CONFIG), "{stderr}");
     for key in [
         "telemetry.enabled",
         "telemetry.endpoint",

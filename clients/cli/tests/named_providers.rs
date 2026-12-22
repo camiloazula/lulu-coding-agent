@@ -230,7 +230,7 @@ async fn an_api_key_line_in_the_global_config_survives_the_start_that_announces_
     assert_eq!(stderr.matches("is ignored").count(), 1, "{stderr}");
     assert!(
         stderr.contains("`api_key` in")
-            && stderr.contains(".lulu/config.yaml")
+            && stderr.contains(common::LULU_CONFIG)
             && stderr.contains("Fast One")
             && stderr.contains("drops the line the next time it saves this file"),
         "{stderr}"
@@ -313,7 +313,7 @@ async fn an_api_key_line_in_a_project_config_is_ignored_on_stderr_only() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        stderr.contains(".lulu/config.yaml")
+        stderr.contains(common::LULU_CONFIG)
             && stderr.contains("Fast One")
             && stderr.contains("is ignored"),
         "{}",

@@ -23,6 +23,8 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
+use agent::capabilities_core::sandbox::PLATFORM_HAS_SANDBOX;
+use agent::commands::sandbox::UNAVAILABLE;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
@@ -33,6 +35,16 @@ use harness::{prompt_in, prompt_in_env, prompt_once, read_prompt, Editor, DEADLI
 /// A command that prints `hi` and writes a file, so the manual mode asks
 /// before it runs: a line that only reads (`echo hi`) would run unasked.
 const CHANGING_COMMAND: &str = "echo hi > hi.txt && cat hi.txt";
+
+/// What a session's first reply opens with on this machine, before the
+/// model's words: with no OS sandbox (Windows), that commands run without it.
+fn machine_notice() -> String {
+    if PLATFORM_HAS_SANDBOX {
+        String::new()
+    } else {
+        format!("{UNAVAILABLE}\n\n")
+    }
+}
 
 fn run_echo_hi() -> Value {
     json!([{"type": "text", "text": "run echo hi"}])
@@ -60,7 +72,7 @@ async fn an_allowed_tool_call_runs_and_the_turn_ends_with_the_answer() {
         Some("completed"),
         "{seen:?}"
     );
-    assert_eq!(seen.answer, ANSWER, "{seen:?}");
+    assert_eq!(seen.answer, machine_notice() + ANSWER, "{seen:?}");
     assert_eq!(seen.stop_reason.as_deref(), Some("end_turn"), "{seen:?}");
     // The command ran, and its output went back to the model.
     let requests = fake.requests();
@@ -141,7 +153,7 @@ async fn a_rejected_tool_call_fails_and_stops_the_turn() {
         Some("failed"),
         "{seen:?}"
     );
-    assert_eq!(seen.answer, "", "{seen:?}");
+    assert_eq!(seen.answer, machine_notice(), "{seen:?}");
     assert_eq!(seen.stop_reason.as_deref(), Some("cancelled"), "{seen:?}");
     assert!(
         !home.path().join("hi.txt").exists(),
@@ -155,9 +167,15 @@ async fn a_mentioned_file_reaches_the_model_under_its_path() {
     let home = home_for(&fake.base_url, "manual");
     let file = home.path().join("notes.txt");
     std::fs::write(&file, "the-mentioned-file-marker\n").expect("write the mentioned file");
-    // Zed mentions a file as a resource block with no text.
+    // Zed mentions a file as a resource block with no text. A Windows path
+    // has a `/` of its own before the drive in a URI.
+    let uri = if cfg!(windows) {
+        format!("file:///{}", file.display().to_string().replace('\\', "/"))
+    } else {
+        format!("file://{}", file.display())
+    };
     let prompt = json!([
-        {"type": "resource", "resource": {"uri": format!("file://{}", file.display()), "text": ""}},
+        {"type": "resource", "resource": {"uri": uri, "text": ""}},
         {"type": "text", "text": "run echo hi"},
     ]);
     let seen = tokio::time::timeout(DEADLINE, prompt_once(home.path(), prompt, "allow"))
@@ -199,7 +217,7 @@ async fn an_aside_is_answered_and_saves_nothing() {
     let turn = tokio::time::timeout(DEADLINE, prompt_once(home.path(), run_echo_hi(), "allow"))
         .await
         .expect("the turn finishes");
-    assert_eq!(turn.answer, ANSWER, "{turn:?}");
+    assert_eq!(turn.answer, machine_notice() + ANSWER, "{turn:?}");
     assert!(
         saved_sessions(home.path())
             .iter()
@@ -216,7 +234,7 @@ async fn an_aside_is_answered_and_saves_nothing() {
 
     assert_eq!(
         seen.answer,
-        format!("→ Aside · {question}\n\n{ASIDE_ANSWER}"),
+        format!("{}→ Aside · {question}\n\n{ASIDE_ANSWER}", machine_notice()),
         "{seen:?}"
     );
     assert_eq!(seen.stop_reason.as_deref(), Some("end_turn"), "{seen:?}");
@@ -264,7 +282,7 @@ async fn an_ignored_api_key_is_announced_before_the_first_reply_only() {
 
     let first = &seen[0].chunks;
     assert!(
-        first[0].contains("is ignored") && first[0].contains(".lulu/config.yaml"),
+        first[0].contains("is ignored") && first[0].contains(common::LULU_CONFIG),
         "{first:?}"
     );
     assert_eq!(seen[0].answer.matches("is ignored").count(), 1, "{seen:?}");
@@ -317,7 +335,7 @@ async fn a_withheld_key_is_announced_before_the_first_reply_only() {
 
     let first = &seen[0].chunks;
     assert!(
-        first[0].contains("was not used") && first[0].contains(".lulu/config.yaml"),
+        first[0].contains("was not used") && first[0].contains(common::LULU_CONFIG),
         "{first:?}"
     );
     assert_eq!(
@@ -517,6 +535,8 @@ async fn provider_says_a_key_comes_from_its_variable() {
 /// A workspace directory named with an ESC and a BEL reaches an editor in no
 /// reply: not in the boot notices that quote the project file's path, not in
 /// the `cwd` row of `/status`.
+// Windows names no file with a control character.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_directory_named_with_control_bytes_reaches_the_editor_clean() {
     let fake = FakeOpenAi::start("echo hi").await;

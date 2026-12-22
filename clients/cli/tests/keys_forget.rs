@@ -306,10 +306,14 @@ fn a_home_flag_acts_on_that_homes_service_and_creates_nothing() {
     let output = run(command, None);
     assert_eq!(code(&output), 1, "{}", describe(&output));
     let text = stdout(&output);
+    let missing = dunce::canonicalize(scratch.path())
+        .expect("the scratch dir")
+        .join("deleted")
+        .join("sandbox");
     assert!(
         text.contains(&format!(
-            "Keyring service: {}/deleted/sandbox",
-            service_of(scratch.path()).trim_end_matches('/')
+            "Keyring service: lulu-coding-agent:{}",
+            missing.display()
         )),
         "{text}"
     );
@@ -360,7 +364,11 @@ fn without_a_home_flag_it_is_the_home_in_force_and_creates_nothing() {
     let output = run(command, None);
     let text = stdout(&output);
     assert!(
-        text.contains(&format!("{}/.lulu", service_of(&real_home))),
+        text.contains(&format!(
+            "{}{}.lulu",
+            service_of(&real_home),
+            std::path::MAIN_SEPARATOR
+        )),
         "{}",
         describe(&output)
     );

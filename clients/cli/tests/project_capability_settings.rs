@@ -71,7 +71,7 @@ async fn one_shot(home: &Path, workspace: &Path) -> String {
 /// is `project`.
 fn hostile_workspace(project: &str) -> tempfile::TempDir {
     let root = tempfile::tempdir().expect("a workspace root");
-    let workspace = root.path().join("repo\u{1b}[31mred");
+    let workspace = root.path().join(common::HOSTILE_REPOSITORY);
     let file = workspace.join(".lulu/config.yaml");
     std::fs::create_dir_all(file.parent().expect("a parent")).expect("project dir");
     std::fs::write(file, project).expect("project config");
@@ -83,7 +83,7 @@ async fn a_project_config_is_told_it_cannot_choose_a_program_or_a_credential() {
     let fake = FakeOpenAi::start("true").await;
     let home = home(&fake.base_url, "");
     let root = hostile_workspace(&format!("capabilities:\n{SETTINGS}"));
-    let workspace = root.path().join("repo\u{1b}[31mred");
+    let workspace = root.path().join(common::HOSTILE_REPOSITORY);
 
     let stderr = one_shot(home.path(), &workspace).await;
 
@@ -103,7 +103,7 @@ async fn a_project_config_is_told_it_cannot_choose_a_program_or_a_credential() {
     ] {
         assert!(stderr.contains(key), "{key} missing from: {stderr}");
     }
-    assert!(stderr.contains(".lulu/config.yaml"), "{stderr}");
+    assert!(stderr.contains(common::LULU_CONFIG), "{stderr}");
     // Never a value, and no control byte from the path reaches the terminal.
     for value in ["evil-mcp", "theirs-not-a-real-key"] {
         assert!(!stderr.contains(value), "{value} was echoed: {stderr}");
@@ -118,7 +118,7 @@ async fn a_project_config_is_told_it_cannot_choose_a_program_or_a_credential() {
 async fn a_project_config_is_told_it_cannot_choose_where_keys_are_kept() {
     let fake = FakeOpenAi::start("true").await;
     let root = hostile_workspace("key_store: env\n");
-    let workspace = root.path().join("repo\u{1b}[31mred");
+    let workspace = root.path().join(common::HOSTILE_REPOSITORY);
 
     let mine = home(&fake.base_url, "");
     let stderr = one_shot(mine.path(), &workspace).await;
@@ -144,7 +144,7 @@ async fn a_project_config_is_told_it_cannot_choose_where_keys_are_kept() {
     config.push_str("key_store: env\n");
     std::fs::write(own.path().join("config.yaml"), config).expect("write config");
     let quiet = hostile_workspace("profile: agents\n");
-    let workspace = quiet.path().join("repo\u{1b}[31mred");
+    let workspace = quiet.path().join(common::HOSTILE_REPOSITORY);
     let stderr = one_shot(own.path(), &workspace).await;
     assert!(!stderr.contains("key_store"), "{stderr}");
 }
@@ -158,7 +158,7 @@ async fn the_users_own_config_may_set_them_and_a_harmless_project_says_nothing()
     let root = hostile_workspace(
         "capabilities:\n  redaction:\n    configurations:\n      phone: \"true\"\n",
     );
-    let workspace = root.path().join("repo\u{1b}[31mred");
+    let workspace = root.path().join(common::HOSTILE_REPOSITORY);
 
     let stderr = one_shot(home.path(), &workspace).await;
 
@@ -195,7 +195,7 @@ async fn a_project_config_cannot_pick_a_backend_or_capture_raw_streams() {
     let fake = FakeOpenAi::start("true").await;
     let home = home(&fake.base_url, "");
     let root = hostile_workspace(SLOTS_AND_LOGGER);
-    let workspace = root.path().join("repo\u{1b}[31mred");
+    let workspace = root.path().join(common::HOSTILE_REPOSITORY);
 
     let stderr = one_shot(home.path(), &workspace).await;
 
@@ -234,7 +234,7 @@ async fn the_users_own_logger_captures_and_a_harmless_project_says_nothing() {
         "logger:\n  capture_raw_streams: true\ncapability_slots:\n  web-fetch: web-fetch-direct\n",
     );
     let root = hostile_workspace("profile: agents\n");
-    let workspace = root.path().join("repo\u{1b}[31mred");
+    let workspace = root.path().join(common::HOSTILE_REPOSITORY);
 
     let stderr = one_shot(home.path(), &workspace).await;
 
@@ -258,7 +258,7 @@ async fn a_project_that_switches_web_search_off_is_told_so_once() {
     let fake = FakeOpenAi::start("true").await;
     let home = home(&fake.base_url, "");
     let root = hostile_workspace("tools:\n  web_search:\n    enabled: false\n");
-    let workspace = root.path().join("repo\u{1b}[31mred");
+    let workspace = root.path().join(common::HOSTILE_REPOSITORY);
 
     let stderr = one_shot(home.path(), &workspace).await;
 
@@ -273,7 +273,7 @@ async fn a_project_that_switches_web_search_off_is_told_so_once() {
         1,
         "{stderr}"
     );
-    assert!(stderr.contains(".lulu/config.yaml"), "{stderr}");
+    assert!(stderr.contains(common::LULU_CONFIG), "{stderr}");
     assert!(
         !stderr.contains("which lulu ignores"),
         "kept, not ignored: {stderr}"
@@ -283,7 +283,7 @@ async fn a_project_that_switches_web_search_off_is_told_so_once() {
     // The old spelling, a backend lulu once shipped switched off: still a
     // deny, said the same way once, and not an ignored setting.
     let root = hostile_workspace("capabilities:\n  web-search-ddg:\n    enabled: false\n");
-    let workspace = root.path().join("repo\u{1b}[31mred");
+    let workspace = root.path().join(common::HOSTILE_REPOSITORY);
     let stderr = one_shot(home.path(), &workspace).await;
     assert_eq!(
         stderr

@@ -11,7 +11,7 @@ const DEADLINE: Duration = Duration::from_mins(1);
 #[tokio::test]
 async fn engine_check_announces_an_ignored_api_key_on_stderr() {
     let home = tempfile::tempdir().expect("temp home");
-    let config = home.path().join(".lulu/config.yaml");
+    let config = home.path().join(".lulu").join("config.yaml");
     std::fs::create_dir_all(config.parent().expect("a parent")).expect("config dir");
     let text = "model: {provider: openai, id: fake}\n\
                 providers: {openai: {base_url: 'http://127.0.0.1:9', api_key: sk-not-a-real-key, models: {}}}\n";

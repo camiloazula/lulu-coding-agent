@@ -112,7 +112,7 @@ async fn deleting_a_session_in_a_worktree_follows_the_one_rule() {
 async fn skills_remove_asks_first_and_never_for_another_agents_skill() {
     let workspace = tempfile::tempdir().unwrap();
     write_project_skill(workspace.path(), "theirs", "Theirs");
-    let mine = workspace.path().join(".lulu/skills/mine");
+    let mine = workspace.path().join(".lulu").join("skills").join("mine");
     std::fs::create_dir_all(&mine).unwrap();
     std::fs::write(
         mine.join("SKILL.md"),
@@ -172,7 +172,11 @@ async fn skills_remove_asks_first_and_never_for_another_agents_skill() {
         "off theirs",
     )
     .await;
-    let theirs = workspace.path().join(".agents/skills/theirs");
+    let theirs = workspace
+        .path()
+        .join(".agents")
+        .join("skills")
+        .join("theirs");
     assert!(app
         .settings
         .config
@@ -296,7 +300,11 @@ async fn plugins_forms_write_the_config_and_remove_asks_first() {
     use lulu_sdk::capabilities::plugins::PluginsConfigExt as _;
 
     let workspace = tempfile::tempdir().unwrap();
-    let plugin = workspace.path().join(".lulu/plugins/cli-proj");
+    let plugin = workspace
+        .path()
+        .join(".lulu")
+        .join("plugins")
+        .join("cli-proj");
     std::fs::create_dir_all(&plugin).unwrap();
     std::fs::write(
         plugin.join("plugin.json"),

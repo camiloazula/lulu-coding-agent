@@ -7,6 +7,8 @@
 //! test also checks the text it is about is there, so a run that printed
 //! nothing proves nothing.
 
+// Windows names no file with a control character.
+#![cfg(unix)]
 #![expect(
     clippy::expect_used,
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"

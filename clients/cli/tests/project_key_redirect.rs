@@ -108,7 +108,7 @@ async fn a_project_cannot_send_the_held_key_to_another_address() {
     );
     // One notice: the file, the provider, what changed, and no key.
     assert_eq!(stderr.matches("was not used").count(), 1, "{stderr}");
-    assert!(stderr.contains(".lulu/config.yaml"), "{stderr}");
+    assert!(stderr.contains(common::LULU_CONFIG), "{stderr}");
     assert!(stderr.contains("base_url of openai"), "{stderr}");
     assert!(!stderr.contains(FAKE_KEY), "{stderr}");
     for body in project_server.requests() {
