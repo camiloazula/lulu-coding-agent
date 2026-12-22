@@ -93,12 +93,26 @@ pub fn tool_path(primary: &Path, home: Option<&Path>, spelled: &Path) -> PathBuf
     }
 }
 
+/// `path` as the model reads it: on Windows with `/` for `\`, which the
+/// shell lulu runs takes for an escape and Windows takes either way. A `\\?\`
+/// path is left as it is, since only `\` works in one. Elsewhere `\` is a
+/// character of a name and stays.
+#[must_use]
+pub fn slash_spelled(path: &Path) -> String {
+    let text = path.display().to_string();
+    if cfg!(windows) && !text.starts_with(r"\\?\") {
+        text.replace('\\', "/")
+    } else {
+        text
+    }
+}
+
 /// How a result names a place so that the file tools take it as it stands:
 /// the inverse of [`tool_path`]. A place under the primary root is written
 /// relative to it (`.` for the root itself), whichever spelling of the root
 /// the place carries, the one it was given in or the one the file system names
 /// (`/var/…` and `/private/var/…` on macOS); any other place is written
-/// absolute, as the platform shows it.
+/// absolute. Either is [`slash_spelled`].
 #[derive(Debug, Clone)]
 pub struct ToolSpelling {
     given: PathBuf,
@@ -133,7 +147,7 @@ impl ToolSpelling {
             .chain(self.canonical.as_ref())
             .find_map(|root| place.strip_prefix(root).ok());
         let Some(rest) = under else {
-            return place.display().to_string();
+            return slash_spelled(&place);
         };
         let parts: Vec<String> = rest
             .components()

@@ -141,31 +141,51 @@ fn tool_path_places_a_path_as_the_tools_do() {
 /// component of `~` is not left to be read as the home folder.
 #[test]
 fn a_result_names_a_place_as_the_file_tools_take_it() {
-    let spelling = ToolSpelling::new(Path::new("/work/app"));
-    assert_eq!(spelling.of(Path::new("/work/app/src/a.rs")), "src/a.rs");
-    assert_eq!(spelling.of(Path::new("/work/app/./src/../b.rs")), "b.rs");
-    assert_eq!(spelling.of(Path::new("/work/app")), ".");
-    assert_eq!(spelling.of(Path::new("/work/app/~/x.rs")), "./~/x.rs");
-    assert_eq!(spelling.of(Path::new("/work/app/~x/y.rs")), "~x/y.rs");
+    // An absolute path here needs a drive on Windows.
+    let drive = if cfg!(windows) { "C:" } else { "" };
+    let abs = |path: &str| PathBuf::from(format!("{drive}{path}"));
+    let spelled = |path: &str| format!("{drive}{path}");
+    let spelling = ToolSpelling::new(&abs("/work/app"));
+    assert_eq!(spelling.of(&abs("/work/app/src/a.rs")), "src/a.rs");
+    assert_eq!(spelling.of(&abs("/work/app/./src/../b.rs")), "b.rs");
+    assert_eq!(spelling.of(&abs("/work/app")), ".");
+    assert_eq!(spelling.of(&abs("/work/app/~/x.rs")), "./~/x.rs");
+    assert_eq!(spelling.of(&abs("/work/app/~x/y.rs")), "~x/y.rs");
     assert_eq!(
-        spelling.of(Path::new("/work/other/a.rs")),
-        "/work/other/a.rs"
+        spelling.of(&abs("/work/other/a.rs")),
+        spelled("/work/other/a.rs")
     );
     assert_eq!(
-        spelling.of(Path::new("/work/application/a.rs")),
-        "/work/application/a.rs"
+        spelling.of(&abs("/work/application/a.rs")),
+        spelled("/work/application/a.rs")
     );
-    assert_eq!(spelling.of(Path::new("/work")), "/work");
+    assert_eq!(spelling.of(&abs("/work")), spelled("/work"));
     // What it writes is what `tool_path` places, back at the same file.
-    let home = Path::new("/home/me");
+    let home = abs("/home/me");
     for place in ["/work/app/src/a.rs", "/work/app/~/x.rs", "/work/app"] {
-        let written = spelling.of(Path::new(place));
+        let written = spelling.of(&abs(place));
         assert_eq!(
-            tool_path(Path::new("/work/app"), Some(home), Path::new(&written)),
-            Path::new(place),
+            tool_path(&abs("/work/app"), Some(&home), Path::new(&written)),
+            abs(place),
             "{written}"
         );
     }
+}
+
+/// What the model reads has `/` between the parts of a path on every platform;
+/// a `\` in a Unix name is part of the name.
+#[test]
+fn a_path_the_model_reads_is_spelled_with_forward_slashes() {
+    assert_eq!(slash_spelled(&Path::new("a").join("b.rs")), "a/b.rs");
+    let written = slash_spelled(Path::new(r"C:\Users\me\x"));
+    if cfg!(windows) {
+        assert_eq!(written, "C:/Users/me/x");
+    } else {
+        assert_eq!(written, r"C:\Users\me\x");
+    }
+    // Only `\` works in a verbatim path.
+    let verbatim = r"\\?\C:\very\long";
+    assert_eq!(slash_spelled(Path::new(verbatim)), verbatim);
 }
 
 /// A root has two spellings where a link leads to it (`/var` on macOS): a
