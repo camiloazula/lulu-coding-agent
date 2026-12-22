@@ -110,13 +110,8 @@ fn skills_of_one_name_in_two_folders_are_switched_apart() {
     entry.switch().apply(&mut cfg);
     let off = cfg.skills_off();
     assert_eq!(off, [switch_key(&entry.skill)].into());
-    assert!(!off.contains(
-        &workspace
-            .path()
-            .join(".claude/skills/review")
-            .display()
-            .to_string()
-    ));
+    let theirs = workspace.path().join(".claude/skills/review");
+    assert!(!off.iter().any(|key| Path::new(key) == theirs), "{off:?}");
     assert!(!entry_named(&cfg, &dirs, "review").on);
 }
 
@@ -131,7 +126,7 @@ fn the_folder_rows_say_how_many_skills_each_folder_holds() {
     let rows = folder_rows(&Config::default(), Profile::Claude, &dirs, &[], &found);
     let project: Vec<(String, String)> = rows
         .iter()
-        .filter(|row| !row.label.starts_with('~') && !row.label.starts_with('/'))
+        .filter(|row| !row.label.starts_with('~') && !Path::new(&row.label).is_absolute())
         .map(|row| (row.label.clone(), row.words()))
         .collect();
     assert_eq!(

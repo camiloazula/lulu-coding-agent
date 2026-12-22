@@ -1,5 +1,7 @@
 //! A folder picked to add: where it is, through a link, in another folder, in another case.
 
+use capabilities_core::workspace_fs::slash_spelled;
+
 use super::*;
 
 /// The folder `change` is the one change of.
@@ -39,7 +41,7 @@ fn a_picked_folder_is_added_by_where_it_is() {
     );
 
     let outside = elsewhere.path().join("skills");
-    let spelled = outside.display().to_string();
+    let spelled = slash_spelled(&outside);
     let (change, words) = folder_change(pick(&outside, &place(&cfg, Profile::Agents, &dirs)));
     assert_eq!(
         change,
@@ -58,7 +60,7 @@ fn a_picked_folder_is_added_by_where_it_is() {
     assert_eq!(
         change,
         Change::Folder {
-            path: inside.display().to_string(),
+            path: slash_spelled(&inside),
             on: true
         }
     );
@@ -283,7 +285,7 @@ fn a_picked_folder_already_listed_is_switched_on_or_refused() {
 
     // A folder the user added: on is refused, off is turned on.
     let added = tempfile::tempdir().unwrap();
-    let spelled = added.path().display().to_string();
+    let spelled = slash_spelled(added.path());
     let (change, _) = folder_change(pick(added.path(), &place_with(&cfg, &dirs, roots)));
     change.apply(&mut cfg);
     let words = refused(pick(added.path(), &place_with(&cfg, &dirs, roots)));

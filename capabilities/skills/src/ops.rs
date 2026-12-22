@@ -28,6 +28,7 @@ use crate::sheet::{find, folder_label, Change, Entry, FolderRow};
 use crate::skill::{sha256_hex, Folder, SkillRoot};
 use crate::trust::{switch_key, switch_key_for_dir, trust_key};
 use capabilities_core::skill_md::validate_name;
+use capabilities_core::workspace_fs::slash_spelled;
 
 mod place;
 
@@ -540,7 +541,7 @@ impl Created {
         format!(
             "Created skill {} at {}; edit its SKILL.md.",
             self.name,
-            self.skill_md.display()
+            slash_spelled(&self.skill_md)
         )
     }
 }

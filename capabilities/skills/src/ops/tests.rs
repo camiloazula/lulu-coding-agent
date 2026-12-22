@@ -1,5 +1,7 @@
 //! The skill operations' tests: the forms, new and removed skills, and the folder forms.
 
+use capabilities_core::workspace_fs::slash_spelled;
+
 use super::*;
 use crate::{SkillHomes, SkillsConfigExt as _};
 use capabilities_core::PluginSkillRoot;
@@ -417,7 +419,7 @@ fn adding_saves_in_words(
     elsewhere: &TempDir,
 ) -> String {
     // Add: global and project, each with its words and its change.
-    let absolute = elsewhere.path().join("skills").display().to_string();
+    let absolute = slash_spelled(&elsewhere.path().join("skills"));
     let words = saved(
         run(
             add_folder(&format!("{absolute}/")),
@@ -640,11 +642,11 @@ fn a_plugins_folder_is_neither_added_nor_removed() {
     };
     let roots = std::slice::from_ref(&plugin);
     let cfg = Config::default();
-    let folder = plugin
-        .plugin_dir
-        .join(crate::discovery::PLUGIN_SKILLS_RELATIVE)
-        .display()
-        .to_string();
+    let folder = slash_spelled(
+        &plugin
+            .plugin_dir
+            .join(crate::discovery::PLUGIN_SKILLS_RELATIVE),
+    );
     for command in [
         Command::FolderAdd(folder.clone()),
         Command::FolderRemove(folder.clone()),

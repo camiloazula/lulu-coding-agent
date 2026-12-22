@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use capabilities_core::workspace_fs::slash_spelled;
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     workspace_fs, Capability, CapabilityContext, CapabilityKind, Hooks, PluginSkillRoot,
@@ -291,7 +292,7 @@ impl SkillsCapability {
             "name": skill.name,
             "skill": skill.name,
             "root": skill.root.as_str(),
-            "directory": skill.dir.display().to_string(),
+            "directory": slash_spelled(&skill.dir),
             "content_hash": skill.content_hash,
         });
         match ctx
@@ -391,7 +392,7 @@ impl SkillsCapability {
                 let content = format!(
                     "Skill: {}\nDirectory: {}\n\n{}",
                     skill.name,
-                    skill.dir.display(),
+                    slash_spelled(&skill.dir),
                     skill.body
                 );
                 let truncated = skill.body_truncated;
@@ -400,7 +401,7 @@ impl SkillsCapability {
                     format!(
                         "Loaded skill '{}' (body cut at the size limit; read the rest in line ranges from {})",
                         skill.name,
-                        skill_md.display()
+                        slash_spelled(&skill_md)
                     )
                 } else {
                     format!("Loaded skill '{}'.", skill.name)
@@ -408,7 +409,7 @@ impl SkillsCapability {
                 let data = UseSkillData {
                     name: skill.name,
                     root: skill.root.as_str().to_string(),
-                    path: skill.dir.display().to_string(),
+                    path: slash_spelled(&skill.dir),
                     content,
                 };
                 Ok(if truncated {
@@ -418,7 +419,7 @@ impl SkillsCapability {
                         format!(
                             "Only the first part of the skill was loaded. For the rest, call \
                              `read` with `path` {} and a `start_line` and `end_line`.",
-                            skill_md.display()
+                            slash_spelled(&skill_md)
                         ),
                     )
                 } else {
@@ -437,7 +438,7 @@ impl SkillsCapability {
                 let data = UseSkillData {
                     name: skill.name.clone(),
                     root: skill.root.as_str().to_string(),
-                    path: skill.dir.join(&file).display().to_string(),
+                    path: slash_spelled(&skill.dir.join(&file)),
                     content,
                 };
                 if truncated {
