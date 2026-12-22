@@ -33,7 +33,7 @@ fn lulu(real_home: &Path) -> tokio::process::Command {
         .env_remove("LULU_HOME")
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")
-        .env("HOME", real_home)
+        .envs(common::home_env(real_home))
         .kill_on_drop(true);
     command
 }

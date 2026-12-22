@@ -25,6 +25,12 @@ pub(crate) fn home_dir() -> tempfile::TempDir {
     tempfile::TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).expect("a home under target")
 }
 
+/// The variables that make `home` the home of a child: `HOME`, which Unix
+/// reads, and `USERPROFILE`, which Windows does.
+pub(crate) fn home_env(home: &Path) -> [(&'static str, &Path); 2] {
+    [("HOME", home), ("USERPROFILE", home)]
+}
+
 /// Copy `from` (a file or a directory, without build output) to `to`.
 pub(crate) fn copy_tree(from: &Path, to: &Path) {
     if from.is_file() {

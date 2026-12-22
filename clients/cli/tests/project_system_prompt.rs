@@ -54,7 +54,7 @@ fn home(base_url: &str, extra: &str) -> tempfile::TempDir {
 async fn one_shot(home: &Path, workspace: &Path) -> String {
     let run = tokio::process::Command::new(env!("CARGO_BIN_EXE_lulu"))
         .args(["-1", "say hi"])
-        .env("HOME", home)
+        .envs(common::home_env(home))
         .env("LULU_HOME", home)
         .env("LULU_KEYRING", "memory")
         .env_remove("OPENAI_API_KEY")

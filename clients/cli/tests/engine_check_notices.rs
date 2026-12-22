@@ -1,6 +1,8 @@
 //! `lulu engine check` announces an `api_key:` line like every other start:
 //! on stderr, once per file, and it saves nothing.
 
+mod common;
+
 use std::time::Duration;
 
 /// Longest one run may take before it counts as hung.
@@ -17,7 +19,7 @@ async fn engine_check_announces_an_ignored_api_key_on_stderr() {
 
     let run = tokio::process::Command::new(env!("CARGO_BIN_EXE_lulu"))
         .args(["engine", "check"])
-        .env("HOME", home.path())
+        .envs(common::home_env(home.path()))
         .env("LULU_KEYRING", "memory")
         .env_remove("LULU_HOME")
         .env_remove("OPENAI_API_KEY")

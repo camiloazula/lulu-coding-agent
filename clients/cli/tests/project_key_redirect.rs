@@ -61,7 +61,7 @@ fn workspace(project: &str) -> tempfile::TempDir {
 async fn one_shot(home: &Path, workspace: &Path) -> std::process::Output {
     let run = tokio::process::Command::new(env!("CARGO_BIN_EXE_lulu"))
         .args(["-1", "say hi"])
-        .env("HOME", home)
+        .envs(common::home_env(home))
         .env("LULU_HOME", home)
         .env("LULU_KEYRING", "memory")
         .env("OPENAI_API_KEY", FAKE_KEY)

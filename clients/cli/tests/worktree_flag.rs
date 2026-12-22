@@ -47,7 +47,7 @@ async fn one_shot(home: &Path, workspace: &Path, flags: &[&str]) -> std::process
     let run = tokio::process::Command::new(env!("CARGO_BIN_EXE_lulu"))
         .args(flags)
         .args(["-1", "make the marker"])
-        .env("HOME", home)
+        .envs(common::home_env(home))
         .env("LULU_KEYRING", "memory")
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")

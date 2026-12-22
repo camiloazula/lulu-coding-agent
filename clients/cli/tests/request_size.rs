@@ -123,7 +123,7 @@ async fn first_request() -> Floor {
     .expect("write the guide");
     let run = tokio::process::Command::new(env!("CARGO_BIN_EXE_lulu"))
         .args(["-1", "read the guide"])
-        .env("HOME", home.path())
+        .envs(common::home_env(home.path()))
         .env("LULU_KEYRING", "memory")
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")

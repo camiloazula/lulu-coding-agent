@@ -37,6 +37,8 @@
     reason = "a manual gate: a failed step should fail it loudly"
 )]
 
+#[path = "../common/mod.rs"]
+mod common;
 mod fixture;
 mod journal;
 mod log;
@@ -201,7 +203,7 @@ fn run_once(task: &Task, settings: &Settings) -> RunResult {
     let child = command
         .args(["--permission-mode", "bypass", "-1", task.prompt])
         .current_dir(root)
-        .env("HOME", home.path())
+        .envs(common::home_env(home.path()))
         // The Keychain is not scoped by HOME: without this the boot would
         // move the throwaway config's key into the developer's real keyring.
         .env("LULU_KEYRING", "memory")

@@ -35,7 +35,7 @@ impl Fx {
         command
             .env("LULU_KEYRING", "memory")
             .env_remove("LULU_HOME")
-            .env("HOME", &self.home)
+            .envs(common::home_env(&self.home))
             .current_dir(&self.work);
         no_developer_git(&mut command);
         command

@@ -26,7 +26,7 @@ const DEADLINE: Duration = Duration::from_mins(1);
 async fn one_shot(home: &Path, workspace: &Path) -> std::process::Output {
     let run = tokio::process::Command::new(env!("CARGO_BIN_EXE_lulu"))
         .args(["-1", "read the notes"])
-        .env("HOME", home)
+        .envs(common::home_env(home))
         .env("LULU_KEYRING", "memory")
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")

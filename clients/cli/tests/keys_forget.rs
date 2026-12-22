@@ -9,6 +9,8 @@
     reason = "test setup and I/O helpers: a failed step should fail the test loudly"
 )]
 
+mod common;
+
 use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -20,7 +22,7 @@ fn lulu(real_home: &Path) -> Command {
     command
         .env("LULU_KEYRING", "memory")
         .env_remove("LULU_HOME")
-        .env("HOME", real_home)
+        .envs(common::home_env(real_home))
         .current_dir(real_home);
     command
 }

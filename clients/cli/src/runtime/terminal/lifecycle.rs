@@ -228,13 +228,6 @@ pub(super) fn panic_hook(
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[cfg_attr(
-    all(not(unix), not(test)),
-    expect(
-        dead_code,
-        reason = "off Unix there are no termination signals: the receiver never yields one"
-    )
-)]
 pub(crate) enum TerminationSignal {
     Hangup,
     Interrupt,
@@ -260,6 +253,9 @@ impl TerminationSignal {
 /// after the first event so a repeated signal can escalate a stalled graceful
 /// shutdown.
 /// `kill -9` (SIGKILL) cannot be caught by any process.
+///
+/// On Windows the console's events stand for them: Ctrl-C for SIGINT, the
+/// window closing for SIGHUP, a logoff or a shutdown for SIGTERM.
 #[cfg(unix)]
 pub(crate) struct TerminationSignals {
     terminate: Option<tokio::signal::unix::Signal>,
@@ -301,16 +297,47 @@ impl TerminationSignals {
     }
 }
 
-#[cfg(not(unix))]
-pub(crate) struct TerminationSignals;
+#[cfg(windows)]
+pub(crate) struct TerminationSignals {
+    interrupt: Option<tokio::signal::windows::CtrlC>,
+    close: Option<tokio::signal::windows::CtrlClose>,
+    shutdown: Option<tokio::signal::windows::CtrlShutdown>,
+    logoff: Option<tokio::signal::windows::CtrlLogoff>,
+}
 
-#[cfg(not(unix))]
+#[cfg(windows)]
 impl TerminationSignals {
     pub(crate) fn install() -> Self {
-        Self
+        use tokio::signal::windows::{ctrl_c, ctrl_close, ctrl_logoff, ctrl_shutdown};
+
+        // As on Unix, one that cannot be registered leaves the others.
+        Self {
+            interrupt: ctrl_c().ok(),
+            close: ctrl_close().ok(),
+            shutdown: ctrl_shutdown().ok(),
+            logoff: ctrl_logoff().ok(),
+        }
     }
 
     pub(crate) async fn recv(&mut self) -> TerminationSignal {
-        std::future::pending().await
+        use tokio::signal::windows::{CtrlC, CtrlClose, CtrlLogoff, CtrlShutdown};
+
+        // Each console event is a type of its own, so what is awaited here is
+        // its `recv`.
+        async fn receive(event: Option<impl std::future::Future<Output = Option<()>>>) {
+            if let Some(event) = event {
+                if event.await.is_some() {
+                    return;
+                }
+            }
+            std::future::pending::<()>().await;
+        }
+
+        tokio::select! {
+            () = receive(self.interrupt.as_mut().map(CtrlC::recv)) => TerminationSignal::Interrupt,
+            () = receive(self.close.as_mut().map(CtrlClose::recv)) => TerminationSignal::Hangup,
+            () = receive(self.shutdown.as_mut().map(CtrlShutdown::recv)) => TerminationSignal::Terminate,
+            () = receive(self.logoff.as_mut().map(CtrlLogoff::recv)) => TerminationSignal::Terminate,
+        }
     }
 }
