@@ -219,6 +219,16 @@ fn read_line(unit: &UnitExplanation) -> Option<Line> {
     Some(line)
 }
 
+/// [`place`] for a folder or file a justfile names. No shell reads it, so on
+/// Windows `just.exe` takes `/c/x` for `C:\c\x`, not for Git Bash's drive: a
+/// path from a root is not placed there.
+fn place_in_file(written: &str, base: &Place, paths: &Paths) -> Place {
+    if cfg!(windows) && written.starts_with(['/', '\\']) {
+        return Place::Unplaced(written.to_string());
+    }
+    place(written, base, paths)
+}
+
 /// Where a justfile's recipes are judged from, and with what.
 struct Context<'a> {
     file: &'a Justfile,
@@ -254,7 +264,7 @@ fn recipes_run(line: &Line, from: &Place, paths: &Paths) -> Option<Vec<RunnerTar
     let root = path.parent()?.to_path_buf();
     let cwd = match (&line.workdir, &file.working_directory) {
         (Some(dir), _) => place(dir, from, paths),
-        (None, Some(dir)) => place(dir, &Place::At(root), paths),
+        (None, Some(dir)) => place_in_file(dir, &Place::At(root), paths),
         (None, None) => Place::At(root),
     };
     let cwd = match cwd {

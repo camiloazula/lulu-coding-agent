@@ -5,10 +5,9 @@ use std::collections::HashMap;
 use milo_guards::shell::Shell;
 
 use super::super::{
-    place, program_key, quote, unknown_value, unplaced, Place, RunnerTarget, ScriptLine,
-    UNKNOWN_VALUE,
+    program_key, quote, unknown_value, unplaced, Place, RunnerTarget, ScriptLine, UNKNOWN_VALUE,
 };
-use super::{Body, Context, Recipe, Value};
+use super::{place_in_file, Body, Context, Recipe, Value};
 
 /// The scripts `recipe`'s body runs.
 pub(super) fn lines_of(
@@ -34,7 +33,7 @@ pub(super) fn lines_of(
     let cwd = if recipe.attrs.no_cd {
         context.invoked.to_path_buf()
     } else if let Some(dir) = &recipe.attrs.working_directory {
-        match place(dir, &Place::At(context.cwd.clone()), context.paths) {
+        match place_in_file(dir, &Place::At(context.cwd.clone()), context.paths) {
             Place::At(dir) => dir,
             Place::Unplaced(written) => return vec![unplaced(&written)],
             Place::WhenRun => return Vec::new(),

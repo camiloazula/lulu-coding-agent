@@ -202,7 +202,9 @@ counts as outside the workspace even inside it (`manual` asks about a read
 too), `/tmp` is `C:\tmp` to it and not your temp folder, and a write or delete
 through a variable such as `$APPDATA` or `$TEMP` is unknown. A project script
 (`npm`, `just` and the like) is read in a folder spelled with its drive; a line
-that sends the runner to `/tmp`, a share or another such place is asked about.
+that sends the runner to `/tmp`, a share or another such place is asked about,
+and so is a justfile that names a file or folder from `/` or `\`, which `just`
+reads as Windows does.
 
 The shell guard misses some spellings. In a `bash` line, each of these can reach
 a place the gate protects and is judged safe:

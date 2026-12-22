@@ -271,3 +271,29 @@ fn git_by_its_short_name_is_found_inside_a_script() {
         ["the recipe \"hook\" names `.git` by its Windows short name"]
     );
 }
+
+/// `just.exe` reads a path in a justfile itself, so `/c/x` there is `C:\c\x`:
+/// wherever Git Bash would take it, the recipe is asked about.
+#[cfg(windows)]
+#[test]
+fn a_path_from_a_root_inside_a_justfile_is_not_placed() {
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let root = dunce::canonicalize(workspace.path()).expect("its path");
+    let spelled = root.to_str().expect("text").replace('\\', "/");
+    let (drive, rest) = spelled.split_once(':').expect("a drive");
+    let folder = format!("/{}{rest}", drive.to_ascii_lowercase());
+    std::fs::write(root.join("harmless.just"), "harmless:\n    echo ok\n").expect("a file");
+    let paths = Paths::new(&root, r"C:\Users\me", [&root]);
+    for text in [
+        format!("import '{folder}/harmless.just'\nrun:\n    echo ok\n"),
+        format!("set working-directory := '{folder}'\nrun:\n    echo ok\n"),
+        format!("[working-directory('{folder}')]\nrun:\n    echo ok\n"),
+    ] {
+        std::fs::write(root.join("justfile"), &text).expect("a justfile");
+        let found = scripts::findings("just run", Shell::Posix, &paths);
+        assert!(
+            found.iter().any(|finding| finding.rule == Rule::Unknown),
+            "{text}"
+        );
+    }
+}
