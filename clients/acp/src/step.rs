@@ -120,12 +120,18 @@ fn text_content(step: StepSource, failed: bool, result: &str) -> ToolCallContent
 }
 
 /// `path` as ACP's diff names a file: absolute, against `cwd` when it is
-/// relative and a working directory is known.
+/// relative and a working directory is known. A tool spells a path with `/`;
+/// on Windows the editor is given `\` throughout.
 fn absolute(path: &str, cwd: Option<&Path>) -> PathBuf {
     let path = Path::new(path);
-    match cwd {
+    let whole = match cwd {
         Some(cwd) if path.is_relative() => cwd.join(path),
         _ => path.to_path_buf(),
+    };
+    if cfg!(windows) {
+        whole.components().collect()
+    } else {
+        whole
     }
 }
 
