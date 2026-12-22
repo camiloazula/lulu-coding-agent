@@ -91,6 +91,11 @@ pub(crate) static SUITES: &[Suite] = &[
         ],
     },
     Suite {
+        name: "readme",
+        about: "the README's picture (written, not compared)",
+        checks: &[check!(Board boards::readme_board)],
+    },
+    Suite {
         name: "empty",
         about: "the empty session's board",
         checks: &[check!(Board sessions::empty_board)],

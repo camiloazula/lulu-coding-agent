@@ -10,7 +10,7 @@ prose-match	capabilities/io/src/sandbox/platform.rs	1
 prose-match	sdk/tool-types/src/read_summary.rs	1
 vague-name	sdk/agent/src/run/api.rs	2
 wide-struct	clients/app/src/theme.rs:Tokens	29
-word-collision	agent	3
+word-collision	agent	2
 word-collision	approval	1
 word-collision	backend	1
 word-collision	board	1
