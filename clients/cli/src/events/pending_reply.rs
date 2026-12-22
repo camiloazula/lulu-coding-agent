@@ -61,7 +61,7 @@ pub(super) enum PendingReplyPayload {
     ContextReport {
         result: ReplyResult<ContextBreakdown>,
     },
-    /// The OS keyring answered a provider's key write (§9.12). Applied even
+    /// The OS keyring answered a provider's key write. Applied even
     /// when the wait was stopped or the session changed: the keyring has the
     /// key by then.
     ProviderKey {
@@ -75,7 +75,7 @@ pub(super) enum PendingReplyPayload {
         saves: u64,
         result: Box<super::config_reload::ConfigRead>,
     },
-    /// The answer to an aside (§9.17). It takes no pending slot, so the event
+    /// The answer to an aside. It takes no pending slot, so the event
     /// carries the aside's id where the others carry a generation.
     Aside { result: Result<String, AsideError> },
     /// The credential store answered, or a key an MCP server is owed was

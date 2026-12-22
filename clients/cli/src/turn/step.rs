@@ -1,4 +1,4 @@
-//! What a tool call is as a step (design spec §9.6) as the terminal draws it:
+//! What a tool call is as a step, as the terminal draws it:
 //! its label's target cut to the width. What a step is beyond its words (its
 //! [`Verb`], the meta and the rows a failure adds, which steps fold) is the
 //! SDK's (`agent::turn::steps`); the renderer in `render/tool.rs` lays them
@@ -19,9 +19,9 @@ pub(crate) use agent::shell::local_run_label;
 pub(crate) use agent::turn::steps::LOCAL_RUN;
 pub(crate) use agent::turn::steps::{meta, output, Verb};
 
-/// What the step acted on, cut to `width` cells: its label's target (§9.6),
-/// a path shortened from the left (§8; below the full tier, to its folder
-/// and name at most, §7).
+/// What the step acted on, cut to `width` cells: its label's target,
+/// a path shortened from the left (below the full tier, to its folder
+/// and name at most).
 pub(crate) fn target(label: &ToolLabel, width: usize, tier: WidthTier) -> String {
     match &label.target {
         LabelTarget::None => String::new(),
@@ -49,7 +49,7 @@ pub(crate) fn workspace_root() -> &'static Path {
 }
 
 /// A step's path in `width` cells, relative to the workspace: whole on a
-/// full-width row, at most its folder and name on a narrower one (§7). The
+/// full-width row, at most its folder and name on a narrower one. The
 /// workspace itself reads `workspace`.
 pub(crate) fn step_path(path: &str, width: usize, tier: WidthTier) -> String {
     let root = workspace_root();

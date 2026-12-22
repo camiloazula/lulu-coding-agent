@@ -1,4 +1,4 @@
-//! What a step is beyond its words (design spec §9.6): its kind, which steps
+//! What a step is beyond its words: its kind, which steps
 //! fold, the meta a settled one carries and the rows a failure adds. The
 //! words come from the label the tool declares; the sizes and times from
 //! [`crate::present`].
@@ -12,7 +12,7 @@ use crate::present;
 /// because the user asked to see it.
 pub const LOCAL_RUN: &str = "run";
 
-/// A run of settled reads or searches folds from this many steps (§9.6).
+/// A run of settled reads or searches folds from this many steps.
 pub const FOLD_AT: usize = 3;
 
 /// What a step does beyond its words, for the rules that depend on it: which
@@ -98,7 +98,7 @@ pub fn meta(
     )
 }
 
-/// The rows under a step (§9.6): only for a failure, where they say why; the
+/// The rows under a step: only for a failure, where they say why; the
 /// user's own `!cmd` keeps its output. `(text, is_error)` per row.
 #[must_use]
 pub fn output(name: &str, status: ToolStatus, result: Option<&str>) -> Vec<(String, bool)> {

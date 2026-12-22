@@ -1,4 +1,4 @@
-//! A one-line text field with a caret (tui.md §6.1): what a sheet's filter,
+//! A one-line text field with a caret: what a sheet's filter,
 //! a sheet's field being edited and the detail view's search hold, edited the
 //! same way everywhere. The caret counts chars, so a multi-byte character is
 //! one step and one deletion; a frontend decides which key is which
@@ -8,7 +8,7 @@ use std::ops::Deref;
 
 use crate::present::text::{display_width, truncate_start_to_width, truncate_to_width};
 
-/// One edit of a field: what the typing keys do (§6.1).
+/// One edit of a field: what the typing keys do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldEdit {
     /// A character typed at the caret.

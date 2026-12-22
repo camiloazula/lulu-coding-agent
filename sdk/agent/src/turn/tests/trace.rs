@@ -1,6 +1,5 @@
 //! The trace: recorded events in on a held clock, typed nodes, cells and
-//! edges out (`docs/design/frontends.md`, "The trace of a conversation", and
-//! `docs/design/app.md` §16, "The layout").
+//! edges out.
 
 use std::path::Path;
 use std::time::Duration;

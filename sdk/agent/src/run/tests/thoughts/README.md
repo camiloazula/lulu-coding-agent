@@ -2,8 +2,7 @@
 
 The corpus the thought watch's stale meter is held to
 (`run/stream/thought_watch/tests/`; the meter and its four bars are described
-in [engines.md](../../../../../../docs/design/engines.md), "A thought that
-repeats itself is stopped before its limit"). Each file is the text of one
+in `run/stream/stale_meter.rs`). Each file is the text of one
 thought, as a model might stream it, and `expected.tsv` says what the watch
 does with it.
 

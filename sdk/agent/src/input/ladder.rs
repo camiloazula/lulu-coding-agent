@@ -1,9 +1,9 @@
-//! What `esc` and `enter` do, in the order the design gives them (design spec
-//! §6.2, §9.10, §9.17, §9.18), for every frontend that has a window or a
-//! terminal to hold more than one of these at once.
+//! What `esc` and `enter` do, one rung at a time in a fixed order, for every
+//! frontend that has a window or a terminal to hold more than one of these at
+//! once.
 //!
 //! A frontend says what is on screen ([`Escape`], [`Enter`]) and is told the
-//! one thing the key does. The rungs of the ladder are the spec's:
+//! one thing the key does. The rungs of the ladder, in order:
 //!
 //! 1. close what is open over the conversation (the detail view first, then
 //!    a sheet, a picker, a popover or a list: one level at a time);

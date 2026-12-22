@@ -1,4 +1,4 @@
-//! An image of the conversation, opened in the pane (`app.md` §14): what a
+//! An image of the conversation, opened in the pane: what a
 //! click on a thumbnail in the transcript shows. A rule with its words and
 //! the image under it, whole, as large as the pane allows; it is decoded off
 //! the window's thread, at the size the pane shows, and a box says so until

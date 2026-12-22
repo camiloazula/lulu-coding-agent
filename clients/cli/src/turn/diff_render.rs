@@ -1,4 +1,4 @@
-//! The diff under an `edit` or `write` step (design spec §9.7).
+//! The diff under an `edit` or `write` step.
 //!
 //! ```text
 //!   ✓ Edit    sdk/providers/src/http.rs                   +2 −1 · 22ms
@@ -47,7 +47,7 @@ const SIGN_CELLS: usize = 4;
 /// The removed sign: a minus, as wide as `+`.
 const MINUS: &str = "−";
 
-/// A step's diff: its counts for the step row's meta (§9.7) and the rows
+/// A step's diff: its counts for the step row's meta and the rows
 /// under it.
 #[derive(Clone, Debug)]
 pub(crate) struct Diff {
@@ -85,7 +85,7 @@ pub(crate) fn diff(name: &str, status: ToolStatus, result: &str, width: usize) -
     Some(captured(&change, width, Extent::Step))
 }
 
-/// The same change's diff whole, as the detail view shows it (§9.15): not
+/// The same change's diff whole, as the detail view shows it: not
 /// folded, with three rows of context each side.
 pub(crate) fn whole(change: &FileChange, width: usize) -> Diff {
     captured(change, width, Extent::Whole)
@@ -99,7 +99,7 @@ fn captured(change: &FileChange, width: usize, extent: Extent) -> Diff {
 }
 
 /// The diff an edit or write waiting on approval would make (the question
-/// card's preview, §9.11): `before` is the file now (`None`: the call creates
+/// card's preview): `before` is the file now (`None`: the call creates
 /// it), `after` the file the call leaves. The same rows as a step's diff,
 /// folded after `fold_after` rows.
 pub(crate) fn preview(
@@ -293,7 +293,7 @@ impl Layout {
     }
 
     /// `… 21 more lines  ctrl+o expand`: what the fold hides, and under a
-    /// step the hint of the detail view that shows them (§9.7), as a hint
+    /// step the hint of the detail view that shows them, as a hint
     /// row draws it.
     fn more(&self, words: String, extent: Extent) -> Line<'static> {
         let mut row = self.note(Span::styled(words, Style::default().fg(theme().hint)));

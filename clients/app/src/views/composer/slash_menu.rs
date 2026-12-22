@@ -1,4 +1,4 @@
-//! The `/` list (`app.md` §9.13), the one way to pick a command into the
+//! The `/` list, the one way to pick a command into the
 //! text: typing a slash at the start of the composer, or the Add menu's
 //! Slash commands, shows the commands and skills that the word after the
 //! slash matches, in a list over the composer's top edge, while the text

@@ -1,4 +1,4 @@
-//! The aside card (design spec §9.17): a side question and its answer, drawn
+//! The aside card: a side question and its answer, drawn
 //! above the input in the live area and never printed into scrollback.
 //!
 //! ```text
@@ -10,11 +10,11 @@
 //!   esc dismiss
 //! ```
 //!
-//! The input keeps the keyboard, so the border is `line`, never `hint`
-//! (§4 Focus). The card owns no blank rows: the live line's separator, or
-//! the one before the input, sets it off. Its keys row names what `esc`
-//! does now, from the keymap of the moment (§6.3): `dismiss` with nothing
-//! over the card, else the step the ladder takes first (`close`, `deny`).
+//! The input keeps the keyboard, so the border is `line`, never `hint`. The
+//! card owns no blank rows: the live line's separator, or the one before the
+//! input, sets it off. Its keys row names what `esc` does now, from the keymap
+//! of the moment: `dismiss` with nothing over the card, else the step the
+//! ladder takes first (`close`, `deny`).
 
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
@@ -53,7 +53,7 @@ pub(crate) fn height(app: &App, width: usize) -> u16 {
     u16::try_from(rows).map_or(u16::MAX, |rows| rows.saturating_add(FRAME_ROWS))
 }
 
-/// The rows the card keeps on a short screen (§7): its borders, its keys row
+/// The rows the card keeps on a short screen: its borders, its keys row
 /// and its question. Zero with no aside open.
 pub(crate) fn least_height(app: &App) -> u16 {
     if app.aside.is_open() {
@@ -126,7 +126,7 @@ fn body(app: &App, width: usize) -> Vec<Line<'static>> {
     lines
 }
 
-/// The answer as assistant prose (§9.8), wrapped to `width`, at most
+/// The answer as assistant prose, wrapped to `width`, at most
 /// [`ANSWER_ROWS`] rows and then `…`.
 fn answer_rows(answer: &str, width: usize) -> Vec<Line<'static>> {
     let columns = u16::try_from(width).unwrap_or(u16::MAX);
@@ -207,7 +207,7 @@ pub(crate) fn render(app: &App, frame: &mut Frame, area: Rect) {
     // `enter keep` while the input binds it (an answer, an empty input), and
     // what `esc` does now: dismiss, or the ladder's earlier step while a
     // sheet, a list or a question is over the card. With the shell card up
-    // `esc` reaches it first (§6.2): its keys row says `esc skip`, so this
+    // `esc` reaches it first: its keys row says `esc skip`, so this
     // one does not say it again.
     let keymap = crate::events::key_events::keymap(app);
     let bindings: Vec<Binding> = keymap

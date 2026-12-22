@@ -3,7 +3,9 @@
 use super::file_access::is_env_file;
 use super::*;
 use milo_guards::Paths;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+mod drive_mounts;
 
 fn finding(rule: Rule, reason: &str, target: Option<&str>) -> Finding<Rule> {
     Finding {
@@ -652,6 +654,7 @@ fn lulu_paths(home: &Path, lulu_home: &Path) -> (tempfile::TempDir, Paths) {
         Some(home.to_path_buf()),
         &[workspace.path().to_path_buf()],
         lulu_home,
+        &[],
     );
     (workspace, paths)
 }

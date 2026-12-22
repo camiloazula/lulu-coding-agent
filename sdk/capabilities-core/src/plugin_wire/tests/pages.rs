@@ -1,6 +1,5 @@
-//! The two documentation pages, `docs/design/plugins.md` and `docs/plugins.md`:
-//! their example lines are what the types write, and their timeouts are the
-//! code's.
+//! The plugin authors' page, `docs/plugins.md`: its example lines are what the
+//! types write, and its timeouts are the code's.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -11,7 +10,7 @@ use super::parse;
 use crate::plugin_wire::hook_points::to_value;
 use crate::plugin_wire::*;
 
-/// The request and response lines of the spec page, as (request,
+/// The request and response lines of a page, as (request,
 /// response) pairs. Every line that opens with `{"jsonrpc"` must parse as
 /// a request or a response, so an example with a typo cannot drop out of
 /// the check, and every request is followed by its response.
@@ -59,13 +58,7 @@ fn parse_reply(method: HookMethod, result: &Value) -> Result<(), serde_json::Err
     }
 }
 
-#[test]
-fn the_spec_pages_examples_parse_and_the_fixtures_are_among_them() {
-    check_page(include_str!("../../../../../docs/design/plugins.md"));
-}
-
-/// `docs/plugins.md`, the page for plugin authors, is held to the same
-/// rule: its example lines are what the types write, and it shows each
+/// The page's example lines are what the types write, and it shows each
 /// hook's fixture, so the page cannot drift from the goldens.
 #[test]
 fn the_authors_pages_examples_parse_and_the_fixtures_are_among_them() {
@@ -108,7 +101,7 @@ fn check_page(page: &str) {
 /// [`HookPoint::default_timeout`] for the points its heading names.
 #[test]
 fn default_timeouts_match_the_page() {
-    let page = include_str!("../../../../../docs/design/plugins.md");
+    let page = include_str!("../../../../../docs/plugins.md");
     let mut points: Vec<HookPoint> = Vec::new();
     let mut seen = BTreeSet::new();
     for line in page.lines() {

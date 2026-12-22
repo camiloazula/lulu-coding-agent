@@ -1,4 +1,4 @@
-//! What a person sets on each engine (`docs/design/engines.md`): the
+//! What a person sets on each engine: the
 //! address it listens on by default, and the setting that sizes its window.
 //! `/model` offers the first when an engine is picked with no `base_url`,
 //! and names the second beside a window the engine reports, so the person

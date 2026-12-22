@@ -1,4 +1,4 @@
-//! Pinned sessions in the sidebar (`app.md` §7), headless: the Pinned board,
+//! Pinned sessions in the sidebar, headless: the Pinned board,
 //! a pinned session moving out of its workspace into the section, in pin
 //! order, which collapses and is kept so between launches, the keyboard over
 //! what is drawn, and Pin and Unpin from a row's menu and the palette over
@@ -69,7 +69,7 @@ fn row_titles(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>) -> Vec<St
     titles
 }
 
-/// The Pinned board (`app.md` §11): the Sidebar board's window with three
+/// The Pinned board: the Sidebar board's window with three
 /// sessions pinned (the one in front, one that waits and is in Needs you too,
 /// and one from behind its workspace's fold): Pinned under Needs you in pin
 /// order, each row naming its workspace with its slot, the one in front with

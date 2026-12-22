@@ -1,4 +1,4 @@
-//! The sidebar's headings (`app.md` §7): Pinned's section and its heading, a
+//! The sidebar's headings: Pinned's section and its heading, a
 //! workspace's header (its folder, name, branch and buttons), the row under a
 //! workspace's sessions that shows the rest or fewer (`fold`), and Needs
 //! you's count pill.
@@ -18,7 +18,7 @@ use crate::keymap::{row_key, RowKey};
 use crate::theme::{mono, space, TextRole, Tokens, Type as _};
 use crate::views::shell::{Shell, PINNED_HEADER};
 
-/// The Pinned section (`app.md` §7): its heading, then, unless it is
+/// The Pinned section: its heading, then, unless it is
 /// collapsed, each pinned session's row in pin order. A pinned session moves
 /// here from its workspace, so this is its own row: it names its workspace,
 /// as a row of Needs you does, and carries the `accent` bar when it is in
@@ -204,7 +204,7 @@ pub(super) fn fold(
         .text_color(muted)
         .hover(move |row| row.bg(raised).text_color(text))
         // Folded while it lists the newest few, unfolded once it lists all
-        // (§5: the turn's chevrons).
+        // (the turn's chevrons).
         .child(Glyph::fold(listing.all).element(tokens))
         .child(words)
         .on_click(cx.listener(move |shell, _, _, cx| shell.toggle_fold(at, cx)))
@@ -346,7 +346,7 @@ fn header_label(
 ) -> Vec<AnyElement> {
     let collapsed = group.collapsed;
     // The workspace the session in front belongs to: its folder in `accent`,
-    // its name in `text` (§7).
+    // its name in `text`.
     let front = shell
         .front_group()
         .is_some_and(|in_front| in_front.key == group.key);

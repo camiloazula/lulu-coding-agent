@@ -9,7 +9,7 @@ use crate::state::{ProjectContext, ProjectGuide};
 pub(crate) const PROJECT_CONFIG_FILE: &str = ".lulu/config.yaml";
 
 /// `rules.profile`'s project context: the root guide of each folder whose
-/// guides count under `scope` (`docs/design/projects.md`), and the
+/// guides count under `scope`, and the
 /// `instructions` a project config adds (`config::FromProject::project_instructions`).
 pub(crate) fn discover_project_context(
     workspace_dirs: &[PathBuf],
@@ -433,7 +433,7 @@ pub(crate) async fn render_context(
     if let Some(line) = other_checkouts.filter(|line| !line.is_empty()) {
         lines.push(line.to_string());
     }
-    // A project's other sources (`docs/design/projects.md`): the model reaches
+    // A project's other sources: the model reaches
     // them by absolute path, so it is told each exists and where it stands.
     for (dir, branch) in workspace_dirs.iter().skip(1).zip(branches) {
         lines.push(source_line(dir, branch.await.ok().flatten().as_deref()));

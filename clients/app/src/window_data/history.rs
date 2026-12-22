@@ -1,4 +1,4 @@
-//! The window's history (`app.md` §7): the entries that were in front one
+//! The window's history: the entries that were in front one
 //! after the other, and the cursor that Back and Forward move along it, as a
 //! browser's does.
 //!

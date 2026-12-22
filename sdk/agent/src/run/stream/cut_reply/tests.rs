@@ -77,8 +77,7 @@ fn a_cut_ends_a_turn_with_the_reason_that_names_it() {
     );
 }
 
-/// The words the model reads, pinned (and quoted in
-/// `docs/design/weak-model-guards.md`).
+/// The words the model reads, pinned.
 #[test]
 fn the_notes_say_what_ran_and_what_did_not_arrive() {
     let call = vec!["bash".to_string()];

@@ -5,7 +5,7 @@
 //! and what leaving the worktree needs to ask.
 //!
 //! Two sessions in one folder edit the same files; a worktree is the unit of
-//! parallel work (`docs/design/app.md` §7, `docs/design/sessions.md`). The
+//! parallel work. The
 //! session's `cwd` is the worktree, so the memory capability lists it under
 //! that path and [`workspace_of`] says which workspace it belongs to. Nothing
 //! here asks a model: the title is what the branch is about.

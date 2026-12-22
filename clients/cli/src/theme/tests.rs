@@ -13,7 +13,7 @@ fn repository() -> PathBuf {
         .unwrap()
 }
 
-/// Lulu orange stays the accent (design spec §4), whatever the diff palette.
+/// Lulu orange stays the accent, whatever the diff palette.
 #[test]
 fn the_accent_is_lulu_orange() {
     for (mode, rgb) in [
@@ -27,7 +27,7 @@ fn the_accent_is_lulu_orange() {
 }
 
 /// Every `.rs` file under the workspace's source folders.
-/// The colours ratatui names: a terminal's palette, not lulu's (§4).
+/// The colours ratatui names: a terminal's palette, not lulu's.
 const NAMED: [&str; 16] = [
     "Black",
     "Red",
@@ -82,7 +82,7 @@ fn the_colour_scan_sees_each_way_to_make_one() {
     }
 }
 
-/// Never `DIM`, blink or reverse video (§4): no production style asks for
+/// Never `DIM`, blink or reverse video: no production style asks for
 /// one. Strikethrough is allowed, for `~~text~~`. The terminal backend and
 /// the screenshot rasteriser translate every modifier ratatui has; they
 /// set none.
@@ -167,7 +167,7 @@ fn a_test_can_draw_with_another_theme_and_gets_the_default_back() {
     assert_eq!(theme(), Theme::default());
 }
 
-/// The permission modes' own colours (design spec §4): green, blue and red,
+/// The permission modes' own colours: green, blue and red,
 /// at every depth, and nothing under `NO_COLOR` (the glyph and the word
 /// still tell the modes apart).
 #[test]
@@ -244,7 +244,7 @@ fn nearest_xterm_256(rgb: [u8; 3]) -> u8 {
     u8::try_from(index).unwrap()
 }
 
-/// The chips' and tags' own colours (design spec §4, §9.1), from the `syn_*`
+/// The chips' and tags' own colours, from the `syn_*`
 /// family: periwinkle for an `@path`, peach for an image chip, a soft teal for
 /// a paste chip, at every depth,
 /// nothing under `NO_COLOR`, and unlike one another, the accent and `err`,
@@ -297,10 +297,9 @@ fn each_chip_token_has_its_value_at_every_depth() {
     }
 }
 
-/// The welcome neuron's axon fades from the accent into the background
-/// (design spec §4): `axon_mid` is the accent mixed over `bg` at 70%,
-/// `axon_far` at 45%, in dark and light, with the nearest 256-colour entry,
-/// and nothing under `NO_COLOR`.
+/// The welcome neuron's axon fades from the accent into the background:
+/// `axon_mid` is the accent mixed over `bg` at 70%, `axon_far` at 45%, in dark
+/// and light, with the nearest 256-colour entry, and nothing under `NO_COLOR`.
 #[test]
 fn the_axon_tokens_fade_the_accent_into_the_background() {
     use ratatui::style::Color;

@@ -1,4 +1,4 @@
-//! Your own shell command, `!cmd` (design spec §9.18), for every frontend
+//! Your own shell command, `!cmd`, for every frontend
 //! that has one: running it, and what becomes of its output.
 //!
 //! You typed the command, so it runs with no approval (it is your action, not
@@ -258,7 +258,7 @@ fn joined(stdout: &str, stderr: &str) -> Option<String> {
     (!output.is_empty()).then_some(output)
 }
 
-/// The notice for a run skipped after its row was printed (§9.9): what
+/// The notice for a run skipped after its row was printed: what
 /// skipping did, in full.
 #[must_use]
 pub fn skipped(command: &str) -> String {
@@ -268,7 +268,7 @@ pub fn skipped(command: &str) -> String {
 /// One finished `!cmd` run.
 #[derive(Clone, Debug)]
 pub struct ShellRun {
-    /// Its step row, as `!cmd` draws it (§9.6).
+    /// Its step row, as `!cmd` draws it.
     pub block: Block,
     /// It ended while a turn ran: the tree may have been half-edited, so the
     /// model is told its output is a snapshot.

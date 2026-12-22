@@ -46,7 +46,7 @@ pub(crate) async fn apply_agent_event(app: &mut App, event: AgentEvent) {
     }
 
     match event {
-        // The meter follows the conversation, not one turn (§9.3).
+        // The meter follows the conversation, not one turn.
         AgentEvent::ContextUsage {
             used_tokens,
             window_tokens,
@@ -98,7 +98,7 @@ pub(crate) async fn apply_agent_event(app: &mut App, event: AgentEvent) {
         }
 
         // Interactive approval request. Stash the prompt on App; the TUI
-        // draws it as the question card (design spec §9.11) and the key
+        // draws it as the question card and the key
         // handler fires back an AgentOp::ApprovalResponse once it is answered.
         AgentEvent::ApprovalRequest {
             approval_id,
@@ -113,7 +113,7 @@ pub(crate) async fn apply_agent_event(app: &mut App, event: AgentEvent) {
             call_id,
         } => {
             // The card waits in the live area: a full-screen detail view
-            // would hide it (§9.15).
+            // would hide it.
             app.detail = None;
             let prompt = crate::app::ApprovalPrompt::new(
                 approval_id,

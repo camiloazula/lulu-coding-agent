@@ -1,4 +1,4 @@
-//! A provider's key written to the OS keyring off the event loop (§9.12), and
+//! A provider's key written to the OS keyring off the event loop, and
 //! the other changes that call it: a rename or a deletion of a provider with a
 //! saved key.
 //!

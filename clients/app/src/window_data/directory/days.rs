@@ -53,7 +53,7 @@ impl Day {
     }
 }
 
-/// The By time view (`app.md` §7): the rows of every workspace in one list,
+/// The By time view: the rows of every workspace in one list,
 /// newest activity first, under the day groups of [`Age`] (a group with nothing
 /// in it is left out), each row naming its workspace (`workspace`: there is no
 /// header over it). A row is in the day its last activity falls in as of `now`

@@ -28,7 +28,7 @@ pub(crate) fn hint_spans(binding: Binding) -> [Span<'static>; 3] {
     hint_pair(binding.label(), binding.action.words())
 }
 
-/// The one hint-row renderer (§9.2): `key action` pairs separated by
+/// The one hint-row renderer: `key action` pairs separated by
 /// `  ·  `. When the row is too wide the last hint (the way out) stays, then
 /// the first, then as many of the others as fit, in order.
 pub(crate) fn hint_line(bindings: &[Binding], width: usize) -> Line<'static> {

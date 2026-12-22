@@ -108,7 +108,7 @@ pub(super) fn theme_config(
             "window.border": hex(tokens.line),
         },
         // Fenced code in an answer (`TextView`) and, later, the diffs: the
-        // highlighter's colours from the tokens (`syn_*`, §4), so it never
+        // highlighter's colours from the tokens (`syn_*`), so it never
         // falls back to gpui-component's own palette.
         "highlight": {
             "editor.foreground": hex(tokens.text),

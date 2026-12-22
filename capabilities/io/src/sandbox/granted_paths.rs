@@ -4,9 +4,9 @@
 use std::path::PathBuf;
 
 /// Folders under `$HOME` a build writes, measured by running a build, `git`
-/// and `npm` inside the sandbox (`docs/design/sandbox.md`, "Folders a build
-/// writes"). Not `~/.cargo/bin` nor `~/.rustup`: a program written there runs
-/// outside the sandbox later, which is the user's call (`!cmd`).
+/// and `npm` inside the sandbox. Not `~/.cargo/bin` nor `~/.rustup`: a program
+/// written there runs outside the sandbox later, which is the user's call
+/// (`!cmd`).
 pub(crate) const HOME_CACHES: &[&str] = &[
     ".cargo/registry",
     ".cargo/git",

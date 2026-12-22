@@ -1,4 +1,4 @@
-//! The column's navigators (`docs/design/app.md` §7, §16): the turn rail at
+//! The column's navigators: the turn rail at
 //! the conversation's right edge on a session of several turns, under the
 //! pointer with its caption, and as a window of a long session, where it is,
 //! what a press and a drag do, what it keeps clear of and what its dots say;

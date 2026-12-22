@@ -8,12 +8,12 @@
 //! does not keep the request alive. Nothing here knows which server it is
 //! talking to: the clock reads the events only.
 //!
-//! Two limits, as `docs/design/engines.md` ("The silent-stream watchdog")
-//! has them. Once output has begun, the stream may be silent for the model's
-//! `silence_secs`. Before the first output the engine is reading the prompt,
-//! which takes longer the larger the prompt is, so the allowance grows with
-//! the prompt's tokens and is capped by `hard_limit_secs` (the ceiling on any
-//! silent wait, not on the time a stream that keeps delivering takes).
+//! The silent-stream watchdog has two limits. Once output has begun, the stream
+//! may be silent for the model's `silence_secs`. Before the first output the
+//! engine is reading the prompt, which takes longer the larger the prompt is,
+//! so the allowance grows with the prompt's tokens and is capped by
+//! `hard_limit_secs` (the ceiling on any silent wait, not on the time a stream
+//! that keeps delivering takes).
 //!
 //! [`StreamWatch`] is a pure state machine over [`tokio::time::Instant`], so a
 //! test with the clock paused drives it exactly.

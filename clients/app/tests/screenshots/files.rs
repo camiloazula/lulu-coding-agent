@@ -1,4 +1,4 @@
-//! The `@` list (`app.md` §9.14), headless: its board over the composer, the
+//! The `@` list, headless: its board over the composer, the
 //! keys that drive it while the text keeps the keyboard (`↑↓`, `enter`, `⇥`,
 //! `esc`), the files chosen as escaped `@path` mentions, and, against the
 //! real agent, that the model is sent what the mention names.

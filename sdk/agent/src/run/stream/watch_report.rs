@@ -1,6 +1,5 @@
-//! What the repeat watches saw of one request's stream, for the trace
-//! (`docs/design/sessions.md`, "What a turn did is kept beside the
-//! transcript"): sent with the end of the request
+//! What the repeat watches saw of one request's stream, for the trace:
+//! sent with the end of the request
 //! ([`crate::run::RunEvent::RequestEnd`]) and kept in its log, so that a
 //! thought that looped and was not cut can be told from one that was never
 //! watched. Frontends ignore it.

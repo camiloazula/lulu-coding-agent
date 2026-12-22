@@ -45,7 +45,7 @@ fn rendered(block: &TurnBlock) -> Vec<String> {
         .collect()
 }
 
-// ── assistant text streams live (design spec §9.8) ──
+// ── assistant text streams live ──
 
 fn row_texts(lines: &[ratatui::text::Line<'_>]) -> Vec<String> {
     lines

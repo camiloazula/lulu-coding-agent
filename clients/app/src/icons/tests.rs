@@ -6,7 +6,7 @@ use agent::turn::trace::{NodeKind, TurnStatus};
 use super::*;
 use crate::source_scan::{is_test_file, rust_files};
 
-/// `app.md` §5's table: the shape and the role of each meaning, by
+/// The table of icons: the shape and the role of each meaning, by
 /// identity (`ModeBypass` and `Err` share a value and are two roles).
 #[test]
 fn each_glyph_is_the_icon_and_role_section_5_names() {
@@ -48,7 +48,7 @@ fn each_glyph_is_the_icon_and_role_section_5_names() {
     }
 }
 
-/// §5: the git icon is the branch shape in `hint`, `warn` or `ahead`.
+/// The git icon is the branch shape in `hint`, `warn` or `ahead`.
 #[test]
 fn the_git_icon_is_painted_by_where_the_folder_stands() {
     for (standing, role) in [
@@ -105,7 +105,7 @@ fn one_shape_carries_one_meaning() {
     }
 }
 
-/// The Trace view's kinds (`app.md` §5): the shape and the role of each,
+/// The Trace view's kinds: the shape and the role of each,
 /// by identity, and the colour its tile takes.
 #[test]
 fn each_kind_is_the_icon_and_role_section_5_names() {
@@ -370,7 +370,7 @@ fn the_icon_scan_exempts_the_icons_module_and_test_files_only() {
     }
 }
 
-/// `app.md` §5: a status icon comes from this module, never from a
+/// A status icon comes from this module, never from a
 /// literal elsewhere. The asset list (`assets.rs`) is the other file that
 /// has to name them, to embed them.
 #[test]

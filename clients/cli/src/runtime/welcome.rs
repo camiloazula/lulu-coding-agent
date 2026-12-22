@@ -1,4 +1,4 @@
-//! The welcome block (§9.16), the first thing printed into scrollback: the
+//! The welcome block, the first thing printed into scrollback: the
 //! pixel neuron, a small creature with two eyes, six limbs and an axon that
 //! runs right along its bottom row and fades, with three rows of details
 //! beside it, top-aligned with it: who this is, the folder, and its facts
@@ -56,7 +56,7 @@ use crate::app::App;
 use crate::format::{FACT_SEPARATOR, HINT_SEPARATOR};
 use crate::theme::theme;
 
-/// The content column, and the columns left free at the right edge (§7).
+/// The content column, and the columns left free at the right edge.
 const GUTTER: usize = crate::format::GUTTER.len();
 /// Between the logo and the details.
 const GAP: usize = 4;

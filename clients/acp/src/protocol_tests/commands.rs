@@ -3,7 +3,7 @@
 use super::*;
 
 /// What ACP advertises is the builtin table less its terminal-only rows,
-/// then the agent's commands (§10): every name and alias of each, once.
+/// then the agent's commands: every name and alias of each, once.
 #[tokio::test]
 async fn the_advertised_commands_are_the_table_and_the_agents() {
     let ((), harness) = run(

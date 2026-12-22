@@ -291,8 +291,8 @@ fn a_long_diff_folds_after_twelve_rows() {
     let fold = line_to_string(&lines[13]);
     assert_eq!(fold.trim(), "… 29 more lines  ctrl+o expand");
     assert_eq!(fold.find('…'), Some(13), "in the code column");
-    // The count in `hint`; the key that shows the rest as a hint's key
-    // (§9.7), in `text` bold, then its word in `hint`.
+    // The count in `hint`; the key that shows the rest as a hint's key, in
+    // `text` bold, then its word in `hint`.
     let spans: Vec<&Span<'static>> = lines[13]
         .spans
         .iter()
@@ -309,7 +309,7 @@ fn a_long_diff_folds_after_twelve_rows() {
     assert_eq!(words.style.fg, Some(theme().hint));
 }
 
-/// The detail view's diff is whole (§9.15): no fold, three rows of context.
+/// The detail view's diff is whole: no fold, three rows of context.
 #[test]
 fn the_whole_diff_has_every_row_and_more_context() {
     let before = numbered(30);

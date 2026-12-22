@@ -1,4 +1,4 @@
-//! The running line over the content (`app.md` §7): 2 px along the strip's
+//! The running line over the content: 2 px along the strip's
 //! bottom rule, over the centre column only, that says what the session in
 //! front is doing to a reader who has scrolled up, or is far from the live
 //! node in Trace. It shows the SDK's signal ([`agent::turn::Signal`], the same

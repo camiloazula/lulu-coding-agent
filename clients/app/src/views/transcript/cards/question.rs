@@ -1,4 +1,4 @@
-//! The question card (`app.md` §9.11): a `warn` border, the title by verb
+//! The question card: a `warn` border, the title by verb
 //! with the mode's reason and `why am I asked?`, what the call would do (a
 //! diff through the transcript's block, `$ command in dir`, or one line), and
 //! the three choices as buttons with their letters. It has the keyboard

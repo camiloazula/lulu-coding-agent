@@ -1,4 +1,4 @@
-//! Settings and Help as a sheet over the window (`app.md` §9.12, §10): one at a
+//! Settings and Help as a sheet over the window: one at a
 //! time, centred on the overlay every popover shares, with a scrim over the
 //! sidebar and the strip. There is only one main window (closing it quits the
 //! app), so `⌘,`, the menu bar and the other openers find it, bring it forward
@@ -50,7 +50,7 @@ const CLOSE_INSET: f32 = 12.;
 /// The height of the search field at the head of the section list.
 const SEARCH_HEIGHT: f32 = 38.;
 
-/// The search field at the head of a sheet's section list (`app.md` §10),
+/// The search field at the head of a sheet's section list,
 /// Settings' and Help's alike: the palette's filter, a search icon in `hint`
 /// and the text at 13 px over a `line` rule. `Search` is its placeholder.
 pub(in crate::views) fn search_field(
@@ -288,7 +288,7 @@ impl Shell {
     }
 
     /// A sheet or the project dialog is about to open, the one place they
-    /// come through: overlays show one at a time (§9.12), so what else is up
+    /// come through: overlays show one at a time, so what else is up
     /// closes first, as `esc` would close it, and the sheet that is up (Help
     /// for Settings) is replaced, what it holds in hand saved. Left up, a
     /// palette or a menu would be drawn behind with no keyboard when it closed.

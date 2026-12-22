@@ -1,4 +1,4 @@
-//! The terminal's own cursor (`docs/design/tui.md` §4): a blinking block in
+//! The terminal's own cursor: a blinking block in
 //! `accent`, the one thing that blinks. Lulu sets it when the TUI starts and
 //! gives the user's shape and colour back on every way out.
 

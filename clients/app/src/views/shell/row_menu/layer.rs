@@ -1,4 +1,4 @@
-//! A row's menu over the window (`app.md` §7): the sheet [`RowMenus`] holds
+//! A row's menu over the window: the sheet [`RowMenus`] holds
 //! open, drawn at the point it was asked at and kept inside the window, one
 //! line for each of its items.
 //!

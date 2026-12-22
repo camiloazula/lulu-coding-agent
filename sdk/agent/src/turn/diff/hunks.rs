@@ -124,7 +124,7 @@ mod tests {
         assert_eq!(pairs(&rows, hunks[0].clone()), [(4, 5)]);
     }
 
-    /// The detail view's whole diff keeps three rows each side (§9.15).
+    /// The detail view's whole diff keeps three rows each side.
     #[test]
     fn a_whole_diff_keeps_three_rows_of_context_each_side() {
         let before = numbered(10);

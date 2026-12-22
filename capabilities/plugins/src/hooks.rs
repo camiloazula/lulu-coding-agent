@@ -1,10 +1,10 @@
 //! The hooks a plugin declares under lulu's extension namespace `dev.lulu`:
 //! `dev.lulu/hooks.json`, or inline in `plugin.json`.
 //!
-//! Every refusal here is a rung of the spec's failure ladder
-//! (`docs/design/plugins.md`): a hooks declaration that cannot be read is
-//! invalid whole, an entry the loader refuses is skipped, and a refused gate
-//! entry makes the plugin's gate deny every call in its phase.
+//! Every refusal here is a rung of the spec's failure ladder: a hooks
+//! declaration that cannot be read is invalid whole, an entry the loader
+//! refuses is skipped, and a refused gate entry makes the plugin's gate deny
+//! every call in its phase.
 
 use std::collections::BTreeMap;
 use std::time::Duration;

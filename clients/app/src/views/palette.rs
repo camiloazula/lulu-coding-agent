@@ -1,4 +1,4 @@
-//! The palette (`app.md` §9.13): an overlay over a scrim, 640 px wide and
+//! The palette: an overlay over a scrim, 640 px wide and
 //! 120 px from the top, with gpui-component's `Command` for the filter and
 //! the list. The rows, their groups and their order are `crate::palette_entries`'s;
 //! this draws them: a command's key beside its name as a bordered key, the
@@ -31,7 +31,7 @@ use crate::theme::{space, tokens, TextRole, TextSize, Tokens, Type as _, STRONG}
 
 /// How tall the list may grow before it scrolls.
 const LIST_HEIGHT: f32 = 430.;
-/// The panel's width (§9.13).
+/// The panel's width.
 pub const WIDTH: f32 = 640.;
 /// The filter row's and the keys row's heights.
 fn filter_height(size: TextSize) -> f32 {

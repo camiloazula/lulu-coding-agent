@@ -1,4 +1,4 @@
-//! The context meter's card board (`app.md` §11, §9.19), headless: the
+//! The context meter's card board, headless: the
 //! reference's figures, 39.1K of a 262K window in its three parts, the meter
 //! pressed and the card over it. The ring's fill is read back from the
 //! picture, the card's numbers from what it says, and the bar's segments from

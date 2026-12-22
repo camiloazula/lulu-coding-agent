@@ -1,13 +1,13 @@
 //! The wire contract between lulu and a plugin's hook program: one input and
 //! one reply type per hook point, and the JSON-RPC 2.0 envelope they travel in.
 //!
-//! The page `docs/design/plugins.md` is the spec; these types are what it
-//! describes, and their derived JSON Schemas under `golden/plugin_wire/` are
-//! the plugin API. A hook has exactly the power of the in-tree hook (its hook
-//! trait's method) of the same name: the reply types can say only what
-//! [`RequestEdit`](crate::RequestEdit), [`ToolGate`](crate::ToolGate) and
-//! [`OutputVerdict`](crate::OutputVerdict) can. `allow` and `defer` are not
-//! representable, so a plugin can make a call stricter and never grant it.
+//! These types define the wire protocol, and their derived JSON Schemas under
+//! `golden/plugin_wire/` are the plugin API. A hook has exactly the power of
+//! the in-tree hook (its hook trait's method) of the same name: the reply types
+//! can say only what [`RequestEdit`](crate::RequestEdit),
+//! [`ToolGate`](crate::ToolGate) and [`OutputVerdict`](crate::OutputVerdict)
+//! can. `allow` and `defer` are not representable, so a plugin can make a call
+//! stricter and never grant it.
 //!
 //! Every input and every reply carries `protocol` ([`Protocol`], `1`). Replies refuse unknown fields and their enums are closed.
 //!

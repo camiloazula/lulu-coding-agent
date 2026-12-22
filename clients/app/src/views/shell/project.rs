@@ -1,5 +1,5 @@
-//! The Create project, Edit project and Open project dialog (`app.md`
-//! §9.20), and the names of the workspaces (`docs/design/projects.md`).
+//! The Create project, Edit project and Open project dialog, and the names of
+//! the workspaces.
 //!
 //! A workspace in the sidebar is a project: its header says the project's
 //! name, the folder's for a folder no project has. The dialog edits the
@@ -221,7 +221,7 @@ impl Shell {
     /// Put the dialog up over the window with `draft` in it, the name field
     /// holding the keyboard (Choose…, for an Open project with no folder yet,
     /// which has nothing to name). What else is up closes first: one overlay
-    /// at a time (§9.12).
+    /// at a time.
     pub fn open_project_dialog(
         &mut self,
         draft: Draft,

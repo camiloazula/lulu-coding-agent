@@ -1,4 +1,4 @@
-//! The agents of the app (`app.md` §13): one per open session, all on the
+//! The agents of the app: one per open session, all on the
 //! bridge's runtime, each in its own workspace.
 //!
 //! An [`agent::Agent`] runs one turn at a time (the ops that arrive during
@@ -8,7 +8,7 @@
 //! always had, and the app adds nothing to what is saved. What an agent does
 //! not share is the workspace: each gets an io capability rooted in the folder
 //! of its session, then the other folders of its project when the folder is a
-//! defined project's primary ([`Fleet::sources`], `docs/design/projects.md`),
+//! defined project's primary ([`Fleet::sources`]),
 //! which is how `capability-io` says where a workspace is (the process's
 //! working directory is the first workspace's only by default).
 //!
@@ -295,10 +295,10 @@ impl Fleet {
         }
     }
 
-    /// The folders an agent started in `workspace` works in
-    /// (`docs/design/projects.md`): `workspace` first, then the other folders
-    /// of its project, found in the user's own file by its primary
-    /// (`agent::project`). A folder no project names is itself alone.
+    /// The folders an agent started in `workspace` works in: `workspace` first,
+    /// then the other folders of its project, found in the user's own file by
+    /// its primary (`agent::project`). A folder no project names is itself
+    /// alone.
     #[must_use]
     pub fn sources(&self, workspace: &std::path::Path) -> Vec<PathBuf> {
         agent::project::Project::find(&self.saver.global(), workspace).sources(workspace)

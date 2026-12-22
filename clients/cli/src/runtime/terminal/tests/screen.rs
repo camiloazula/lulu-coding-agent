@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The detail view's screen (§9.15): the alternate screen, all of it the
+/// The detail view's screen: the alternate screen, all of it the
 /// viewport; leaving it puts the inline viewport back where it was, its
 /// rows cleared for a whole repaint.
 #[test]
@@ -207,7 +207,7 @@ fn insert_before_never_prints_terminal_controls_from_a_tool_result() {
     use crate::turn::{ToolStatus, TurnBlock};
 
     // A tool result that tries to retitle the window and clear the screen.
-    // A failed step prints its error (§9.6), so the result reaches the rows.
+    // A failed step prints its error, so the result reaches the rows.
     let summary = "listing\x1b]0;x\x07 done\x1b[2J ok";
     let result = serde_json::json!({ "code": "error", "error": summary }).to_string();
     let block = TurnBlock::ToolCall {
@@ -263,7 +263,7 @@ fn hidden_then_placed(calls: &[CursorCall], x: u16, y: u16) -> bool {
     calls.first() == Some(&CursorCall::Hide) && calls.ends_with(&placed(x, y))
 }
 
-/// The cursor keeps blinking at an idle prompt (§4 Cursor): a terminal
+/// The cursor keeps blinking at an idle prompt: a terminal
 /// restarts the blink whenever the cursor is shown or moved, and the idle
 /// loop redraws about once a blink period. A frame that changes nothing
 /// sends nothing for the cursor; a frame that writes cells puts it back, as
@@ -297,7 +297,7 @@ fn an_unchanged_frame_sends_nothing_for_the_cursor() {
     assert_eq!(draw_with(&mut term, "> ho", Some((2, 7))), placed(2, 7));
 }
 
-/// A frame is one write (§4 Cursor): a terminal that paints between writes
+/// A frame is one write: a terminal that paints between writes
 /// (Windows `ConPTY` does) would otherwise show the cursor on the cell
 /// being written, or gone while it is. The cells go out hidden, the cursor
 /// moved and then shown after them, all in one write; lines printed above

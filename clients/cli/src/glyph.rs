@@ -1,8 +1,8 @@
 //! The glyph vocabulary: every symbol the TUI uses as a status marker, each
-//! with exactly one meaning (design spec §5). Renderers name a [`Glyph`];
+//! with exactly one meaning. Renderers name a [`Glyph`];
 //! nothing else writes these symbols as literals, and a test fails if
 //! anything does. Colour always comes with a glyph or a word, never alone.
-//! The meter's ring (§9.3) reuses two symbols, each always beside its figure:
+//! The meter's ring reuses two symbols, each always beside its figure:
 //! `○` is also an option not chosen and `●` the option chosen.
 
 use std::fmt;
@@ -73,7 +73,7 @@ pub(crate) enum Glyph {
 }
 
 /// The braille spinner's frames, in order: the glyph of a turn working, which
-/// the live line draws (design spec §5). Not a [`Glyph`], since it moves; a step
+/// the live line draws. Not a [`Glyph`], since it moves; a step
 /// running is the still [`Glyph::StepRunning`].
 pub(crate) const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
@@ -148,10 +148,10 @@ impl Glyph {
         format!("{} ", self.as_str())
     }
 
-    /// The colour the glyph is drawn in (spec §5). `⊘` is `hint` when you
+    /// The colour the glyph is drawn in. `⊘` is `hint` when you
     /// stopped the turn, an empty meter cell is `line`, a meter at 80% is
     /// `warn`: those callers pick the colour themselves. A mode glyph is in
-    /// its mode's own token (§4, §9.3).
+    /// its mode's own token.
     pub(crate) const fn token(self) -> Token {
         match self {
             Glyph::Prompt
@@ -208,7 +208,7 @@ impl Glyph {
         }
     }
 
-    /// The meter's glyph for `percent` of the context used (§9.3): `○` for
+    /// The meter's glyph for `percent` of the context used: `○` for
     /// none, `◔` up to 37, `◑` to 62, `◕` to 87, `●` from 88.
     pub(crate) const fn meter(percent: u32) -> Glyph {
         match percent {
@@ -230,7 +230,7 @@ impl Glyph {
         }
     }
 
-    /// Permission mode `mode` as it is shown (§9.3): its glyph, a space and
+    /// Permission mode `mode` as it is shown: its glyph, a space and
     /// its word, both in the mode's own token.
     pub(crate) fn mode_spans(mode: Mode) -> [Span<'static>; 2] {
         let glyph = Glyph::mode(mode);

@@ -19,7 +19,7 @@
 //! The io capability owns the process (what runs, in what sandbox, what the
 //! model is told of it); this module owns what both it and the run loop need
 //! to agree on: how a run is kept, when it counts as over, and what the board
-//! says of the job (`docs/design/tool-metadata.md`, "Jobs").
+//! says of the job.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};

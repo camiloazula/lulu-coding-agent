@@ -1,11 +1,8 @@
 //! The loops the template bar reads: one fixed line and one line that is the
 //! same sentence with a new name, path, number or phrase of new words in it,
 //! also as two pairs a copy, as fixed lines taking turns and as sentences
-//! taking turns. The chorus
-//! adds one for the fixed line and takes one for the new one, so its score
-//! stays where it is however long the loop goes on
-//! (`docs/design/engines.md`, "A thought that repeats itself is stopped
-//! before its limit").
+//! taking turns. The chorus adds one for the fixed line and takes one for the
+//! new one, so its score stays where it is however long the loop goes on.
 //!
 //! Each is a lead of real prose and then the loop, which runs to at least
 //! 16 KB with no name coming round.

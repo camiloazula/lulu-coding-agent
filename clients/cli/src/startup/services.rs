@@ -59,7 +59,7 @@ pub(crate) async fn load(
     //
     // The io capability works in the sources of the folder lulu starts in
     // (after `--worktree` or `--session` moved it there): that folder's
-    // project, found in the user's own config (`docs/design/projects.md`).
+    // project, found in the user's own config.
     // The TUI, one-shot and ACP all build on this registry.
     let global_cfg = agent::config::load_global_config();
     let project_io = std::env::current_dir()

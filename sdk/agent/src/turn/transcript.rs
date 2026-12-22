@@ -57,7 +57,7 @@ pub struct Live {
     /// Output tokens the turn has streamed so far (`UsageUpdate`).
     pub out_tokens: u32,
     /// What `enter` on an empty input does: the last turn ended on a problem
-    /// with a way forward (design spec §9.10). Cleared when the next turn
+    /// with a way forward. Cleared when the next turn
     /// begins.
     pub redo: Option<Redo>,
     /// How the last turn stopped early, when it did: what a frontend shows
@@ -388,7 +388,7 @@ impl Transcript {
         applied
     }
 
-    /// What the turn does now (§7), moved by `event`: the phase and when its
+    /// What the turn does now, moved by `event`: the phase and when its
     /// word last changed. `None`: a start or an end for a call settled
     /// already (a deny, a stop) says nothing of it, and the phase stays.
     fn move_phase(&mut self, event: &AgentEvent) -> Option<(Phase, Instant)> {

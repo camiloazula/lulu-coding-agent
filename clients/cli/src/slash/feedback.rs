@@ -1,11 +1,11 @@
 //! What a slash command or a sheet says in the transcript: a notice from
-//! Lulu (§9.9, `→`), or an error (`✗`). Never a tool row: a command is not a
+//! Lulu (`→`), or an error (`✗`). Never a tool row: a command is not a
 //! step the model took.
 
 use crate::app::App;
 use crate::turn::TurnBlock;
 
-/// A notice (§9.9): a setting changed, something was saved or started, or
+/// A notice: a setting changed, something was saved or started, or
 /// why nothing changed.
 pub(crate) fn sys_msg(app: &mut App, text: impl Into<String>) {
     app.conversation

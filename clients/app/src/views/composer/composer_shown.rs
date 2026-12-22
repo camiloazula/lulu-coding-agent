@@ -1,4 +1,4 @@
-//! The composer's draw (`app.md` §9.1): the box held to the measure, the
+//! The composer's draw: the box held to the measure, the
 //! attachments' row, the `+`, the text with the keys the composer owns, the
 //! send button, and the tray under a `line` rule; and the editor's
 //! placeholder, kept in step with a question.
@@ -41,7 +41,7 @@ const CHROME: f32 = 2. * COLUMN_MARGIN + 106.;
 /// The padding gpui-component puts inside an editor (its `Medium` size: 10 px
 /// across, 8 px down), which the composer takes back with a negative margin.
 const EDITOR_PAD: (f32, f32) = (10., 8.);
-/// The most rows the text grows to (§9.1).
+/// The most rows the text grows to.
 const MAX_ROWS: usize = 8;
 /// The `+`'s side, the send button's.
 const SIZE: f32 = 30.;
@@ -226,7 +226,7 @@ impl ComposerShown {
         moving_keys(typing_keys(text, cx), cx).child(
             Editor::new(&session_view.composer.editor)
                 // The editor sets the code face for source; what you type is
-                // prose, in the body slot (§9.1).
+                // prose, in the body slot.
                 .sans(TextRole::Body, &tokens, sans(cx))
                 .appearance(false)
                 .bordered(false)
@@ -360,7 +360,7 @@ fn sync_editor(
 }
 
 /// The row above the text: a thumbnail for each image and a card for each
-/// long paste, each with a remove (§9.1).
+/// long paste, each with a remove.
 fn attachments(
     images: &[Attached],
     pastes: &[HeldPaste],
@@ -536,7 +536,7 @@ fn button(
 }
 
 /// The round `accent` send button with an up arrow; a square Stop while a
-/// turn runs; grey under a question (§5).
+/// turn runs; grey under a question.
 fn send_button(
     tokens: &Tokens,
     running: bool,

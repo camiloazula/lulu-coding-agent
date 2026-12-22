@@ -1,6 +1,6 @@
-//! The palette and the file picker (design spec §9.13,
-//! §9.14) drawn into a buffer at 120 and 50 columns, against the `palette`
-//! and `files` mockups. The welcome block is `welcome_tests`.
+//! The palette and the file picker drawn into a buffer at 120 and 50 columns,
+//! against the `palette` and `files` mockups. The welcome block is
+//! `welcome_tests`.
 
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -150,7 +150,7 @@ fn the_ctrl_k_palette_finds_a_setting_by_its_value() {
             inner[0].starts_with(" filter  type to narrow the list"),
             "{inner:#?}"
         );
-        // The filter's rule, then a blank row (§9.12's rhythm).
+        // The filter's rule, then a blank row (the sheet's rhythm).
         assert!(inner[1].starts_with(" ─"), "{width}: {inner:#?}");
         assert_eq!(inner[2], "", "{width}: {inner:#?}");
         assert_eq!(inner[3], " Commands", "{width}: {inner:#?}");

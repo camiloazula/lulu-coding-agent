@@ -1,7 +1,7 @@
-//! Which box in the live area has the keyboard (design spec §4, §9.1,
-//! §9.12–§9.14). The one box that has it draws its border in `hint`
-//! ([`crate::theme::Theme::border`]); every other box draws `line`. Every
-//! renderer asks [`Focus::of`], so the rule lives here once.
+//! Which box in the live area has the keyboard. The one box that has it draws
+//! its border in `hint` ([`crate::theme::Theme::border`]); every other box
+//! draws `line`. Every renderer asks [`Focus::of`], so the rule lives here
+//! once.
 
 use crate::app::App;
 use crate::keymap::Context;

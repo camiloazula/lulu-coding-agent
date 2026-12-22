@@ -1,4 +1,4 @@
-//! The look Settings › Appearance chooses (`app.md` §4): the window's
+//! The look Settings › Appearance chooses: the window's
 //! face, the colour preset and the person's adjustments to it in each mode,
 //! the colours as the page shows them, and the look as one line of text to
 //! share.

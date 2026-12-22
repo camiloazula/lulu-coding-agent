@@ -24,7 +24,7 @@ use lulu_app::fleet::Fleet;
 use lulu_app::settings::Saver;
 
 fn main() {
-    // First, as in the app's own `main` (`docs/design/sandbox.md`).
+    // First, as in the app's own `main`.
     lulu_sdk::capabilities::io::sandbox::enter();
     quitting_with_no_agent_left_still_ends_the_mcp_servers();
     println!("fleet_quit: ok");

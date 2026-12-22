@@ -1,4 +1,4 @@
-//! The window drawn (`app.md` §5, §7): the sidebar, the strip over the
+//! The window drawn: the sidebar, the strip over the
 //! session in front, the views over and under that session, and the layers
 //! over them all, in the order they are painted. What the window writes
 //! before it draws is `Shell::before_draw`'s, in `shell.rs`.

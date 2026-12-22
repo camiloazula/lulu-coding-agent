@@ -1,5 +1,4 @@
-//! The two official clouds (`docs/design/engines/anthropic.md`,
-//! `docs/design/engines/openai.md`): the limits each publishes, and where
+//! The two official clouds: the limits each publishes, and where
 //! Anthropic's model list names them.
 //!
 //! The facts tables are lulu's built-in knowledge (`LimitSource::CloudFacts`),

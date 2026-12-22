@@ -1,9 +1,9 @@
-//! One focus rule for the rounded boxes of the live area (design spec §4,
-//! §9.1, §9.12–§9.14): the input box draws its border in `hint` whenever the
-//! input, or a list open inside it (a sheet, the `/` palette, the `@` file
-//! picker), has the keyboard, and in `line` only while a question has it;
-//! the question card keeps `warn`. Each case is drawn whole, in dark and
-//! light, and the border of the input box reads back cell by cell.
+//! One focus rule for the rounded boxes of the live area: the input box draws
+//! its border in `hint` whenever the input, or a list open inside it (a sheet,
+//! the `/` palette, the `@` file picker), has the keyboard, and in `line` only
+//! while a question has it; the question card keeps `warn`. Each case is drawn
+//! whole, in dark and light, and the border of the input box reads back cell by
+//! cell.
 
 use std::sync::Arc;
 

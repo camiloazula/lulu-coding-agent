@@ -1,4 +1,4 @@
-//! A settled step as the editor sees it (design spec §9.6, §9.7): the
+//! A settled step as the editor sees it: the
 //! `tool_call_update` that ends a tool call, live or replayed. Its title is
 //! the step's words and meta (`Read src/main.rs · 112 lines · 12ms`), an
 //! edit or a new file carries its diff, and a failure the rows the TUI's
@@ -39,7 +39,7 @@ pub(super) fn settled(
     let identity = ToolIdentity::parse(name);
     let step = steps::present_step(name);
     let change = identity.and_then(|tool| present::file_change(tool, result));
-    // A write that replaced a file reads `Edit`, as its card asked (§9.7).
+    // A write that replaced a file reads `Edit`, as its card asked.
     let words = match &change {
         Some(change) if identity == Some(ToolIdentity::Write) && change.before.is_some() => {
             ToolLabel {

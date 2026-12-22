@@ -1,6 +1,5 @@
 //! The design tokens' values, dark and light, 24-bit and 256-colour, plus
-//! the colour-blind-safe diff pairs. This is where they are written down;
-//! `docs/design/tui.md` §4 gives each token's role.
+//! the colour-blind-safe diff pairs. This is where they are written down.
 
 #![expect(clippy::unreadable_literal, reason = "colours read as #RRGGBB")]
 

@@ -1,4 +1,4 @@
-//! The Trace plane's elements (`app.md` §16): a turn's frame, a node's card
+//! The Trace plane's elements: a turn's frame, a node's card
 //! (a chip at Mid), a wait on its edge, a hook or a cut aside its row, and
 //! the quiet row over the saved turns. Each is placed where
 //! [`super::geometry`] put it, moved by the pan, under the plane's middle.
@@ -189,7 +189,7 @@ fn right_end(look: &PlaneLook, node: &TraceNode, took: Option<String>) -> Option
     }
 }
 
-/// The mark of a request that thought (`app.md` §16): the `sparkles` glyph
+/// The mark of a request that thought: the `sparkles` glyph
 /// in `ahead`, and how long it thought in `hint` when `time` is given (a
 /// card; a chip has the glyph alone). Its words are read on the request's
 /// Thinking tab.

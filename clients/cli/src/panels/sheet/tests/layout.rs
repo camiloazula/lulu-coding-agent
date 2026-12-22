@@ -3,7 +3,7 @@
 use super::*;
 use crate::panels::sheet::list_page::scroll_offset;
 
-/// On a screen, a sheet takes at most 60% of its rows (§9.12); on a short
+/// On a screen, a sheet takes at most 60% of its rows; on a short
 /// one, where 60% cannot hold its parts and five rows of its list, it asks
 /// for all of its rows (the live area gives it what it has). A sheet that
 /// fits its share, and a sheet on no known screen, ask for all of theirs.
@@ -128,7 +128,7 @@ fn every_key_a_sheet_shows_acts_and_no_other_key_does() {
     }
 }
 
-/// `ctrl+d` asks before it deletes (§6.1): the first press only asks, `esc`
+/// `ctrl+d` asks before it deletes: the first press only asks, `esc`
 /// keeps the row, and `enter` answers with [`SheetEvent::Delete`]. It is
 /// offered on every row but a destructive action, which `enter` asks for.
 #[test]
@@ -177,7 +177,7 @@ fn ctrl_d_asks_before_it_deletes() {
     assert_eq!(sheet.step, SheetActivity::List);
 }
 
-/// A sub-screen's `esc` goes back one level (§6.2), not out.
+/// A sub-screen's `esc` goes back one level, not out.
 #[test]
 fn a_sub_screen_goes_back_on_esc() {
     let mut sheet = every_kind().going_back();
@@ -255,7 +255,7 @@ fn a_secret_field_is_redacted_from_debug() {
     assert!(format!("{sheet:?}").contains("plain"));
 }
 
-/// The palette's rows (§9.13): `tab` completes a completing row, `enter`
+/// The palette's rows: `tab` completes a completing row, `enter`
 /// loads a loading one, and each offers only its own key.
 #[test]
 fn a_completing_row_answers_tab_and_a_loading_row_says_load() {

@@ -1,4 +1,4 @@
-//! The input box (design spec §9.1): a rounded border in `line` (`hint` while
+//! The input box: a rounded border in `line` (`hint` while
 //! the input has the keyboard; `line` again while a list under it takes the
 //! moves, though typing still lands here), the `❯ ` prompt on the first row
 //! and a two-column indent on continuation rows, the placeholder when empty,
@@ -26,7 +26,7 @@ use crate::tui::typed;
 const PREFIX_WIDTH: u16 = 2;
 
 /// Columns the box takes on each side of its text: the border and one
-/// column of padding, so the prompt sits in the content column (§7).
+/// column of padding, so the prompt sits in the content column.
 pub(crate) const BOX_SIDE: u16 = 2;
 
 /// What the empty input says while it has the keyboard.

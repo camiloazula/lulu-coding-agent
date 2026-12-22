@@ -1,4 +1,4 @@
-//! The icon set (`docs/design/app.md` §5): the TUI's glyphs as 14 px stroke
+//! The icon set: the TUI's glyphs as 14 px stroke
 //! icons (Lucide shapes from gpui-kit's assets), each painted in the token of
 //! the row it sits in, so colour still comes with a shape.
 //!
@@ -39,7 +39,7 @@ pub const SIZE: f32 = 14.;
 /// a step over the icons beside text.
 pub const BUTTON_SIZE: f32 = 16.;
 
-/// What a status icon means: one meaning each, the TUI's (`tui.md` §5).
+/// What a status icon means: one meaning each, the TUI's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Glyph {
     /// `✓` done.
@@ -106,7 +106,7 @@ impl Glyph {
         }
     }
 
-    /// The shape of this meaning (§5's table).
+    /// The shape of this meaning.
     #[must_use]
     pub fn shape(self) -> IconName {
         match self {
@@ -129,7 +129,7 @@ impl Glyph {
         }
     }
 
-    /// The role this meaning is painted in (§5's table, §4's roles).
+    /// The role this meaning is painted in.
     #[must_use]
     pub fn role(self) -> Role {
         match self {
@@ -478,7 +478,7 @@ pub fn tick(paint: Colour) -> Icon {
 /// Ticks in one turn of the ring.
 pub const RING_TICKS: u32 = 8;
 
-/// The ring (§5, `⠋` and `⊙`): one turn in eight ticks of the window's clock
+/// The ring (`⠋` and `⊙`): one turn in eight ticks of the window's clock
 /// (`Ticker::tick`, 80 ms like the TUI's), still when the clock is held.
 /// It turns with that tick, not with a frame callback of its own: that would
 /// draw the whole window at the display's rate for as long as the turn runs.
@@ -492,7 +492,7 @@ pub fn ring(tokens: &Tokens, tick: u32) -> AnyElement {
         .into_any_element()
 }
 
-/// The role a session's git icon is painted in (§5, §7): `hint` while the
+/// The role a session's git icon is painted in: `hint` while the
 /// folder is clean, `warn` while something is changed and not committed, and
 /// `ahead` once it is clean with commits not yet pushed.
 #[must_use]
@@ -513,7 +513,7 @@ pub fn git(standing: WorktreeStanding, tokens: &Tokens) -> AnyElement {
         .into_any_element()
 }
 
-/// The meter's ring (§5, `◔`): 14 px across, as an icon, drawn with a
+/// The meter's ring (`◔`): 14 px across, as an icon, drawn with a
 /// 2 px stroke.
 pub const RING: f32 = 14.;
 /// The ring's stroke.
@@ -607,7 +607,7 @@ pub struct SendButton {
     pub waiting: bool,
 }
 
-/// The send button's icon, its fill's role and its label (§5): a round
+/// The send button's icon, its fill's role and its label: a round
 /// `accent` button with an up arrow; a square Stop while a turn or a `!cmd` runs; `hint`
 /// under a question, whether a turn runs or not.
 #[must_use]

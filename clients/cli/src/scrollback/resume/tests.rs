@@ -1,4 +1,4 @@
-//! A loaded session printed (§9.4, Resume): what a flush prints of it, row
+//! A loaded session printed: what a flush prints of it, row
 //! for row, and what a reflow prints again.
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};

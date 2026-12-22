@@ -1,4 +1,4 @@
-//! The sheet's behaviour (§9.12, §6): focus, the filter, groups, tabs, the
+//! The sheet's behaviour: focus, the filter, groups, tabs, the
 //! field editor and the question, driven through its own keymap.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};

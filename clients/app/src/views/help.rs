@@ -1,4 +1,4 @@
-//! The Help sheet (`app.md` §10): four sections on the left under a search
+//! The Help sheet: four sections on the left under a search
 //! field and the section's list on the right, drawn inside the sheet the
 //! window hosts (`views::shell`'s `sheet`). Keys (every binding by context,
 //! the key first on each row), Commands (every slash command with its key,
@@ -69,7 +69,7 @@ impl HelpSheet {
             query: String::new(),
             _subscription: subscription,
         };
-        // Letters narrow the lists from the first key (§6).
+        // Letters narrow the lists from the first key.
         let taking = cx.entity().downgrade();
         window.defer(cx, move |window, cx| {
             if let Some(help) = taking.upgrade() {
@@ -98,7 +98,7 @@ impl HelpSheet {
         cx.notify();
     }
 
-    /// `esc`: clear the search, then close the sheet (§6.2).
+    /// `esc`: clear the search, then close the sheet.
     pub(in crate::views) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.query.is_empty() {
             self.close(cx);

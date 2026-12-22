@@ -1,4 +1,4 @@
-//! The session's timeline over the plane (`app.md` §16, "The timeline"): a
+//! The session's timeline over the plane: a
 //! strip across the top of the Trace view with three lanes, Model, Tools and
 //! Waiting, and every turn a block along them as wide as its share of the
 //! time lulu worked. The time between turns is not drawn: a gap stands for

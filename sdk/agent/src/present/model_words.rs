@@ -24,8 +24,8 @@ pub fn models(count: usize) -> String {
     }
 }
 
-/// A setting with no value of its own, in exactly one of the words the design
-/// spec (§8) allows.
+/// A setting with no value of its own, in exactly one of a fixed set of
+/// words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unset<'a> {
     /// Unset, so the default applies; with the default's value when known.

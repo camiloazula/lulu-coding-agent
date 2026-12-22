@@ -67,7 +67,7 @@ fn job_wait_turn() -> Vec<Beat> {
     ]
 }
 
-/// The job board (§9.6): a `Run` that sent its command to the background
+/// The job board: a `Run` that sent its command to the background
 /// wears the `background` tag, and the `Wait` after it names the command,
 /// `Wait for just verify`, in the face a `Run`'s command has, with the pane
 /// the lines come to.
@@ -110,7 +110,7 @@ pub(crate) fn job_wait(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     );
 }
 
-/// The job board's pane (§14): 1440 px wide, on the running `Wait`: the
+/// The job board's pane: 1440 px wide, on the running `Wait`: the
 /// job's command at the top of the content, the lines the job has printed
 /// since the model last saw its output under it, and a row that opens the
 /// `Run` that started the job; that `Run`'s pane in turn links back to the
@@ -169,7 +169,7 @@ pub(crate) fn job_wait_pane(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
     );
 }
 
-/// The Working board's pane (§14): 1440 px wide,
+/// The Working board's pane: 1440 px wide,
 /// so the pane sits beside the transcript, on the running `Run`: its command
 /// and the lines it has printed so far, which the result replaces once the
 /// command ends.

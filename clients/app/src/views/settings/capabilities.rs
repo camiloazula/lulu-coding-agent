@@ -1,7 +1,6 @@
-//! Settings › Capabilities and Web search (`app.md` §10, `tui.md` §9.12,
-//! §10): what the agent can do and the programs behind it. Every name,
-//! description and group is the capability's own
-//! (`agent::capability_rows`).
+//! Settings › Capabilities and Web search: what the agent can do and the
+//! programs behind it. Every name, description and group is the capability's
+//! own (`agent::capability_rows`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;

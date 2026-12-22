@@ -81,7 +81,7 @@ fn clamped_run() -> Turn {
     stepped(vec![clamped_bash_step()])
 }
 
-/// A step ends as the TUI's row does (§9.6, §9.7): a read titled with its
+/// A step ends as the TUI's row does: a read titled with its
 /// size and time, an edit carrying its diff (path made absolute against the
 /// thread's folder), a failed run its last 3 lines of output.
 #[tokio::test]

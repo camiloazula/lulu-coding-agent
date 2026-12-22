@@ -1,5 +1,5 @@
 //! What a turn is doing now, as the agent's events show it: the live line's
-//! label (design spec §7). Nothing here is guessed from timing or token
+//! label. Nothing here is guessed from timing or token
 //! counts: each phase is the last event that proves it, and what no event
 //! proves reads `Working`.
 
@@ -227,8 +227,8 @@ impl Phase {
     }
 
     /// When the stream last delivered output, while it has been quiet past
-    /// the notice (`AgentEvent::StreamQuiet`): the live area's quiet row
-    /// (§9.6). Seen through a hook's word, which only renames the line.
+    /// the notice (`AgentEvent::StreamQuiet`): the live area's quiet row. Seen
+    /// through a hook's word, which only renames the line.
     pub fn quiet_since(&self) -> Option<Instant> {
         match self {
             Self::Quiet { since, .. } => Some(*since),
@@ -238,8 +238,8 @@ impl Phase {
     }
 
     /// The verb of the call being written and when it began, when the
-    /// model is writing one of lulu's own tools: the pending step row
-    /// (§9.6). `None` while it writes a call it cannot name.
+    /// model is writing one of lulu's own tools: the pending step row. `None`
+    /// while it writes a call it cannot name.
     pub fn pending_call(&self) -> Option<(&str, Instant)> {
         match self {
             Self::Calling {

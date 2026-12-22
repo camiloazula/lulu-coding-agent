@@ -1,4 +1,4 @@
-//! The notices a client says once at its start (tui.md §9.9), in the one
+//! The notices a client says once at its start, in the one
 //! order every client says them, each through the sanitiser: they hold paths
 //! and names read from disk.
 

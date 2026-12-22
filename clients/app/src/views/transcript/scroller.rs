@@ -1,4 +1,4 @@
-//! The transcript's virtual list (`app.md` §9.4): GPUI's `list` over a
+//! The transcript's virtual list: GPUI's `list` over a
 //! `ListState` the transcript owns, which follows its tail while the reader
 //! is at the end, fades at its foot and offers a way back to the end once
 //! they scrolled up.

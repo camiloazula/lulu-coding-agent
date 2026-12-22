@@ -69,7 +69,7 @@ fn the_knob_follows_the_window_below_the_training_maximum() {
 
 /// An engine's thinking switch is the one its adapter writes on the API
 /// the provider speaks: `SGLang` has one over Chat Completions, none over
-/// Messages (its spec states no thinking control there), so `thinking off`
+/// Messages (its docs state no thinking control there), so `thinking off`
 /// is not offered for a Messages provider. llama.cpp has one on both
 /// (measured).
 #[test]

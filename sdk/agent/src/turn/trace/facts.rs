@@ -1,8 +1,7 @@
-//! What a frontend says of one node of the trace beyond its card
-//! (`docs/design/app.md` §16, "Reading a node"): the facts over a step in
-//! the detail view, a request's and a turn's own facts and where a turn's
-//! time went. Every word of them is here or, for the caption a node shows
-//! when the pointer rests on it and what a fact is made of, in
+//! What a frontend says of one node of the trace beyond its card: the facts
+//! over a step in the detail view, a request's and a turn's own facts and where
+//! a turn's time went. Every word of them is here or, for the caption a node
+//! shows when the pointer rests on it and what a fact is made of, in
 //! `caption.rs`, so any frontend that draws the trace says the same.
 
 use chrono::FixedOffset;

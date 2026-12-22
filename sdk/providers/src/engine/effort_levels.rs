@@ -12,7 +12,7 @@
 //! no entry here: [`effort_levels_of`] then goes on to the levels the person
 //! declared, and offers none if there are none. The protocol's own levels are
 //! only the grammar a published or declared level is checked against. Nothing
-//! here is typed in from a spec.
+//! here is typed in from documentation.
 
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
@@ -365,7 +365,7 @@ pub enum EffortLevels {
 ///    names;
 /// 4. otherwise [`EffortLevels::Unknown`].
 ///
-/// Nothing is typed in from a spec: the protocol's own levels are only the
+/// Nothing is typed in from documentation: the protocol's own levels are only the
 /// grammar a declared or published level is checked against.
 #[must_use]
 pub fn effort_levels_of(

@@ -1,4 +1,4 @@
-//! `/aside`: a side question, answered on a card and never saved (§9.17).
+//! `/aside`: a side question, answered on a card and never saved.
 
 use crate::app::App;
 use crate::events::pending_reply::{self, PendingReplySender};
@@ -6,7 +6,7 @@ use crate::events::pending_reply::{self, PendingReplySender};
 use super::feedback::error_msg;
 
 /// `question` is as typed: the card shows it so, its chips in their colours,
-/// and the side agent is asked the text the chips stand for (§9.17).
+/// and the side agent is asked the text the chips stand for.
 pub(crate) fn aside(app: &mut App, pending_tx: &PendingReplySender, question: &str) {
     let Some((shown, asked)) = question_pair(app, question) else {
         error_msg(app, agent::present::ASIDE_NEEDS_QUESTION);

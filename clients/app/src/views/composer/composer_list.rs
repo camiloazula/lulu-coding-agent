@@ -1,4 +1,4 @@
-//! The list over the composer's top edge (`app.md` §9.13, §9.14): what the
+//! The list over the composer's top edge: what the
 //! `/` list and the `@` list are drawn in. The text keeps the keyboard and is
 //! the filter, so the list has no field of its own: 6 px above the composer,
 //! as wide as it up to 560 px, 320 px tall at most (less in a short window, 8 px from its top) before it

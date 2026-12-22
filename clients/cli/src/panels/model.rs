@@ -1,4 +1,4 @@
-//! The model page of the settings sheet (§10 `/model`, Settings › Model):
+//! The model page of the settings sheet (`/model`, Settings › Model):
 //! each provider is a group listing its models, one choose-one list across
 //! them, and its sub-screens: a provider's details (`ctrl+e` on any of its
 //! rows: API key, base URL, strict tool calls, the engine), the engine
@@ -7,7 +7,7 @@
 //! `Engine and limits` link, read-only).
 //!
 //! The providers are groups, not tabs: on the settings sheet `←` `→`
-//! switch its tabs (§6.1), and a sheet has one row of them (§9.12).
+//! switch its tabs, and a sheet has one row of them.
 //!
 //! `enter` on a model makes it the one in use: it is saved and the agent is
 //! swapped over, and the sheet stays open with the `●` moved. Model lists
@@ -262,7 +262,7 @@ impl ModelSheet {
         }
     }
 
-    /// The rows the palette lists for the Model tab (§9.13): every
+    /// The rows the palette lists for the Model tab: every
     /// provider's details, then the model in use's settings. Their ids
     /// name the sub-screen they sit in ([`Self::focus`] opens it). The
     /// model list itself is fetched live, so it is not among them.

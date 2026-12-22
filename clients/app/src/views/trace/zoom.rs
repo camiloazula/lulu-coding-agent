@@ -1,4 +1,4 @@
-//! The controls over the Trace plane (`app.md` §16): the zoom control and
+//! The controls over the Trace plane: the zoom control and
 //! Fit at its top right, and the `Follow` chip at its foot;
 //! and how a pinch or `⌘` with the wheel becomes steps of zoom: a step each
 //! time a pinch has gone a threshold, nothing carried past it, and one step

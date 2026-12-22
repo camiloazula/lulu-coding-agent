@@ -103,7 +103,7 @@ pub(crate) fn working(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
         "the earlier turns' footers, none for the one that runs"
     );
     // Each icon is painted in its role: done `ok`, the running ring `accent`,
-    // the thought's sparkles and the queued row's arrow `hint` (§5), in either
+    // the thought's sparkles and the queued row's arrow `hint`, in either
     // theme.
     let thoughts = rows_of(&mut cx, handle, "thought", count);
     crate::theme::drawn_in_roles(
@@ -185,9 +185,9 @@ fn clicks(
         "its message stays where it was"
     );
     // The reader was at the end and is held there: the rows the work opened
-    // pushed the running step below the window, so the way back is offered
-    // (§9.4). Its button fades in over 200 ms of the window's clock, which a
-    // board holds still, so the picture does not show it.
+    // pushed the running step below the window, so the way back is offered. Its
+    // button fades in over 200 ms of the window's clock, which a board holds
+    // still, so the picture does not show it.
     assert!(
         cx.update(|cx| session_view
             .read(cx)

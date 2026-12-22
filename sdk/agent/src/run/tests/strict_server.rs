@@ -1,6 +1,5 @@
 //! Lulu against a strict server: one that rejects a request whose prompt plus
-//! `max_tokens` exceeds its window, as the strict engines do
-//! (`docs/design/engines.md`, "How engines enforce a window"). The server
+//! `max_tokens` exceeds its window, as the strict engines do. The server
 //! counts tokens its own way and reports them; lulu learns from the report
 //! and sizes every request to fit, so the server never sees one it rejects.
 use std::sync::atomic::{AtomicUsize, Ordering};

@@ -1,4 +1,4 @@
-//! The one formatter for each kind of value the TUI prints (design spec §8):
+//! The one formatter for each kind of value the TUI prints:
 //! durations, token counts, paths and empty setting values. Every surface
 //! calls these, so a time or a count reads the same wherever it appears.
 //! The words ACP says too (durations, token counts, the fact separator,
@@ -12,7 +12,7 @@ pub(crate) use agent::present::{
 };
 pub(crate) use agent::text::label;
 
-/// The content column's margin (§7): content starts this far in, and
+/// The content column's margin: content starts this far in, and
 /// right-aligned meta ends this far before the edge. Its width is
 /// `GUTTER.len()`.
 pub(crate) const GUTTER: &str = "  ";
@@ -48,7 +48,7 @@ pub(crate) fn path(path: &str, workspace: Option<&Path>, max_width: usize) -> St
     format!("…/{kept}")
 }
 
-/// A path as a row of a narrower tier shows it (§7: 60–99 columns and
+/// A path as a row of a narrower tier shows it (60–99 columns and
 /// under): at most its folder and name behind `…/` (`…/slash/status.rs`),
 /// shorter still, as [`path`] shortens it, when `max_width` asks.
 pub(crate) fn short_path(path: &str, workspace: Option<&Path>, max_width: usize) -> String {
@@ -101,19 +101,18 @@ pub(crate) fn lulu_home_label() -> String {
 }
 
 /// What a list has past its last shown row: `… 6 more` (the queue's
-/// overflow row, §7; a scrolled sheet list's last row, §9.12). Drawn in
-/// `hint`, as `… N more lines` is (§9.4).
+/// overflow row; a scrolled sheet list's last row). Drawn in
+/// `hint`, as `… N more lines` is.
 pub(crate) fn more(hidden: usize) -> String {
     format!("… {hidden} more")
 }
 
-/// What a scrolled list has above its first shown row: `… 15 above`
-/// (§9.12). Drawn in `hint`.
+/// What a scrolled list has above its first shown row: `… 15 above`. Drawn in `hint`.
 pub(crate) fn above(hidden: usize) -> String {
     format!("… {hidden} above")
 }
 
-/// Whether `text` already is a label in the §8 style: [`label`] leaves it
+/// Whether `text` already is a label in sentence case: [`label`] leaves it
 /// alone, and no later word is title-cased (`Capture Payloads`). Acronyms
 /// (`ID`) and names with inner capitals (`GitHub`) are words, not case.
 #[cfg(test)]

@@ -154,7 +154,7 @@ fn a_thought_that_is_not_a_loop_is_never_cut_and_stays_far_from_all_four_bars() 
 }
 
 /// What says a new thing at every line is not read: a loop that is a list of
-/// names is not cut, and the corpus says so (`engines.md`, the limits).
+/// names is not cut, and the corpus says so.
 #[test]
 fn an_endless_list_of_new_things_is_not_read_and_not_cut() {
     for row in rows().into_iter().filter(|row| row.kind == Kind::NotRead) {

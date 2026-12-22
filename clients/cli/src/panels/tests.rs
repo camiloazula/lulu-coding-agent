@@ -33,7 +33,7 @@ fn narrow_hint_rows_keep_navigation_and_close_visible() {
     assert_eq!(tiny_text, "esc close");
 }
 
-/// One sheet (§12): outside the sheet, no panel reads a key, types into a
+/// One sheet: outside the sheet, no panel reads a key, types into a
 /// buffer, places the cursor or scrolls a list; `panels/chrome/` is gone.
 #[test]
 fn no_panel_keeps_its_own_edit_buffer_or_scroller() {

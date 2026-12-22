@@ -160,7 +160,7 @@ async fn a_search_plugin_serves_the_contract_and_without_one_there_is_none() {
     // A fresh session: the plugin owns `web_search`, and once its server is
     // listed the tool is the contract's, whoever serves it.
     let mcp = capability_mcp::McpCapability::shared();
-    // A test binary cannot be the sandbox's launcher (`docs/design/sandbox.md`).
+    // A test binary cannot be the sandbox's launcher.
     let plugins =
         Arc::new(PluginsCapability::with_storage(StorageDirs::at(home.path())).without_sandbox());
     let store = Arc::new(MemoryStore::new());

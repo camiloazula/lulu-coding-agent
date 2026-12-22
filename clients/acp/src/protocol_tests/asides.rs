@@ -91,8 +91,8 @@ async fn an_aside_never_reaches_the_sessions_agent() {
     assert!(seen.retries.is_empty(), "{:?}", seen.retries);
 }
 
-/// A server out of memory reaches the editor as the TUI's problem block
-/// (§9.10): its own title, the server's words, and the way forward.
+/// A server out of memory reaches the editor as the TUI's problem block: its
+/// own title, the server's words, and the way forward.
 #[tokio::test]
 async fn a_server_out_of_memory_reaches_the_editor_as_its_own_problem() {
     let (stop, harness) = run(
@@ -142,7 +142,7 @@ async fn a_server_out_of_memory_reaches_the_editor_as_its_own_problem() {
     );
 }
 
-/// A silent cut mid-turn reaches the editor as the TUI's notice (§9.9),
+/// A silent cut mid-turn reaches the editor as the TUI's notice,
 /// after the text held back so far and before the rest of the answer.
 #[tokio::test]
 async fn a_silent_cut_reaches_the_editor_as_its_notice() {
@@ -217,7 +217,7 @@ async fn a_thought_after_blank_text_is_not_held() {
 }
 
 /// A reply stopped for repeating itself reaches the editor as the TUI's
-/// notice (§9.9), after the text held back so far.
+/// notice, after the text held back so far.
 #[tokio::test]
 async fn a_repeat_cut_reaches_the_editor_as_its_notice() {
     let turn = Turn::says("Answered.LOOP").then(repeat_cut()).done();
@@ -461,7 +461,7 @@ async fn a_thought_after_a_repeat_cut_follows_its_notice() {
     assert_eq!(kinds, ["agent", "agent", "thought", "agent", "thought"]);
 }
 
-/// A thinking cut-off mid-turn reaches the editor as the TUI's notice (§9.9)
+/// A thinking cut-off mid-turn reaches the editor as the TUI's notice
 /// before the rest of the answer. The text streamed before the thinking is a
 /// rejected draft: it goes to the thoughts, never out as a message, even
 /// though a thought followed it.

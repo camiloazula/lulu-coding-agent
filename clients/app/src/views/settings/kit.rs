@@ -1,4 +1,4 @@
-//! The small controls the Settings sheet is made of (`app.md` §9.12, §10):
+//! The small controls the Settings sheet is made of:
 //! a heading, a text field with its note, a switch row, buttons, a choose-one
 //! list row, a text box. Every colour is a token.
 //!
@@ -104,7 +104,7 @@ pub fn note(
 
 /// A text field: the label in `muted` over the control, then the note under
 /// it (`hint`, or `err` when the field is a warning). Both are the page's
-/// width less 24 px (`app.md` §9.12), so a long label or note wraps with the
+/// width less 24 px, so a long label or note wraps with the
 /// page and not in a column of its own.
 pub fn field(
     id: impl Into<ElementId>,
@@ -134,7 +134,7 @@ pub fn field(
 
 /// A switch or choice row: the name in `text` over its description in
 /// `muted`, both on the left and wrapping, the control on the right and
-/// centred (`app.md` §9.12). The row's accessibility label is the name; the
+/// centred. The row's accessibility label is the name; the
 /// rule between rows is [`rows`]'.
 pub fn row(
     id: impl Into<ElementId>,

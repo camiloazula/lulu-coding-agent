@@ -1,4 +1,4 @@
-//! The Trace view's boards (`docs/design/app.md` §11, §16): the plane drawn
+//! The Trace view's boards: the plane drawn
 //! from scripted turns on a held clock, dark and light, and its flows: the
 //! switch and its key, a click on a node, the ground's click and drag, and what a frame of a long turn
 //! costs.

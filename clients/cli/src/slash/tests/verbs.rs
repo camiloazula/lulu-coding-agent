@@ -25,7 +25,7 @@ fn dispatcher_aliases_are_known() {
     assert!(!is_builtin_verb("/doctor"));
 }
 
-/// A command is a place or an action, never a provider (§10): no name or
+/// A command is a place or an action, never a provider: no name or
 /// alias in the TUI's catalog or ACP's names a search plugin. Web search has
 /// one command, `/websearch`; the plugins that serve it are chosen there.
 #[test]
@@ -48,7 +48,7 @@ fn no_command_names_one_provider() {
     assert!(acp::local_command_names().contains(&"websearch".to_string()));
 }
 
-/// `/expand` is the terminal's alone (`CommandScope::Tui`, §10; `/aside`
+/// `/expand` is the terminal's alone (`CommandScope::Tui`; `/aside`
 /// is every frontend's since ACP answers it): handed the whole TUI
 /// catalog, ACP's command list leaves out exactly the entries with that
 /// marker and keeps every other; the name itself filters nothing.
@@ -140,7 +140,7 @@ fn expand_names_the_keymaps_key_and_never_waits_for_the_turn() {
     );
 }
 
-/// `/skills` is a catalog entry like every sheet command (§10): it opens the
+/// `/skills` is a catalog entry like every sheet command: it opens the
 /// Skills sheet at once, even mid-turn, wins over the skills capability's
 /// agent command of the same name, and the keys sheet lists it under
 /// Commands.

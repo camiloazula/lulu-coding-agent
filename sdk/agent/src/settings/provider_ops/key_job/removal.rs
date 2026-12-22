@@ -1,4 +1,4 @@
-//! Deleting a provider that has a saved key (§9.12).
+//! Deleting a provider that has a saved key.
 //!
 //! The keyring entry goes first (a key the keyring cannot give up keeps the
 //! provider, so no secret is left behind with nothing to find it by), then the

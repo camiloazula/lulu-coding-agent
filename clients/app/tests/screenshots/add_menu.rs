@@ -1,4 +1,4 @@
-//! The composer's `+` and its Add menu (`app.md` §9.1, §9.12, §11),
+//! The composer's `+` and its Add menu,
 //! headless: the board of the menu open with its Plugins submenu, then each
 //! row's action, the Skills and Plugins submenus by the keys and the
 //! pointer, a switch flipped off and on, the ways the menu closes, and the

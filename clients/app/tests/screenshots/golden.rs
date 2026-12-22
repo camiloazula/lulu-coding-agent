@@ -1,7 +1,6 @@
-//! The boards' references (`docs/design/app.md` §11): each board of the
-//! design is rendered from a scripted session on a held clock, written to
-//! `target/screenshots/`, and compared with the picture committed under
-//! `docs/design/app-screens/`. A change to what the app draws changes the
+//! The boards' references: each board is rendered from a scripted session on
+//! a held clock, written to `target/screenshots/`, and compared with the
+//! picture committed under `tests/screens/`. A change to what the app draws changes the
 //! reference in the same pull request, so the diff of the PNGs is the design's
 //! diff, read in review as the TUI's golden screens are.
 //!
@@ -16,44 +15,19 @@ use std::time::{Duration, Instant};
 
 use image::RgbaImage;
 
-/// The boards that have a reference, each in dark and light: `app.md` §11's
-/// eleven (the Light board is Done with its diff inline, `done-diff`), the
-/// Approval board's second picture, with two workspaces, the Close ask
-/// board (a turn running when `⌘W` is pressed), the sidebar's nine (full, the
-/// rail under 1180 px, a search with its words marked, the Archived view, By
-/// time, a header with its menu, a selection, the Pinned section, and the
-/// strip's menu), and the two that
-/// show the review pane, which the Working and Done boards of the design
-/// drew, the Terminal tab on a fixed fixture of colours and styles
-/// (`app-terminal`, §14), the two of a `wait` on a background job (`app-job-wait`,
-/// `app-job-wait-pane`, §9.6, §14), the Markdown board (§9.8), the
-/// File viewer and the same expanded (`app-file-viewer`, `app-file-viewer-expanded`, §14), the Working board with its first turn unfolded, and the image lightbox of the
-/// composer's first attachment (`app-composer-image`, §9.1, §9.12): a panel
-/// that fits its image, the project dialog (`app-project-dialog`, §9.20) and Open project's before a folder is chosen (`app-project-open`), and
-/// Settings › Context (`app-settings-context`, §10), Settings › Security's three (`app-settings-security`, `app-settings-security-guards`, §10, and the page with Sandbox off, `app-settings-security-sandbox-off`), and Settings › Appearance's four (`app-settings-appearance` with the Theme
-/// menu open, and the page under Tokyo Night, Catppuccin and Flexoki), the
-/// two boards at the largest text size: the Appearance page
-/// (`app-appearance-large`) and the Done board (`app-done-large`), and the
-/// Accent colour picker open on Tokyo Night (`app-appearance-picker`), and the
-/// tray's provider menu (`app-provider-popover`, §9.12), the tray with a
-/// model id wider than its fact (`app-tray-long-model`, §7), and the context
-/// meter's card (`app-context-card`, §9.19), and the Trace view's twenty-one (§16):
-/// a short finished turn under a saved one, a fan of three with a wait, a
-/// crowded turn, a running turn, the strip's switch on the chat, a turn at
-/// Mid (and at Mid at the largest text size), a session at Far, the `Follow`
-/// chip, a call chosen with its step and its facts in the pane, a request's
-/// page, the end's page, the caption on a request, on a call and on a
-/// chip at Mid, a request walked to with next, a thought's stop, and the
-/// facts block in a 320 px pane at the largest text size, the first Prompt
-/// node's page, a later one's Diff and its Tools, the timeline (`app-trace-timeline`) and a span marked on it (`app-trace-span`), the turn rail's three (`app-rail-caption`, `-chat`,
-/// `-long`, §7): five turns on the plane, the same under the pointer with a
-/// caption, on the conversation, and a long session's window of dots, and
-/// the running line's three
-/// (`app-line-running`, `-waiting`, `-failed`, §7): a turn running on a held
-/// clock, a question with the pane open beside, a failure under Trace, and
-/// Settings › Skills at its Folders (`app-skills`, `app-skills-crowded`, §10):
-/// folders on and off, two the user added, and the same in a crowd of long
-/// paths.
+/// The boards that have a reference, each in dark and light. Where a name
+/// does not say enough: `done-diff` is Done with its diff inline,
+/// `approval-sessions` has two workspaces, `close-ask` is `⌘W` with a turn
+/// running, `sidebar-narrow` is the rail under 1180 px, `terminal` draws a
+/// fixed fixture of colours and styles, `composer-image` is the lightbox of
+/// the first attachment (a panel that fits its image), `project-open` is
+/// before a folder is chosen, `tray-long-model` is a model id wider than its
+/// fact, `-large` is the largest text size, `appearance-picker` is the Accent
+/// colour picker on Tokyo Night, `trace-mid` and `trace-far` are zoom levels,
+/// `trace-facts-narrow` is a 320 px pane at the largest text size,
+/// `rail-long` is a long session's window of dots, `line-waiting` a question
+/// with the pane open, `line-failed` a failure under Trace and
+/// `skills-crowded` many long paths.
 pub(crate) const BOARDS: [&str; 95] = [
     "app-empty",
     "app-workspace-menu",
@@ -193,7 +167,7 @@ pub(crate) fn out_dir() -> PathBuf {
 
 /// Where the references live.
 pub(crate) fn directory() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/design/app-screens")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/screens")
 }
 
 /// The name of `board` in `dark` or light.
@@ -315,7 +289,7 @@ pub(crate) fn finish(all: bool) {
     let failed = FAILED.lock().unwrap();
     assert!(
         failed.is_empty(),
-        "the boards differ from docs/design/app-screens/ (if the change is meant, run \
+        "the boards differ from clients/app/tests/screens/ (if the change is meant, run \
          `cargo test -p lulu-app --test screenshots -- bless` and read the diff):\n{}",
         failed.join("\n")
     );
