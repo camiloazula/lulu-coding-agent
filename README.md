@@ -1,247 +1,203 @@
 <p align="center">
+  <img src="clients/app/assets/icon.svg" width="104" alt="The LULU icon: an orange neuron with two eyes on a dark tile">
+</p>
+
+<h1 align="center">LULU</h1>
+
+<p align="center">
+  <b>A harness tailor-made for local models.</b><br>
+  A fully open-source coding agent, for your desktop, your terminal and your editor.
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#made-for-local-models">Made for local models</a> ·
+  <a href="#app-terminal-editor">App, terminal, editor</a> ·
+  <a href="#whats-inside">What's inside</a> ·
+  <a href="docs/configuration.md">Docs</a> ·
+  <a href="#licence">MIT or Apache-2.0</a>
+</p>
+
+<p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg">
-    <img src="docs/logo-light.svg" width="96" alt="The LULU mark: a terminal prompt and cursor in a rounded square">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/app-dark.png">
+    <img src="docs/screenshots/app-light.png" width="900" alt="The desktop app on a local Ollama model: sessions grouped by project, a finished turn that added a flag, and the diff of the change in the review pane">
   </picture>
 </p>
-<h1 align="center">LULU - Local Coding Agent</h1>
-<p align="center">A coding agent for your terminal that keeps its hands on your machine.</p>
 
-LULU (`lulu`) is a local, offline-first coding agent written in Rust. One flat
-model loop drives a set of explicit capabilities for reading code, editing
-files, running commands, searching, fetching, MCP tools, skills, plugins,
-context management and safety checks. The model can be a cloud provider or a
-server on your own machine; everything else happens locally, under a
-permission gate you can see.
+## Made for local models
 
-It comes as two programs on the same core:
+On your own machine the context window is small, every prompt token takes
+time, and each model server has its own rules. LULU's harness is designed
+around those facts.
 
-- **`lulu`**, a terminal UI you run inside a workspace. The same binary runs one
-  request and exits (`lulu -1`), and serves editors over the Agent Client
-  Protocol (`lulu acp`).
-- **The desktop app** (`Lulu.app`, macOS), a native window with several
-  sessions at once grouped by project, a review pane with per-file diffs, revert
-  and commit, and system notifications for a question waiting in a session.
+- **Small requests.** LULU's own instructions and its core tools come to about
+  10 KB of every request. Other tools are listed by name and load when the
+  model calls one, so the window goes to your code.
+- **A stable start.** LULU keeps the start of each request the same where it
+  can and puts what changes at the end, so your server can reuse its prompt
+  cache.
+- **Knows your server.** LULU recognises Ollama, llama.cpp, LM Studio, vLLM,
+  SGLang, oMLX, mlx_lm and Splash from their own answers. It reads the window
+  the server enforces, or takes the one you set, and uses the engine's own
+  setting for thinking where it has one.
+- **Fits the window.** Once the window is known, every request is sized to it,
+  with room for the reply set aside first. A long tool result goes to a file, with an
+  excerpt left in its place, and a long session is summarised before the
+  window fills.
+- **Answers from evidence.** LULU records what each turn read, changed and
+  ran. A claim that tests pass, a count of matches or a `file:line` reference
+  is checked against that record.
 
-![A tour of a session: a prompt, the answer streaming in, a read step, an edit waiting on its question card and then its diff, the command palette, and the settings sheet](docs/tour.gif)
+Any other server that speaks the OpenAI or Anthropic protocol works too, cloud
+or local.
 
-## Why
+## App, terminal, editor
 
-I wrote LULU because the agents I used kept deciding things for me that I
-wanted to decide myself. So it does these first:
+The same agent, three ways to use it.
 
-- **Any model, two protocols.** Any number of providers you name, each over the
-  Anthropic or the OpenAI wire protocol with its own `base_url`. A server that
-  speaks either protocol, cloud or local, is a provider you add in the settings,
-  not a new integration.
-- **Offline is the default path.** The loop, the tools, the sessions and the
-  logs need no network. Fetch and MCP are capabilities (search is a plugin) that
-  degrade to "not loaded" and never block the rest.
-- **A gate you can read.** File edits, shell commands and MCP calls pass an
-  approval gate in a mode you choose (`manual`, `auto` or `bypass`), and the
-  model's shell commands run in an OS sandbox. What each guarantees, and what it
-  does not, is in [SECURITY.md](SECURITY.md).
-- **Features are capabilities.** Permission, compaction, redaction, fetch, MCP,
-  skills: each is a crate under `capabilities/` that plugs into the loop in
-  `sdk/` and shows up in `/capabilities`, where it can be inspected or switched.
-  An agent of your own is built on `sdk/lulu-sdk` alone (see
-  [`examples/sdk-agent`](examples/sdk-agent)).
+- **Desktop app.** Several sessions at once, grouped by project. Each
+  file changed with the edit tools is listed for you to review, revert or
+  commit. Run `lulu-app`: it is the picture at the top.
+- **Terminal UI.** Run `lulu` in any project folder. `lulu -1 "explain src/main.rs"`
+  answers once and exits.
+- **Editor, over ACP.** `lulu acp` serves any editor that speaks the Agent
+  Client Protocol, such as Zed.
 
-Built in Rust: one native binary with no runtime to keep up to date; `unsafe` is
-forbidden workspace-wide; tool output, fetched bodies, streamed responses,
-search hits and shell output all have caps; every dependency is under a
-permissive licence, checked by `cargo deny`; and every screen of the terminal UI
-is tested by drawing it into a buffer and comparing it with a golden, in dark
-and light (the tour above and the stills below are generated by those tests, not
-recorded).
+<p align="center">
+  <img src="docs/tour.gif" width="760" alt="A session in the terminal: a request, the answer streaming in, an edit waiting for approval and then its diff, the command palette, and the settings">
+</p>
+
+## What's inside
+
+### Capabilities
+
+LULU's tools and safeguards are capabilities, built in and listed under
+`/capabilities`.
+
+| Capability | What it does |
+| --- | --- |
+| `io` | Reads, writes and edits files, searches text, and runs commands. |
+| `code` | Maps the symbols of a repository and searches code by its structure. |
+| `workspace-context` | Tells the model the date, the folder, the branch and which guide to read (`AGENTS.md` or `CLAUDE.md`). |
+| `memory` | Saves sessions and recalls earlier turns. |
+| `compaction` | Summarises older turns as the window fills. |
+| `tool-search` | Loads a tool when the model needs it. |
+| `grounding` | Checks answers and package installs against evidence. |
+| `sanitizer` | Trims noisy tool output before the model reads it. |
+| `permission` | Decides what runs, what asks and what is refused. |
+| `redaction` | Scrubs the secrets it recognises from what the model is sent. |
+| `web-fetch` | Reads a web page as clean text. |
+| `vision` | Describes an image file, with a vision model. |
+| `skills` | Loads your `SKILL.md` guides when they fit. |
+| `mcp` | Adds the tools of your MCP servers. |
+| `plugins` | Adds skills, MCP servers and hooks from plugin folders. |
+
+### Guards
+
+Four guards from [milo-guards](https://github.com/camiloazula/milo-guards) check
+commands, file paths, secrets and fetches before they happen. They run offline
+and ask no model.
+
+| Guard | What it reads |
+| --- | --- |
+| `shell` | Each command in a line, with its flags, paths and redirects. |
+| `file` | The path of each read, write and edit. |
+| `secrets` | Keys and passwords on their way into a file or a command. |
+| `url` | The address of each fetch. |
+
+They also read the arguments of MCP tools. In `manual` and `auto` a finding asks
+you first. In `bypass` it runs, except the most destructive commands, which are
+refused.
+
+### Plugins
+
+Install one with `lulu plugin add <name>`, or [write your own](docs/plugins.md).
+These need Node.js.
+
+| Plugin | What it adds |
+| --- | --- |
+| `lulu-tavily`, `lulu-exa`, `lulu-brave` | Web search with Tavily, Exa or Brave Search. |
+| `lulu-chrome` | Browsing in your installed Chrome, with a profile of its own. |
+| `lulu-playwright` | Browsing in a Playwright browser. |
+
+## Fully open source
+
+The agent, the terminal UI, the desktop app and the SDK are all in this
+repository, under MIT or Apache-2.0.
+
+- **Local first.** No account, and telemetry is off until you set an address
+  for it. With a local model, your code stays on your machine unless a tool or a
+  command the model runs sends it out ([what leaves](SECURITY.md#what-leaves-your-machine)).
+- **You hold the gate.** Choose when LULU asks before it edits or runs
+  something. On macOS and Linux its commands run in an OS sandbox
+  ([what is guaranteed](SECURITY.md)).
 
 ## Install
 
-LULU is built from source on your machine; there are no prebuilt binaries,
-installers or store listings. With Cargo (Rust 1.99 or newer):
+One command builds each from source, with [Rust](https://rustup.rs) 1.99 or
+newer. There are no ready-made downloads.
+
+The terminal UI and the editor server:
 
 ```bash
 cargo install --locked --git https://github.com/camiloazula/lulu-coding-agent lulu
 ```
 
-This puts one binary, `lulu`, in your path. `--locked` builds with the exact
-dependency versions in the committed `Cargo.lock`, the set the tests and the
-licence and advisory audits ran against. To update a Cargo install, run the
-install command again; `cargo uninstall lulu` removes it.
-
-### The desktop app (macOS)
-
-The window is built the same way, from source, as `Lulu.app`:
+The desktop app:
 
 ```bash
-git clone https://github.com/camiloazula/lulu-coding-agent && cd lulu-coding-agent
-just bundle
-open target/bundle/Lulu.app
+cargo install --locked --git https://github.com/camiloazula/lulu-coding-agent lulu-app
 ```
 
-`just bundle` needs Rust 1.99, [`just`](https://github.com/casey/just) and
-Xcode's command line tools; GPUI takes a few minutes to compile. It builds with
-its own `dist` profile, so the `lulu` that `cargo install` makes is unchanged.
-Drag `Lulu.app` to `/Applications` to keep it. The bundle is sealed ad hoc, with
-no developer behind it: one built on your machine opens as it is. A bundle is
-also what lets macOS deliver the app's notifications, which `cargo run -p
-lulu-app` cannot; [CONTRIBUTING.md](CONTRIBUTING.md#the-app-bundle) says what has
-been checked of that and what not.
+Then run `lulu` or `lulu-app` in a project:
 
-## First run
+1. `/provider` adds your model server. A local one needs no key.
+2. `/model` picks the model.
+3. `/mode` chooses how much it asks. It starts at `auto`, which runs what the
+   guards find safe and asks about the rest.
+4. Type a request. In the terminal, `?` lists every key and command.
 
-```bash
-lulu
-```
+On Linux the app needs the system libraries that the `apt-get install` line in
+[`ci.yml`](.github/workflows/ci.yml) names. On a Mac,
+[`just bundle`](CONTRIBUTING.md#the-app-bundle) builds `Lulu.app` from a clone,
+for the Dock and for notifications.
 
-Nothing is configured at the first start, not even the clouds. Inside the
-terminal UI:
+### Platforms
 
-1. `/provider` to add a provider (its name, protocol, base URL and key), then
-   `/model` to pick a model. A local server such as Ollama needs a name, the
-   protocol it speaks and its address, and no key.
-2. `/status` to check the configuration.
-3. `/mode` to choose how much to ask. The mode starts at `auto`.
-4. Type a request.
+| | Terminal and editor | Desktop app |
+| --- | --- | --- |
+| macOS | yes | yes |
+| Linux | yes | builds and opens, tested mostly on macOS |
+| Windows | builds, but cannot run commands ([#924](https://github.com/camiloazula/lulu-coding-agent/issues/924)) | builds, not tested |
 
-`?` on an empty input, or `/keys`, lists every key and command; `ctrl+k` opens
-the palette of commands, settings, skills and recent sessions.
+## Learn more
 
-## Using it
-
-### The terminal UI
-
-Start `lulu` in a repository and type. Slash commands open a sheet or act on the
-conversation; every setting lives in `/settings`, one tab each. `ctrl+o` (or
-`/expand`) opens the last step in full: output, diff, reasoning. A line starting
-with `!` runs as your own shell command, without the approval gate, and its
-output joins the conversation. `/aside <question>` asks a side question,
-answered once on a card without touching the conversation. `/resume` browses
-saved sessions, `/clear` starts over, `/compact` frees context, and `/retry`
-runs the last question again from scratch.
-
-A turn that stops before finishing says so instead of passing its last words off
-as the answer, and your next message resumes it.
-
-<p align="center">
-  <img src="docs/screenshots/session.png" width="720" alt="A session: a prompt, the folded reasoning, a read step, and an edit with its diff">
-</p>
-
-### One request
-
-```bash
-lulu -1 "summarise the open TODOs"
-lulu -m "Local Ollama:qwen3" -1 "explain src/main.rs"
-```
-
-`-1` (`--one-shot`) runs one request without the UI, prints the answer and
-exits. One-shot denies every approval, so a run never waits for a question;
-`--permission-mode manual` keeps a run read-only whatever the configuration
-says. `--session <ID>` resumes a saved conversation and `--worktree` runs in a
-git worktree of its own. The options are in
-[docs/configuration.md](docs/configuration.md#command-line).
-
-### Editors
-
-An editor that speaks the Agent Client Protocol launches `lulu acp`. The editor
-reads a turn as the terminal does, in the same words: each step titled with what
-it did and its size and time, an edit as a diff, a failed run with its last lines
-of output. It offers most of the TUI's commands under the same names,
-exposes the permission mode, model, reasoning effort and profile as session
-settings, and reopens saved sessions from the editor's thread list. A rejected
-permission request stops the turn.
-
-### Providers and local models
-
-A provider is a name, a wire protocol (`anthropic-compatible` or
-`openai-compatible`) and a `base_url`; a model is written `<provider>:<model>`.
-Ollama, llama.cpp, vLLM, oMLX, LM Studio, SGLang, Splash, OpenRouter and the two
-clouds are recognised, each with its own limits read from the server; any other
-server is read generically. Keys go to the OS keyring, never to a file, or come
-from an environment variable for a headless run. Everything about providers,
-keys, engines and reasoning effort is in
-[docs/configuration.md](docs/configuration.md#providers-and-models).
-
-<p align="center">
-  <img src="docs/screenshots/providers.png" width="720" alt="The settings sheet on its Providers tab: each provider you named with its protocol, its address and whether it has an API key">
-</p>
-
-### Skills, MCP servers and plugins
-
-Skills are folders of instructions the model loads when they fit (`/skills`).
-MCP servers add tools (`/mcp`). Plugins bundle skills, MCP servers and hooks
-without a rebuild: web search is a plugin (`lulu plugin add lulu-tavily`, or
-`lulu-brave`, `lulu-exa`), and so is browsing (`lulu-chrome`,
-`lulu-playwright`). A plugin can make lulu stricter and never looser. Settings
-for each are in [docs/configuration.md](docs/configuration.md#capabilities), and
-how to write and install a plugin is in [docs/plugins.md](docs/plugins.md).
-
-## Before pointing it at a workspace
-
-lulu edits files and runs commands. Choose the permission mode for the workspace
-you are in (`/mode`), and read [SECURITY.md](SECURITY.md) for what the gate, the
-sandbox, the fetch gate and redaction do and do not cover, what leaves the
-machine, and why a cloned repository's own `.lulu/config.yaml` may set only part
-of the configuration.
-
-## Documentation
-
-| Read | For |
-| --- | --- |
-| [docs/configuration.md](docs/configuration.md) | Settings and config files, providers and keys, permission modes, the sandbox, profiles, MCP servers, environment variables, a project's config. |
-| [SECURITY.md](SECURITY.md) | How to report a vulnerability, what counts as one, and what lulu guarantees. |
-| [docs/plugins.md](docs/plugins.md) | Writing and installing plugins. |
-| [docs/architecture.md](docs/architecture.md) | How the code is laid out, for contributors. |
-| [docs/glossary.md](docs/glossary.md) | What each word means in the docs and the code. |
-| [sdk/lulu-sdk](sdk/lulu-sdk/README.md) | Building an agent of your own on the SDK. |
-| [GUIDELINES.md](GUIDELINES.md), [CONTRIBUTING.md](CONTRIBUTING.md) | The rules the code follows; how to build, test and submit. |
-
-## Development
-
-```bash
-just            # list recipes
-just verify     # the gate: format, clippy, tests with coverage, licences, notices
-just screenshots # regenerate docs/tour.gif and the stills from the headless UI tests
-```
-
-What `just verify` runs and the tools it needs are in
-[CONTRIBUTING.md](CONTRIBUTING.md#the-gates).
+- [Configuration](docs/configuration.md): models, permissions, the sandbox, MCP
+  servers and skills.
+- [Plugins](docs/plugins.md): add web search or a browser, or write your own.
+- [SDK](sdk/lulu-sdk/README.md): build your own agent on the same core,
+  from a clone of this repository.
+- [Architecture](docs/architecture.md): how the pieces fit together.
+- [Security](SECURITY.md): what LULU guarantees, and how to report a problem.
+- [Contributing](CONTRIBUTING.md): build it, test it, send a change.
 
 ## Licence
 
 Copyright (c) 2026 Camilo Azula. Licensed under either of
+[Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option. Unless you
+explicitly state otherwise, any contribution intentionally submitted for
+inclusion in the work by you, as defined in the Apache-2.0 license, shall be
+dual licensed as above, without any additional terms or conditions.
 
-- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), or
-- MIT license ([LICENSE-MIT](LICENSE-MIT))
-
-at your option. Unless you explicitly state otherwise, any contribution
-intentionally submitted for inclusion in the work by you, as defined in the
-Apache-2.0 license, shall be dual licensed as above, without any additional
-terms or conditions.
-
-Every dependency is under a permissive licence on the allow-list in `deny.toml`,
-which `cargo deny check licenses` enforces locally and in CI; the one weak
-copyleft licence allowed, MPL-2.0 (file-level; `option-ext`, in the desktop app,
-is linked unmodified), is credited in the notices below. The font used to render
-the tour and the stills is under the SIL Open Font License 1.1; its licence text
-sits next to it in `docs/assets/fonts/`. The logo in `docs/` is part of this
-project and carries the same licence as the code. Portions of the inline
-terminal viewport are adapted from an Apache-2.0 project, as [NOTICE](NOTICE)
-records.
-
-Third-party notices: the licences of the crates each binary is built from are in
+Third-party notices for each binary are in
 [THIRD-PARTY-NOTICES-lulu.md](THIRD-PARTY-NOTICES-lulu.md) and
-[THIRD-PARTY-NOTICES-lulu-app.md](THIRD-PARTY-NOTICES-lulu-app.md), at the root
-of the source next to the licence files.
+[THIRD-PARTY-NOTICES-lulu-app.md](THIRD-PARTY-NOTICES-lulu-app.md), and
+[NOTICE](NOTICE) records what is adapted from other projects.
 
-## Notice
-
-This software is provided "as is", without warranty of any kind, express or
-implied, including but not limited to the warranties of merchantability,
-fitness for a particular purpose and non-infringement. The author accepts no
-responsibility or liability for how it is used or for any effect, loss or
-damage arising from its use, in whole or in part. It edits the files and
-runs the commands the model proposes, under the permission mode you choose,
-and sends what it gathers to the endpoints you configure; you are
-responsible for what you point it at and for what it does on your behalf.
-Use it at your own risk. See the licence texts above for the full terms.
+<sub>LULU edits the files and runs the commands the model proposes, under the
+permission mode you choose, and sends what it gathers to the endpoints you
+configure. You are responsible for what you point it at and for what it does on
+your behalf. It is provided "as is", without warranty of any kind, and the
+author accepts no liability for any loss or damage arising from its use. The
+licence texts have the full terms.</sub>

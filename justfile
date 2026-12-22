@@ -198,8 +198,10 @@ request-size:
 thought-watch:
     cargo test -p agent --locked --lib -- --ignored --nocapture thought_watch::tests::replay
 
-# Regenerate the README visuals (docs/tour.gif, docs/screenshots/*.png) from a
+# Regenerate the terminal pictures (docs/tour.gif and the stills) from a
 # scripted headless session — see clients/cli/src/tui/screenshots/mod.rs.
 # The tests are `#[ignore]`d, so a plain `just test` never writes to docs/.
+# The README's app pictures, docs/screenshots/app-{dark,light}.png, are copies
+# of what `cargo test -p lulu-app --test screenshots -- readme` writes on macOS.
 screenshots:
     cargo test -p lulu --all-features --locked -- --ignored screenshots --nocapture
