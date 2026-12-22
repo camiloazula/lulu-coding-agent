@@ -63,8 +63,8 @@ async fn a_claim_is_the_lock_on_an_id_with_no_log() {
 }
 
 /// A lock file removed under a process that had opened it is never trusted:
-/// taking it again finds the file at the path is another.
-#[cfg(unix)]
+/// taking it again finds the file at the path is another, and a file replaced
+/// between its opening and its lock is opened again.
 #[test]
 fn a_lock_on_a_removed_file_is_not_the_lock_at_the_path() {
     let dir = tempfile::TempDir::new().unwrap();
@@ -77,6 +77,23 @@ fn a_lock_on_a_removed_file_is_not_the_lock_at_the_path() {
         .expect("the new file is free");
     assert!(lock::try_take(&path).unwrap().is_none());
     drop((first, second));
+
+    let replaced = std::cell::Cell::new(false);
+    let taken = lock::take_opened(&path, Duration::ZERO, || {
+        let file = secure_storage::open_private_lock(&path)?;
+        if !replaced.replace(true) {
+            std::fs::remove_file(&path)?;
+            std::fs::write(&path, "")?;
+        }
+        Ok(file)
+    })
+    .unwrap()
+    .expect("the file at the path is free");
+    assert!(
+        lock::try_take(&path).unwrap().is_none(),
+        "the lock is on the file at the path, not on the removed one"
+    );
+    drop(taken);
 }
 
 #[tokio::test]

@@ -56,18 +56,19 @@ fn workspace_walker_respects_entry_bounds() {
     assert_eq!(entries.len(), 2);
 }
 
-#[cfg(unix)]
 #[test]
 fn workspace_walker_omits_symlinked_files_and_directories() {
     let workspace = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
     std::fs::write(outside.path().join("secret.txt"), "secret").unwrap();
+    // A file link takes a privilege on Windows.
+    #[cfg(unix)]
     symlink(
         outside.path().join("secret.txt"),
         workspace.path().join("file-link"),
     )
     .unwrap();
-    symlink(outside.path(), workspace.path().join("dir-link")).unwrap();
+    link_folder(outside.path(), &workspace.path().join("dir-link"));
     std::fs::write(workspace.path().join("real.txt"), "real").unwrap();
 
     let entries: Vec<WalkEntry> = walk_nofollow(workspace.path(), &WalkOptions::default())
@@ -81,6 +82,7 @@ fn workspace_walker_omits_symlinked_files_and_directories() {
     assert!(names.contains(&std::ffi::OsStr::new("real.txt")));
     assert!(!names.contains(&std::ffi::OsStr::new("file-link")));
     assert!(!names.contains(&std::ffi::OsStr::new("dir-link")));
+    assert!(!names.contains(&std::ffi::OsStr::new("secret.txt")));
 }
 
 #[test]
@@ -238,6 +240,7 @@ fn the_walk_walks_submodules_and_plain_nested_repositories() {
     assert!(paths.contains(&root.join("nested/lib.rs")));
 }
 
+// A file link takes a privilege on Windows.
 #[cfg(unix)]
 #[test]
 fn the_walk_does_not_follow_a_symlinked_git_file() {
@@ -432,14 +435,13 @@ fn the_walk_does_not_resolve_a_pointer_outside_the_worktrees_folder() {
 /// A real worktree (admin folder, `commondir`, a matching back-link) whose
 /// pointer is spelled through a link is not read as one: the spelling is
 /// refused before anything is resolved, though everything else would match.
-#[cfg(unix)]
 #[test]
 fn the_walk_walks_a_worktree_whose_pointer_is_spelled_through_a_link() {
     let workspace = tempfile::tempdir().unwrap();
     let root = workspace.path();
     let common = repository(root, WORKING_TREE);
     add_worktree(&common, &root.join("copies/one"), "one");
-    symlink(common.join("worktrees"), root.join("link")).unwrap();
+    link_folder(&common.join("worktrees"), &root.join("link"));
     std::fs::write(
         root.join("copies/one/.git"),
         format!(
@@ -462,7 +464,6 @@ fn the_walk_walks_a_worktree_whose_pointer_is_spelled_through_a_link() {
 /// A pointer that reads as `<common>/worktrees/alias` but resolves, through a
 /// link, to an admin-shaped folder elsewhere (whose back-link names this
 /// folder) is not the repository's either.
-#[cfg(unix)]
 #[test]
 fn the_walk_walks_a_worktree_whose_admin_folder_resolves_elsewhere() {
     let workspace = tempfile::tempdir().unwrap();
@@ -478,7 +479,7 @@ fn the_walk_walks_a_worktree_whose_admin_folder_resolves_elsewhere() {
         format!("{}\n", copy.join(".git").display()),
     )
     .unwrap();
-    symlink(&outside, common.join("worktrees/alias")).unwrap();
+    link_folder(&outside, &common.join("worktrees/alias"));
     std::fs::write(
         copy.join(".git"),
         format!("gitdir: {}\n", common.join("worktrees/alias").display()),
@@ -648,6 +649,7 @@ fn the_walk_in_a_subfolder_of_a_worktree_stops_at_the_worktrees_top() {
 /// A `.git` that links nowhere is no repository to git or to the `ignore`
 /// crate, so the walk must not take it for a top: the crate would then apply
 /// no ignore file at all.
+// A link to nothing, made as a file link: a privilege on Windows.
 #[cfg(unix)]
 #[test]
 fn a_dangling_git_link_above_the_root_is_no_top() {

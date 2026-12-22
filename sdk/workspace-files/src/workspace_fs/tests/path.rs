@@ -81,6 +81,22 @@ fn a_missing_later_root_is_left_out() {
     assert!(resolve_existing(&[missing, first.path().to_path_buf()], None).is_err());
 }
 
+/// A link to a folder as the last part is refused, wherever it points.
+#[test]
+fn resolve_existing_rejects_a_folder_link_as_the_target() {
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::create_dir(workspace.path().join("real")).unwrap();
+    link_folder(
+        &workspace.path().join("real"),
+        &workspace.path().join("link"),
+    );
+
+    let error =
+        resolve_existing(&[workspace.path().to_path_buf()], Some(Path::new("link"))).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+}
+
+// A file link takes a privilege on Windows.
 #[cfg(unix)]
 #[test]
 fn resolve_existing_rejects_symlink_target_even_when_it_points_inside() {
@@ -154,13 +170,12 @@ fn a_result_names_a_place_as_the_file_tools_take_it() {
 
 /// A root has two spellings where a link leads to it (`/var` on macOS): a
 /// place is relative to it whichever spelling the root or the place carries.
-#[cfg(unix)]
 #[test]
 fn a_place_is_relative_to_the_root_in_either_spelling() {
     let dir = tempfile::tempdir().unwrap();
     let real = dunce::canonicalize(dir.path()).unwrap();
     let alias = dir.path().join("alias");
-    symlink(&real, &alias).unwrap();
+    link_folder(&real, &alias);
     std::fs::create_dir(real.join("sub")).unwrap();
     // The root as the link spells it; a place as the disk names it.
     let by_link = ToolSpelling::new(&alias);
@@ -175,7 +190,6 @@ fn a_place_is_relative_to_the_root_in_either_spelling() {
 /// The anywhere resolvers place a path outside every root where the disk
 /// puts it, with its folder as the root, and still refuse a symlink as the
 /// last part; the workspace resolvers still refuse it.
-#[cfg(unix)]
 #[test]
 fn the_anywhere_resolvers_reach_outside_and_refuse_a_last_link() {
     let workspace = tempfile::tempdir().unwrap();
@@ -205,18 +219,25 @@ fn the_anywhere_resolvers_reach_outside_and_refuse_a_last_link() {
     );
 
     // Through a linked folder in the workspace: where the link leads.
-    symlink(outside.path(), workspace.path().join("linked")).unwrap();
+    link_folder(outside.path(), &workspace.path().join("linked"));
     let through = resolve_candidate_anywhere(&roots, Path::new("linked/x.txt")).unwrap();
     assert_eq!(through.path, real.join("x.txt"));
     assert!(resolve_workspace_candidate(&roots, Path::new("linked/x.txt")).is_err());
 
     // A link as the last part is refused, read or write, inside or out.
-    symlink(&notes, workspace.path().join("link.txt")).unwrap();
-    symlink(&notes, outside.path().join("link.txt")).unwrap();
-    for link in [
-        workspace.path().join("link.txt"),
-        outside.path().join("link.txt"),
-    ] {
+    let links = [workspace.path(), outside.path()].map(|dir| {
+        link_folder(outside.path(), &dir.join("folder-link"));
+        dir.join("folder-link")
+    });
+    // A file link takes a privilege on Windows.
+    #[cfg(unix)]
+    let links = links
+        .into_iter()
+        .chain([workspace.path(), outside.path()].map(|dir| {
+            symlink(&notes, dir.join("link.txt")).unwrap();
+            dir.join("link.txt")
+        }));
+    for link in links {
         assert!(
             resolve_existing_anywhere(&roots, Some(&link)).is_err(),
             "{link:?}"

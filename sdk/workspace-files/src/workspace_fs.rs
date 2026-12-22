@@ -168,15 +168,22 @@ fn tighten_private_dir(path: &Path) {
     let _ = path;
 }
 
-/// Add `O_NOFOLLOW` to a standard open options value on Unix.
+/// Make `options` open a link itself, never the file it names: `O_NOFOLLOW`
+/// on Unix, where the open then fails, and `FILE_FLAG_OPEN_REPARSE_POINT` on
+/// Windows, where it gives a handle on the link. That handle is no regular
+/// file, so whoever opens a file that may be there asks that of the handle.
 pub fn set_nofollow(options: &mut std::fs::OpenOptions) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt as _;
         options.custom_flags(libc::O_NOFOLLOW);
     }
-    #[cfg(not(unix))]
-    let _ = options;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
 }
 
 /// Open an absolute file path for reading, without following a symlink

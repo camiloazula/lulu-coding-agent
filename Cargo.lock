@@ -9134,6 +9134,7 @@ dependencies = [
  "dunce",
  "model",
  "rusqlite",
+ "same-file",
  "secure-storage",
  "serde",
  "serde_json",
