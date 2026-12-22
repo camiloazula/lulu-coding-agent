@@ -92,26 +92,48 @@ fn model_facts_read_as_rows() {
 /// an empty or relative "home" (`HOME=""`) shortens nothing.
 #[test]
 fn a_folder_is_named_with_a_tilde_under_the_real_home() {
-    use std::path::Path;
-    let home = Path::new("/Users/me");
+    use std::path::{Path, PathBuf};
+    // Absolute on this platform, and named with its separator.
+    let at = |path: &str| PathBuf::from(if cfg!(windows) { "C:" } else { "" }.to_string() + path);
+    let shown = |path: &str| {
+        if cfg!(windows) {
+            path.replace('/', "\\")
+        } else {
+            path.to_string()
+        }
+    };
+    let whole = |path: &str| shown(&at(path).to_string_lossy());
+    let home = at("/Users/me");
     assert_eq!(
-        super::folder(Path::new("/Users/me/.lulu"), Some(home)),
-        "~/.lulu"
+        super::folder(&at("/Users/me/.lulu"), Some(&home)),
+        shown("~/.lulu")
     );
-    assert_eq!(super::folder(home, Some(home)), "~");
+    assert_eq!(super::folder(&home, Some(&home)), "~");
     assert_eq!(
-        super::folder(Path::new("/tmp/agent-1"), Some(home)),
-        "/tmp/agent-1"
+        super::folder(&at("/tmp/agent-1"), Some(&home)),
+        whole("/tmp/agent-1")
     );
     assert_eq!(
-        super::folder(Path::new("/tmp/agent-1"), None),
-        "/tmp/agent-1"
+        super::folder(&at("/tmp/agent-1"), None),
+        whole("/tmp/agent-1")
     );
     assert_eq!(
         super::folder(Path::new(".lulu"), Some(Path::new(""))),
         ".lulu",
         "an empty home is no home"
     );
+}
+
+/// A name under a folder is joined as the folder is spelled.
+#[test]
+fn a_name_in_a_folder_takes_the_folders_separator() {
+    assert_eq!(super::in_folder("~/.lulu", "logs"), "~/.lulu/logs");
+    let windows = if cfg!(windows) {
+        r"~\.lulu\logs"
+    } else {
+        r"~\.lulu/logs"
+    };
+    assert_eq!(super::in_folder(r"~\.lulu", "logs"), windows);
 }
 
 /// The context page's words: where a conversation compacts itself, what

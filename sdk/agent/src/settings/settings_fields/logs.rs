@@ -44,7 +44,10 @@ pub const LEVELS: &[(&str, &str)] = &[
 /// Lulu home (`~/.lulu`).
 #[must_use]
 pub fn logging_description(home: &str) -> String {
-    format!("Daily log files in {home}/logs")
+    format!(
+        "Daily log files in {}",
+        crate::present::in_folder(home, "logs")
+    )
 }
 
 /// One level of the picker.

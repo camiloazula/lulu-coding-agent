@@ -14,7 +14,7 @@ fn folder_with(text: &str) -> tempfile::TempDir {
 
 /// The file a notice names, as notices name it.
 fn file_words(folder: &Path) -> String {
-    path_text(&folder.join(".lulu/config.yaml"))
+    path_text(&folder.join(".lulu").join("config.yaml"))
 }
 
 /// A global config with one entry of `projects:` the SDK cannot use.

@@ -368,16 +368,34 @@ pub fn setting_overridden(
 }
 
 /// A folder as a title row or a status table names it: under `home` it starts
-/// with `~` (`~/Development/lulu-coding-agent`), elsewhere it is whole.
+/// with `~` (`~/Development/lulu-coding-agent`), elsewhere it is whole. On
+/// Windows it has `\` throughout, whichever separator it was given in.
 #[must_use]
 pub fn folder(path: &std::path::Path, home: Option<&std::path::Path>) -> String {
+    let path: std::path::PathBuf = if cfg!(windows) {
+        path.components().collect()
+    } else {
+        path.to_path_buf()
+    };
     // An empty or relative "home" (`HOME=""`) is no home to shorten under.
     let home = home.filter(|home| home.is_absolute());
     match home.and_then(|home| path.strip_prefix(home).ok()) {
         Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
-        Some(rest) => format!("~/{}", rest.to_string_lossy()),
+        Some(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.to_string_lossy()),
         None => path.to_string_lossy().into_owned(),
     }
+}
+
+/// `name` in the folder spelled `folder` ([`folder()`]'s words), joined with
+/// the separator that spelling uses.
+#[must_use]
+pub fn in_folder(folder: &str, name: &str) -> String {
+    let separator = if cfg!(windows) && folder.contains('\\') {
+        '\\'
+    } else {
+        '/'
+    };
+    format!("{folder}{separator}{name}")
 }
 
 /// The `sources` row of `/status`: how many folders the session works in and
@@ -405,9 +423,10 @@ pub fn finish_turn_first(what: &str) -> String {
 /// as the client names it ([`folder`]).
 #[must_use]
 pub fn saved_scope(home: &str, with_keys: bool) -> String {
+    let file = in_folder(home, "config.yaml");
     if with_keys {
-        format!("saved to {home}/config.yaml · API keys in the OS keyring")
+        format!("saved to {file} · API keys in the OS keyring")
     } else {
-        format!("saved to {home}/config.yaml")
+        format!("saved to {file}")
     }
 }

@@ -43,7 +43,9 @@ impl Scope {
         match self {
             Scope::Saved => agent::present::saved_scope(home, false),
             Scope::SavedWithKeys => agent::present::saved_scope(home, true),
-            Scope::Sessions => format!("saved in {home}/sessions"),
+            Scope::Sessions => {
+                format!("saved in {}", agent::present::in_folder(home, "sessions"))
+            }
             Scope::ReadOnly => "read-only".to_string(),
             Scope::Folder(folder) => format!("in {folder}"),
             Scope::Unnamed => String::new(),

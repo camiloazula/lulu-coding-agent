@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::{above, home, is_label, label, more, path, whole_seconds, Unset};
 use agent::present::SECRET_MASK;
@@ -88,29 +88,51 @@ fn labels_are_sentence_case_without_colons_or_snake_case() {
     }
 }
 
+/// `path`, written from the root, as an absolute path of this platform.
+fn at(path: &str) -> PathBuf {
+    PathBuf::from(if cfg!(windows) { "C:" } else { "" }.to_string() + path)
+}
+
+/// `words` with the separator this platform names a folder with.
+fn shown(words: &str) -> String {
+    if cfg!(windows) {
+        words.replace('/', "\\")
+    } else {
+        words.to_string()
+    }
+}
+
+/// A folder outside the home as it is named: whole.
+fn whole(path: &str) -> String {
+    shown(&at(path).to_string_lossy())
+}
+
 #[test]
 fn a_folder_under_home_starts_with_a_tilde() {
-    let home_dir = Path::new("/Users/me");
+    let home_dir = at("/Users/me");
     assert_eq!(
-        home(Path::new("/Users/me/Development/lulu"), Some(home_dir)),
-        "~/Development/lulu"
+        home(&at("/Users/me/Development/lulu"), Some(&home_dir)),
+        shown("~/Development/lulu")
     );
-    assert_eq!(home(home_dir, Some(home_dir)), "~");
-    assert_eq!(home(Path::new("/srv/work"), Some(home_dir)), "/srv/work");
-    assert_eq!(home(Path::new("/srv/work"), None), "/srv/work");
+    assert_eq!(home(&home_dir, Some(&home_dir)), "~");
+    assert_eq!(home(&at("/srv/work"), Some(&home_dir)), whole("/srv/work"));
+    assert_eq!(home(&at("/srv/work"), None), whole("/srv/work"));
 }
 
 /// The Lulu home is named like any folder: `~/.lulu` by default, `~/...` for
 /// a sandbox under the home, its whole path elsewhere.
 #[test]
 fn the_lulu_home_is_named_with_a_tilde_under_the_real_home() {
-    let real = Path::new("/Users/me");
-    assert_eq!(home(Path::new("/Users/me/.lulu"), Some(real)), "~/.lulu");
+    let real = at("/Users/me");
+    assert_eq!(home(&at("/Users/me/.lulu"), Some(&real)), shown("~/.lulu"));
     assert_eq!(
-        home(Path::new("/Users/me/agents/one"), Some(real)),
-        "~/agents/one"
+        home(&at("/Users/me/agents/one"), Some(&real)),
+        shown("~/agents/one")
     );
-    assert_eq!(home(Path::new("/tmp/agent-1"), Some(real)), "/tmp/agent-1");
+    assert_eq!(
+        home(&at("/tmp/agent-1"), Some(&real)),
+        whole("/tmp/agent-1")
+    );
     // Without a home directory the default is relative, as the SDK has it.
-    assert_eq!(home(Path::new("./.lulu"), None), "./.lulu");
+    assert_eq!(home(Path::new("./.lulu"), None), shown("./.lulu"));
 }
