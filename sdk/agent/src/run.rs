@@ -176,6 +176,10 @@ pub(crate) use reply::incomplete::{
 pub(crate) use request::exact_count;
 pub use stream::stream_break::{BrokenCall, StreamBreak};
 pub use stream::thinking_stop::ThinkingRecovery;
+pub use stream::watch_report::{
+    LoopFound, RepeatRule, TopLine, WatchOff, WatchOffWhy, WatchReport, WatchView, WatchedStream,
+    REPEAT_RULES, SAMPLE_CHARS, TOP_LINE_CHARS,
+};
 
 /// Typed bridge between the generic run loop and production capability deps.
 ///

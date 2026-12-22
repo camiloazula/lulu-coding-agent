@@ -13,10 +13,18 @@
 //!
 //! - your message and the answer of a turn that answered are the
 //!   transcript's, never written twice;
-//! - text, a thought and a rejected draft keep their first lines; those a
-//!   request whose stream broke during a call wrote keep their last too
+//! - text and a rejected draft keep their first lines; those a request
+//!   whose stream broke during a call wrote keep their last too
 //!   ([`BodyTail`]), since the end of what it wrote is what says whether it was
 //!   whole;
+//! - a thought keeps its first lines and its last, and the thought itself
+//!   (its first [`PIECE_BYTES`], redacted, with its length before that cut)
+//!   as a version line of its own, which the turn refers to and which goes
+//!   with it when the record is trimmed: always when its request did not
+//!   answer (the run stopped it, it failed, or the turn was cancelled in it)
+//!   or ended at the length limit, and when it is long
+//!   ([`WHOLE_THOUGHT_BYTES`]) while the turn's budget
+//!   ([`WHOLE_THOUGHTS_BUDGET`]) holds it, the newest first;
 //! - a call's arguments are kept up to [`ARGS_BYTES`](super::ARGS_BYTES),
 //!   its result as its envelope with each text cut to its first lines (its
 //!   size, status and exit code read the same) and an edit's file before and
@@ -27,80 +35,29 @@
 //!
 //! [`NotKept`]: super::NotKept
 //! [`BodyTail`]: super::record_body::BodyTail
+//! [`WHOLE_THOUGHT_BYTES`]: super::record_body::WHOLE_THOUGHT_BYTES
+//! [`WHOLE_THOUGHTS_BUDGET`]: super::record_body::WHOLE_THOUGHTS_BUDGET
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::time::{Instant, SystemTime};
 
 use capabilities_core::{TraceEntry, TraceLine};
 use serde_json::Value;
 
-use super::record::{AsideLog, ChangeLog, PartKind, PartLog, Placed, TraceLog};
+mod pairing;
+
+use self::pairing::{blocks_of_requests, broke, thoughts_to_keep_whole};
+use super::record::{AsideLog, ChangeLog, Placed, TraceLog};
 use super::record_body::{
-    call_rec, ends, head, ms, AfterBody, BlockRec, LineCount, Recorded, RunRef, StatsRec, TurnBody,
-    PIECE_BYTES, RECORD_SCHEMA, SHRINK_STAGES, TURN_MAX_BYTES,
+    call_rec, ends, head, keep_thought, ms, AfterBody, BlockRec, LineCount, Recorded, RunRef,
+    StatsRec, TurnBody, PIECE_BYTES, RECORD_SCHEMA, SHRINK_STAGES, TURN_MAX_BYTES,
 };
 use crate::conversation::sent::Version;
+use crate::run::{SAMPLE_CHARS, TOP_LINE_CHARS};
 use crate::turn::turns::TurnMark;
 use crate::turn::{Block, Transcript, TurnView};
-
-/// The blocks (by place in `blocks`) that a request whose stream broke
-/// during a call wrote: a text, a thought or a rejected draft the log's
-/// parts of that request pair with, kind by kind, as
-/// [`Transcript::request_text`] pairs them. Where the parts and the blocks
-/// do not count the same, none: a record keeps less, never the wrong block's
-/// tail.
-fn broken_blocks(blocks: &[&Block], log: &TraceLog) -> HashSet<usize> {
-    let broken: HashSet<u32> = log
-        .requests
-        .iter()
-        .filter(|request| request.broke.is_some())
-        .map(|request| request.n)
-        .collect();
-    let mut found = HashSet::new();
-    if broken.is_empty() {
-        return found;
-    }
-    for kind in 0..3 {
-        let of_kind = |part: &PartLog| {
-            matches!(
-                (kind, &part.kind),
-                (0, PartKind::Text) | (1, PartKind::Thinking) | (2, PartKind::Draft { .. })
-            )
-        };
-        let mut groups: Vec<Vec<&PartLog>> = Vec::new();
-        for part in log.parts.iter().filter(|part| of_kind(part)) {
-            match groups.last_mut() {
-                Some(group) if part.continues => group.push(part),
-                _ => groups.push(vec![part]),
-            }
-        }
-        groups.retain(|group| group.iter().any(|part| part.shown));
-        let places: Vec<usize> = blocks
-            .iter()
-            .enumerate()
-            .filter(|(_, block)| match (kind, block) {
-                (0, Block::Text { text })
-                | (1, Block::Thinking { text, .. })
-                | (2, Block::RejectedDraft { text, .. }) => !text.trim().is_empty(),
-                _ => false,
-            })
-            .map(|(at, _)| at)
-            .collect();
-        if groups.len() != places.len() {
-            continue;
-        }
-        for (group, at) in groups.iter().zip(places) {
-            if group
-                .iter()
-                .any(|part| part.request.is_some_and(|n| broken.contains(&n)))
-            {
-                found.insert(at);
-            }
-        }
-    }
-    found
-}
+use crate::WatchReport;
 
 /// The path a spilled result names, when it does: a word of it the session
 /// layout says is one of its spills (`is_spill`).
@@ -121,6 +78,40 @@ fn scrub_head(head: &mut String) {
     if head.len() >= REDUCERS_CUT {
         let end = head.trim_end().rfind(char::is_whitespace).unwrap_or(0);
         head.truncate(end);
+    }
+}
+
+/// What a report keeps of the model's own words (the line said most, the
+/// start of a loop), redacted. A text that was `cut` at `limit` characters
+/// loses its last word, which the cut may have split; one with no word break
+/// is kept to `limit` characters.
+fn scrub_cut(text: &mut String, cut: bool, limit: usize) {
+    redaction::scrub_text(text);
+    if !cut {
+        return;
+    }
+    match text.trim_end().rfind(char::is_whitespace) {
+        Some(end) => text.truncate(end),
+        None => {
+            if let Some((end, _)) = text.char_indices().nth(limit) {
+                text.truncate(end);
+            }
+        }
+    }
+}
+
+/// `report` with what it quotes of the model redacted.
+fn scrub_report(report: &mut WatchReport) {
+    for view in [&mut report.thinking, &mut report.text]
+        .into_iter()
+        .flatten()
+    {
+        if let Some(top) = &mut view.top_line {
+            scrub_cut(&mut top.text, top.cut, TOP_LINE_CHARS);
+        }
+    }
+    if let Some(found) = &mut report.fired {
+        scrub_cut(&mut found.sample, found.cut, SAMPLE_CHARS);
     }
 }
 
@@ -204,7 +195,7 @@ impl RecordWriter {
                 .as_ref()
                 .is_some_and(|layout| layout.is_spill_path(word))
         };
-        let Some((line, refs, base)) = record_turn(
+        let Some(recorded) = record_turn(
             transcript,
             turn,
             run,
@@ -215,14 +206,17 @@ impl RecordWriter {
             return lines;
         };
         lines.extend(
-            refs.into_iter()
+            recorded
+                .versions
+                .into_iter()
                 .map(|version| version_line(transcript, version)),
         );
-        lines.push(line);
+        lines.extend(recorded.thoughts);
+        lines.push(recorded.line);
         if self.runs.len() <= turn {
             self.runs.resize(turn + 1, None);
         }
-        self.runs[turn] = Some((run.to_string(), base));
+        self.runs[turn] = Some((run.to_string(), recorded.base));
         self.told = Some((turn, (0, 0)));
         lines
     }
@@ -246,6 +240,18 @@ impl RecordWriter {
     }
 }
 
+/// What the record keeps of one turn that ended.
+struct TurnLines {
+    /// The turn's own line.
+    line: TraceLine,
+    /// The versions of what its requests were sent, which its line refers to.
+    versions: Vec<Version>,
+    /// The thoughts it keeps whole, each a version line its line refers to.
+    thoughts: Vec<TraceLine>,
+    /// The lowest node id it gave out.
+    base: u64,
+}
+
 /// The record of turn `turn` (from 0), which ended, as the line a
 /// session's trace record keeps for run `run`, and the versions it
 /// refers to. `runs` names the turns of this conversation already
@@ -261,12 +267,12 @@ fn record_turn(
     runs: &impl Fn(usize) -> Option<(String, u64)>,
     is_spill: &dyn Fn(&str) -> bool,
     before_moved: bool,
-) -> Option<(TraceLine, Vec<Version>, u64)> {
+) -> Option<TurnLines> {
     let mark = transcript.marks.get(turn)?;
     let ended = mark.ended?;
     let view = transcript.turn_view(turn)?;
     let base = mark.log.own_ids().into_iter().map(|id| id.0).min()?;
-    let blocks = block_recs(&view, &mark.log, is_spill);
+    let (blocks, thoughts) = block_recs(&view, &mark.log, is_spill);
     let (mut log, runs_named) = saved_log(mark, turn, run, base, runs, before_moved);
     let counts = line_counts_of(transcript, turn);
     let elapsed_ms = ms(mark.began, ended);
@@ -286,18 +292,34 @@ fn record_turn(
         counts,
         stats,
     };
-    let (line, refs) = turn_line(body, run)?;
-    Some((line, refs, base))
+    let (line, versions) = turn_line(body, run)?;
+    let thoughts = thoughts
+        .into_iter()
+        .map(|(key, body)| {
+            TraceLine::new(TraceEntry::Version {
+                key: key.to_string(),
+                body,
+            })
+        })
+        .collect();
+    Some(TurnLines {
+        line,
+        versions,
+        thoughts,
+        base,
+    })
 }
 
 /// The blocks of `view` as the record keeps them: the answer by reference
 /// when it is the one text after the work, the rest bounded, a block `log`
-/// says a broken stream wrote with its last lines too.
+/// says a broken stream wrote with its last lines too, and a thought with its
+/// last lines whatever wrote it. With them, the thoughts kept whole, each
+/// once by its version.
 fn block_recs(
     view: &TurnView<'_>,
     log: &TraceLog,
     is_spill: &dyn Fn(&str) -> bool,
-) -> Vec<BlockRec> {
+) -> (Vec<BlockRec>, Vec<(Version, Value)>) {
     let answered = view.done && view.problem.is_none();
     // Where the answer begins: the one rule of the turn's work.
     let last_step = view.blocks.len() - view.after_work().len();
@@ -306,8 +328,11 @@ fn block_recs(
         .filter(|block| matches!(block, Block::Text { .. }))
         .count();
     let by_reference = answered && answer_texts == 1;
-    let tailed = broken_blocks(&view.blocks, log);
-    view.blocks
+    let tailed = blocks_of_requests(&view.blocks, log, broke);
+    let kept_whole = thoughts_to_keep_whole(&view.blocks, log);
+    let mut thoughts: Vec<(Version, Value)> = Vec::new();
+    let recs = view
+        .blocks
         .iter()
         .enumerate()
         .map(|(at, block)| match block {
@@ -320,11 +345,19 @@ fn block_recs(
                 BlockRec::Text { text, cut, tail }
             }
             Block::Thinking { text, elapsed_ms } => {
-                let (text, cut, tail) = ends(text, tailed.contains(&at));
+                let kept = keep_thought(text, kept_whole.contains(&at));
+                let (key, whole_of) = kept.whole.map_or((None, None), |whole| {
+                    if !thoughts.iter().any(|(known, _)| *known == whole.key) {
+                        thoughts.push((whole.key, whole.body));
+                    }
+                    (Some(whole.key.to_string()), Some(whole.bytes))
+                });
                 BlockRec::Thinking {
-                    text,
-                    cut,
-                    tail,
+                    text: kept.text,
+                    cut: kept.cut,
+                    tail: kept.tail,
+                    whole: key,
+                    whole_of,
                     elapsed_ms: *elapsed_ms,
                 }
             }
@@ -378,7 +411,8 @@ fn block_recs(
             Block::System { text } => BlockRec::System { text: head(text).0 },
             Block::Error { text } => BlockRec::Error { text: head(text).0 },
         })
-        .collect()
+        .collect();
+    (recs, thoughts)
 }
 
 /// `mark`'s log in milliseconds from the turn's start, its requests'
@@ -434,6 +468,13 @@ fn saved_log(
         .chain(log.parts.iter_mut().map(|part| &mut part.head))
     {
         scrub_head(head);
+    }
+    for report in log
+        .requests
+        .iter_mut()
+        .filter_map(|request| request.watch.as_deref_mut())
+    {
+        scrub_report(report);
     }
     (log, table.into_inner())
 }
@@ -493,7 +534,11 @@ fn turn_line(mut body: TurnBody, run: &str) -> Option<(TraceLine, Vec<Version>)>
     let refs = body.refs();
     let line = TraceLine::new(TraceEntry::Turn {
         run: run.to_string(),
-        refs: refs.iter().map(ToString::to_string).collect(),
+        refs: refs
+            .iter()
+            .map(ToString::to_string)
+            .chain(body.thought_keys())
+            .collect(),
         body: value,
     });
     Some((line, refs))

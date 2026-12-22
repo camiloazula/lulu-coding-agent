@@ -133,14 +133,15 @@ fn what_a_record_does_not_keep_is_said_not_kept() {
         .transcript
         .not_kept(&thought.1)
         .is_some_and(|kept| kept.text));
-    // An ordinary turn keeps the first lines of a thought and no more: the
-    // last lines are kept only where a stream broke.
+    // A thought keeps its first lines and its last, whatever became of its
+    // request, and a line for what lies between.
     let Block::Thinking { text, .. } = thought.2 else {
         panic!("a thought");
     };
     assert!(text.contains("thought line 0"), "{text}");
-    assert!(!text.contains("thought line 49"), "{text}");
-    assert!(!text.contains("bytes not kept"), "{text}");
+    assert!(text.contains("thought line 49"), "{text}");
+    assert!(!text.contains("thought line 25"), "{text}");
+    assert!(text.contains("bytes not kept"), "{text}");
     // The trace is the same: what it draws is the log, kept whole.
     assert_eq!(
         format!("{:?}", held.transcript.trace_at(held.at(100)).turns[0]),

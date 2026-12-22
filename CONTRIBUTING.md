@@ -217,6 +217,10 @@ lulu's own log when `logger.enabled` is on in the config
 | Linux (`x86_64-unknown-linux-gnu`) | everything, `lulu` and the app | clippy and every test (`just lint`, `just test`); the screenshot test checks its table and `-- list` prints it, and its boards and flows are built and checked by clippy, not run (below) | yes |
 | Windows (`x86_64-pc-windows-msvc`) | everything, `lulu` and the app, and every test | clippy only: the tests are built, not run | yes |
 
+WSL runs the Linux build, and CI has no WSL runner: the drive-mount path
+(`capabilities_core::guard_paths::machine_drive_mounts`) is tested by its
+pure functions and by policy tests that name the mount, not on a WSL machine.
+
 CI (`.github/workflows/ci.yml`) checks every pull request on all three, and
 the first job to fail cancels the rest. Its `verify` job runs `just verify`
 on a macOS runner. Its `linux` and `windows` jobs run the commands of

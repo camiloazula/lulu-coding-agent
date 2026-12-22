@@ -83,6 +83,7 @@ impl NewNode {
             first_token_ms: None,
             stop: None,
             broke: None,
+            watch: None,
             head: String::new(),
             drafted: None,
             sent: taken.as_ref().map(|taken| taken.refs.clone()),
@@ -154,6 +155,7 @@ impl NewNode {
             first_token_ms,
             stop,
             broke,
+            watch,
         } = event
         else {
             return;
@@ -168,6 +170,7 @@ impl NewNode {
             request.first_token_ms = *first_token_ms;
             request.stop.clone_from(stop);
             request.broke.clone_from(broke);
+            request.watch.clone_from(watch);
         }
     }
 

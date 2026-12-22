@@ -9,7 +9,9 @@
 //! gate applies is never one a tool applies differently.
 //!
 //! A [`Paths`] names the working directory, the home folder, the workspace
-//! folders and lulu's own folders, each spelled as the file system names them.
+//! folders and lulu's own folders, each spelled as the file system names them,
+//! and on WSL the mount of the Windows drives (`/mnt`), so a key under
+//! `/mnt/c/Users/me/.ssh` is judged as the key it is.
 
 use std::path::{Path, PathBuf};
 
@@ -18,6 +20,10 @@ use milo_guards::url;
 use milo_guards::{Finding, Paths, Protected};
 
 use crate::{shell_cwd_now, CapabilityContext};
+
+mod drive_mounts;
+
+pub use drive_mounts::machine_drive_mounts;
 
 /// What a question calls lulu's own folders: it follows `deletes` or
 /// `writes to` in the guard's reason (`deletes lulu's settings`).
@@ -37,6 +43,7 @@ pub fn guard_paths(ctx: &CapabilityContext) -> Paths {
         std::env::home_dir(),
         &ctx.session.workspace_dirs,
         StorageDirs::lulu_home().root(),
+        machine_drive_mounts(),
     )
 }
 
@@ -58,6 +65,7 @@ pub fn workspace_guard_paths(workspaces: &[PathBuf]) -> Paths {
         std::env::home_dir(),
         workspaces,
         StorageDirs::lulu_home().root(),
+        machine_drive_mounts(),
     )
 }
 
@@ -68,12 +76,15 @@ pub fn workspace_guard_paths(workspaces: &[PathBuf]) -> Paths {
 /// folder after the first that is not there now (a project's source on a disk
 /// not mounted) is left out, as the io capability leaves it out: a path under
 /// it is outside. The first is kept as given, since relative paths start there.
+/// `drive_mounts` are where this machine mounts another system's drives
+/// ([`machine_drive_mounts`]).
 #[must_use]
 pub fn guard_paths_in(
     cwd: &Path,
     home: Option<PathBuf>,
     workspaces: &[PathBuf],
     lulu_home: &Path,
+    drive_mounts: &[PathBuf],
 ) -> Paths {
     let mut folders = Vec::new();
     for (at, folder) in workspaces.iter().enumerate() {
@@ -114,6 +125,7 @@ pub fn guard_paths_in(
         folders,
     )
     .with_protected(protected)
+    .with_drive_mounts(drive_mounts.iter().cloned())
 }
 
 /// `path` with the symlinks of its deepest existing part followed and the rest
@@ -192,56 +204,4 @@ pub fn shown_address(address: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The workspace is kept in both spellings and the working directory in
-    /// the file system's: a path written either way is inside it.
-    #[test]
-    fn paths_spell_the_workspace_both_ways() {
-        let root = std::env::temp_dir();
-        let canonical_root = canonical(&root);
-        let paths = guard_paths_in(
-            &root,
-            None,
-            std::slice::from_ref(&root),
-            Path::new("/nowhere/.lulu"),
-        );
-        assert_eq!(paths.cwd, canonical_root);
-        assert!(paths.workspaces.contains(&root));
-        assert!(paths.workspaces.contains(&canonical_root));
-        assert_eq!(paths.home, PathBuf::from("/"), "no home: the disk's root");
-    }
-
-    #[test]
-    fn a_refusal_never_echoes_a_password_or_a_query() {
-        assert_eq!(
-            shown_address("https://me:hunter2@example.com/a?token=abc#frag"),
-            "https://example.com/a"
-        );
-        assert_eq!(
-            shown_address("http://[::1"),
-            "an address that could not be read"
-        );
-    }
-
-    #[test]
-    fn findings_read_as_one_line() {
-        let paths = guard_paths_in(
-            Path::new("/w"),
-            None,
-            &[PathBuf::from("/w")],
-            Path::new("/l"),
-        );
-        let found = judge_address("https://me:hunter2@127.0.0.1/", &paths);
-        let line = describe_findings(&found);
-        assert!(line.contains("127.0.0.1"), "{line}");
-        assert!(!line.contains("hunter2"), "{line}");
-        assert!(judge_address("https://example.com/", &paths).is_empty());
-        // The guard keeps a query in its target; a refusal leaves it out.
-        let found = judge_address("https://me:pw@example.com/a?token=s3cret#frag", &paths);
-        let line = describe_findings(&found);
-        assert!(line.contains("example.com/a"), "{line}");
-        assert!(!line.contains("s3cret") && !line.contains("frag"), "{line}");
-    }
-}
+mod tests;

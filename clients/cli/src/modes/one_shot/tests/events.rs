@@ -184,6 +184,7 @@ fn request_events() -> Vec<AgentEvent> {
             first_token_ms: Some(5),
             stop: None,
             broke: None,
+            watch: None,
         },
         AgentEvent::UsageUpdate {
             input_tokens: 1,

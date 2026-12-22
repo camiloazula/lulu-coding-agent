@@ -174,6 +174,7 @@ pub(crate) fn answered(
         first_token_ms: Some(first_token_ms),
         stop: Some(agent::model::StopReason::EndTurn),
         broke: None,
+        watch: None,
     }
 }
 
@@ -203,6 +204,7 @@ pub(crate) fn called(
             first_token_ms,
             stop: Some(agent::model::StopReason::ToolUse),
             broke: None,
+            watch: None,
         },
         other => other,
     }

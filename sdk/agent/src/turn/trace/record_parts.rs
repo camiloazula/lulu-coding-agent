@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::changes::{Change, ContextAside, NudgeFacts, RewrittenCall};
 use super::sent_ledger::SentRefs;
 use super::{NodeId, NodeStatus, PromptFacts};
-use crate::{RequestEnding, StreamBreak};
+use crate::{RequestEnding, StreamBreak, WatchReport};
 
 /// When something the trace draws beside the chain happened, against its
 /// turn.
@@ -23,6 +23,17 @@ pub(super) enum Placed {
     During,
     /// After the turn ended, before the next began: after its end.
     After,
+}
+
+/// `Some` of what the field holds when it reads as a `T`, `None` when it
+/// does not.
+fn lenient<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    Ok(value.and_then(|value| serde_json::from_value(value).ok()))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -51,6 +62,15 @@ pub(super) struct RequestLog<T = Instant> {
     /// What its stream held when it broke during a tool call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) broke: Option<StreamBreak>,
+    /// What the repeat watches saw of its stream. A report that does not
+    /// read (another build's rules, a damaged line) reads as none: what was
+    /// seen is for a reader to take, never the turn's to lose.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient"
+    )]
+    pub(super) watch: Option<Box<WatchReport>>,
     /// The start of the text it streamed.
     pub(super) head: String,
     /// When a capability or the run last sent its text back.
@@ -88,6 +108,7 @@ impl<T: Copy> RequestLog<T> {
             first_token_ms: self.first_token_ms,
             stop: self.stop.clone(),
             broke: self.broke.clone(),
+            watch: self.watch.clone(),
             head: self.head.clone(),
             drafted: map_time(at, self.drafted),
             sent: self.sent.clone(),

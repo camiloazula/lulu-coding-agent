@@ -379,23 +379,27 @@ async fn a_delete_waits_for_a_holder_letting_go() {
 /// from its read to its rename, so no name lands on the file a rewrite is
 /// about to replace: each name acknowledged is still the log's title once the
 /// saves running when it was written (and any rewrite among them) have
-/// settled, and the conversation is whole.
+/// settled, and the conversation is whole. A name waits for the append lock
+/// by polling, so the saves go on until three names have been checked.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn marks_from_another_store_survive_a_rewrite() {
     use std::sync::atomic::{AtomicBool, AtomicUsize};
     use std::sync::Arc;
+    use std::time::Instant;
     let (sessions, store) = saved_store(&[]).await;
     let mut writer = Writer::of(&store, "one").await;
     writer.save(&[Message::user("first")]).await;
     let other = SessionStore::new(sessions.path().to_path_buf());
     let stop = Arc::new(AtomicBool::new(false));
     let saves = Arc::new(AtomicUsize::new(0));
+    let checked = Arc::new(AtomicUsize::new(0));
     let naming = {
         let (stop, saves) = (Arc::clone(&stop), Arc::clone(&saves));
+        let checked = Arc::clone(&checked);
         tokio::spawn(async move {
-            let mut n = 0u32;
             while !stop.load(Ordering::Relaxed) {
+                let n = checked.load(Ordering::SeqCst);
                 let name = format!("name {n}");
                 other.set_title("one", &name).await.unwrap();
                 // Acknowledged: wait out the save running now and the next,
@@ -406,23 +410,29 @@ async fn marks_from_another_store_survive_a_rewrite() {
                 }
                 let said = other.meta("one").await.and_then(|meta| meta.title);
                 assert_eq!(said.as_deref(), Some(name.as_str()), "a name was lost");
-                n += 1;
+                checked.fetch_add(1, Ordering::SeqCst);
             }
-            n
         })
     };
     let big = "x".repeat(40 * 1024);
     let mut last = Vec::new();
-    for n in 0..150 {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut n = 0;
+    // A naming task that has ended has failed: stop, and report it below.
+    while !naming.is_finished()
+        && (n < 150 || (checked.load(Ordering::SeqCst) < 3 && Instant::now() < deadline))
+    {
         last = vec![
             Message::user("first"),
             Message::assistant_text(format!("{n}{big}")),
         ];
         writer.save(&last).await;
         saves.fetch_add(1, Ordering::SeqCst);
+        n += 1;
     }
     stop.store(true, Ordering::Relaxed);
-    let named = naming.await.unwrap();
+    naming.await.unwrap();
+    let named = checked.load(Ordering::SeqCst);
     assert!(named >= 3, "the names ran alongside the saves: {named}");
     assert!(
         kinds(sessions.path(), "one").contains(&"history".to_string()),

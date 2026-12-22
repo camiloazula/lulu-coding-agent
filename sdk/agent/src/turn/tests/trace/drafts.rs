@@ -388,6 +388,7 @@ fn a_failed_or_stopped_request_says_so() {
         first_token_ms: None,
         stop: None,
         broke: None,
+        watch: None,
     };
     let mut held = Held::new();
     held.begin(0, "go");

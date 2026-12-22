@@ -275,6 +275,7 @@ fn a_requests_facts_say_how_its_stream_went() {
             first_token_ms: None,
             stop: None,
             broke: None,
+            watch: None,
         },
     );
     let trace = held.trace(9_200);

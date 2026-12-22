@@ -29,6 +29,13 @@ impl Version {
         Self::of(&[b"text", text.as_bytes()])
     }
 
+    /// The version of a thought the trace keeps whole: a key of its own, so
+    /// it never meets a text a request was sent that reads the same.
+    #[must_use]
+    pub fn of_thought(text: &str) -> Self {
+        Self::of(&[b"thought", text.as_bytes()])
+    }
+
     /// The version of a tool as the model reads it: its name, its
     /// description and its parameters' schema.
     #[must_use]

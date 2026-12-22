@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use model::{DeferredCall, Usage};
 
-use super::{RunError, StreamBreak, ThinkingRecovery, TurnIncomplete};
+use super::{RunError, StreamBreak, ThinkingRecovery, TurnIncomplete, WatchReport};
 
 pub(super) mod sink;
 
@@ -139,6 +139,8 @@ pub enum RunEvent<O> {
         stop: Option<model::StopReason>,
         /// What the stream held when it broke during a tool call.
         broke: Option<StreamBreak>,
+        /// What the repeat watches saw of the stream.
+        watch: Option<Box<WatchReport>>,
     },
     /// Mid-stream usage update — forwarded from the provider so the UI
     /// can display live token counts in the "Working" indicator. Not
@@ -276,7 +278,7 @@ impl<O> RunEvent<O> {
             Deferred(value),
             RequestStart { n, model, sent },
             RequestEnd {
-                n, ending, usage, cache_reported, usage_reported, first_token_ms, stop, broke
+                n, ending, usage, cache_reported, usage_reported, first_token_ms, stop, broke, watch
             },
             UsageUpdate { input, output },
             RequestCounted { tokens, window, split },
