@@ -67,7 +67,8 @@ fn the_commit_names_its_root_and_its_files_twice_so_nothing_else_goes_in() {
 
 /// Run `command` as the shell backend does, in `cwd`, with an identity.
 fn run_in(cwd: &Path, command: &str) -> String {
-    let output = std::process::Command::new("sh")
+    let shell = agent::capabilities_core::shell_program().expect("lulu has a shell");
+    let output = std::process::Command::new(shell)
         .arg("-c")
         .arg(command)
         .current_dir(cwd)
@@ -78,7 +79,7 @@ fn run_in(cwd: &Path, command: &str) -> String {
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_SYSTEM", "/dev/null")
         .output()
-        .expect("sh runs");
+        .expect("the shell runs");
     assert!(
         output.status.success(),
         "{command}: {}",
