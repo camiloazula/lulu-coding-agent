@@ -280,10 +280,13 @@ async fn a_failure_that_is_not_a_search_is_left_alone() {
 /// `LANG=C grep` is a search: matching nothing (exit 1) is no failure.
 #[tokio::test]
 async fn a_search_behind_an_assignment_or_sudo_is_a_search() {
-    for command in [
-        "LANG=C grep zzz /dev/null | head -3",
-        "env -i grep zzz /dev/null | head -3",
-    ] {
+    // `env -i` leaves Git Bash no `PATH` to find grep on.
+    let through_env = if cfg!(windows) {
+        "env -u LANG grep zzz /dev/null | head -3"
+    } else {
+        "env -i grep zzz /dev/null | head -3"
+    };
+    for command in ["LANG=C grep zzz /dev/null | head -3", through_env] {
         let quiet = ran(command).await;
         assert_eq!(quiet.code, ToolCode::Ok, "{command}: {quiet:?}");
         assert!(quiet.data.expect("ran").pipe_status.is_empty(), "{command}");

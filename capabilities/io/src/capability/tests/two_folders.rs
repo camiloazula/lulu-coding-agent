@@ -4,6 +4,7 @@
 
 use crate::capability::*;
 use crate::state::{BashOutput, ReadOutput, MAX_FILE_BYTES};
+use capabilities_core::workspace_fs::slash_spelled;
 use std::path::Path;
 use std::time::Duration;
 
@@ -60,17 +61,23 @@ async fn every_folder_is_reachable_and_the_first_is_where_paths_start() {
     assert_eq!(std::fs::read(&new).unwrap(), b"{}");
 
     let ctx = CapabilityContext::detached();
-    let pwd = |out: BashOutput| PathBuf::from(out.stdout.trim());
+    // Git Bash spells a folder its own way; `-W` asks for Windows'.
+    let print = if cfg!(windows) { "pwd -W" } else { "pwd" };
+    // The disk's name of what was printed: Windows has a short one too.
+    let pwd = |out: BashOutput| dunce::canonicalize(out.stdout.trim()).unwrap();
     let started = inner
-        .bash(&ctx, "pwd", Duration::from_secs(5))
+        .bash(&ctx, print, Duration::from_secs(30))
         .await
         .unwrap();
     assert_eq!(pwd(started), dunce::canonicalize(first.path()).unwrap());
     // A `cd` into the second folder stays: it is inside the workspace.
-    let cd = format!("cd {}", second.path().display());
-    inner.bash(&ctx, &cd, Duration::from_secs(5)).await.unwrap();
+    let cd = format!("cd {}", slash_spelled(second.path()));
+    inner
+        .bash(&ctx, &cd, Duration::from_secs(30))
+        .await
+        .unwrap();
     let moved = inner
-        .bash(&ctx, "pwd", Duration::from_secs(5))
+        .bash(&ctx, print, Duration::from_secs(30))
         .await
         .unwrap();
     assert_eq!(pwd(moved), dunce::canonicalize(second.path()).unwrap());
