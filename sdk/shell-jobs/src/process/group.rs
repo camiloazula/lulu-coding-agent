@@ -14,6 +14,13 @@ use crate::program_path::CREATE_NO_WINDOW;
 /// `kill_on_drop`.
 const PROCESS_REAP_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// How often at most a kill signals its group again where a `fork` can
+/// outrun the signal ([`ProcessGroup::kill`]), and how far apart.
+#[cfg(unix)]
+const KILL_AGAIN_TIMES: u32 = 16;
+#[cfg(unix)]
+const KILL_AGAIN_EVERY: Duration = Duration::from_millis(1);
+
 /// The `CreateProcess` flag that starts a child not yet running. A command has
 /// it with [`CREATE_NO_WINDOW`]: with no console of its own, a console Ctrl-C
 /// reaches lulu alone.
@@ -64,14 +71,30 @@ impl ProcessGroup {
         self.id
     }
 
-    /// End every process of the group. On Windows a job that cannot be made to
-    /// end them is kept, and the failure logged.
+    /// End every process of the group. It does not wait for them to go, but on
+    /// Unix systems other than Linux it may block for some milliseconds. On
+    /// Windows a job that cannot be made to end them is kept, and the failure
+    /// logged.
     pub fn kill(&self) {
         #[cfg(unix)]
-        let _ = nix::sys::signal::killpg(
-            nix::unistd::Pid::from_raw(self.id),
-            nix::sys::signal::Signal::SIGKILL,
-        );
+        {
+            // Linux restarts a `fork` that a signal to the group interrupts.
+            // macOS does not: the signal misses a child still being made,
+            // which joins the group and lives on. So there the group is
+            // signalled again for as long as it takes a signal.
+            let group = nix::unistd::Pid::from_raw(self.id);
+            let mut again = if cfg!(target_os = "linux") {
+                0
+            } else {
+                KILL_AGAIN_TIMES
+            };
+            while nix::sys::signal::killpg(group, nix::sys::signal::Signal::SIGKILL).is_ok()
+                && again > 0
+            {
+                std::thread::sleep(KILL_AGAIN_EVERY);
+                again -= 1;
+            }
+        }
         // Closing a job that says so ends its processes: there is no other
         // handle to it.
         #[cfg(windows)]
