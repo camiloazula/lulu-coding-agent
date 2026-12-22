@@ -4,7 +4,8 @@
 
 use std::path::PathBuf;
 
-use capabilities_core::sanitize_text;
+use capabilities_core::sandbox::PLATFORM_HAS_SANDBOX;
+use capabilities_core::{sanitize_text, shell_program, ShellProgramError};
 use config::{Config, Ignored};
 
 use crate::present::text::path_text;
@@ -24,13 +25,33 @@ pub struct StartFacts {
     /// Telemetry that cannot export this run
     /// (`agent::telemetry::TelemetryGuard::export_notice`).
     pub export_notice: Option<String>,
+    /// What this machine cannot do for the model's commands
+    /// ([`machine_notices`]).
+    pub machine_notices: Vec<String>,
+}
+
+/// What this machine cannot do for the model's commands, for
+/// [`StartFacts::machine_notices`]: no shell to run them with, or no sandbox to
+/// run them in (Windows).
+#[must_use]
+pub fn machine_notices() -> Vec<String> {
+    machine_words(shell_program().err(), PLATFORM_HAS_SANDBOX)
+}
+
+fn machine_words(missing_shell: Option<ShellProgramError>, has_sandbox: bool) -> Vec<String> {
+    missing_shell
+        .map(|error| format!("Commands cannot run: {error}."))
+        .into_iter()
+        .chain((!has_sandbox).then(|| crate::commands::sandbox::UNAVAILABLE.to_string()))
+        .collect()
 }
 
 /// The start's notices, in the one order every client says them, each
 /// through [`clean`]: the keys' notices; what the folder's project config
 /// sets that lulu ignores (telemetry, then settings, then a slot it switched
 /// off); each of the user's projects the SDK cannot use
-/// ([`crate::commands::project::unusable`]); telemetry that cannot export. Reads
+/// ([`crate::commands::project::unusable`]); telemetry that cannot export;
+/// what the machine cannot do for commands. Reads
 /// files: call it off the UI thread.
 ///
 /// The project config is read as it is, not as a config: a file that is
@@ -44,6 +65,7 @@ pub fn gather(facts: StartFacts) -> Vec<String> {
         merged,
         key_notices,
         export_notice,
+        machine_notices,
     } = facts;
     let ignored = Ignored::in_folder(&folder, &global, &merged);
     let mut notices = key_notices;
@@ -64,6 +86,7 @@ pub fn gather(facts: StartFacts) -> Vec<String> {
     );
     notices.extend(crate::commands::project::unusable(&global));
     notices.extend(export_notice);
+    notices.extend(machine_notices);
     clean(notices)
 }
 

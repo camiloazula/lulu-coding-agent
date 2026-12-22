@@ -58,6 +58,7 @@ fn facts(folder: &Path, global_cfg: Config, export_notice: Option<&str>) -> Star
         merged: global_cfg.clone(),
         global: global_cfg,
         key_notices: Vec::new(),
+        machine_notices: Vec::new(),
         export_notice: export_notice.map(str::to_string),
     }
 }

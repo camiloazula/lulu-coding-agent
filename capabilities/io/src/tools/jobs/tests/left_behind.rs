@@ -5,10 +5,9 @@ use super::*;
 #[tokio::test]
 async fn a_shell_that_leaves_a_process_behind_hands_it_over_as_the_job() {
     let env = Env::new(20_000, 5_000, 60_000);
+    let (mut witness, script) = witnessed("(sleep 300) > run.log 2>&1 & echo started").await;
     let began = Instant::now();
-    let out = env
-        .bash("(sleep 300) > run.log 2>&1 & echo $! > bg.pid; echo started")
-        .await;
+    let out = env.bash(&script).await;
     assert!(
         began.elapsed() < Duration::from_secs(10),
         "it returns at once"
@@ -26,15 +25,17 @@ async fn a_shell_that_leaves_a_process_behind_hands_it_over_as_the_job() {
         env.board().running().expect("adopted").origin,
         JobOrigin::Adopted
     );
-    let pid = env.pid("bg.pid").await;
-    assert!(runs(pid));
+    assert!(witness.held().await.unwrap());
     let stopped = env.stop().await;
     assert!(
         stopped.summary.starts_with("stopped job 1"),
         "{}",
         stopped.summary
     );
-    assert!(gone(pid).await, "the adopted process outlived `stop`");
+    witness
+        .gone()
+        .await
+        .expect("the adopted process is gone with `stop`");
 }
 
 /// A job the user's stop killed has no result: `wait` says the stop ended it
@@ -89,29 +90,31 @@ async fn wait_after_a_stop_says_the_stop_ended_the_job_and_gives_no_older_result
 #[tokio::test]
 async fn an_ampersand_that_holds_the_pipes_is_a_job_not_a_hang() {
     let env = Env::new(20_000, 5_000, 60_000);
+    let (mut witness, script) = witnessed("sleep 300 & echo started").await;
     let began = Instant::now();
-    let out = env.bash("sleep 300 & echo $! > bg.pid; echo started").await;
+    let out = env.bash(&script).await;
     assert!(
         began.elapsed() < Duration::from_secs(10),
         "a held pipe is no reason to wait for the soft limit"
     );
     assert_eq!(data(&out).job, Some(1), "{out:?}");
     assert!(data(&out).output.contains("started"));
-    let pid = env.pid("bg.pid").await;
     env.stop().await;
-    assert!(gone(pid).await);
+    witness.gone().await.expect("stopped");
 }
 
 #[tokio::test]
 async fn a_helper_a_program_starts_for_itself_is_not_adopted() {
-    // `sh -c '… &'` is what a build tool does when it starts its daemon: the
+    // `bash -c '… &'` is what a build tool does when it starts its daemon: the
     // shell of the call exits and leaves a process in its group, and the line
     // never sent anything to the background itself.
     let env = Env::new(20_000, 5_000, 60_000);
+    let (mut helper, script) = witnessed(&format!(
+        "bash -c '{UNTIL_OVER} > /dev/null 2>&1 &'; echo built"
+    ))
+    .await;
     let began = Instant::now();
-    let out = env
-        .bash("sh -c 'sleep 300 > /dev/null 2>&1 & echo $! > helper.pid'; echo built")
-        .await;
+    let out = env.bash(&script).await;
     assert!(
         began.elapsed() < Duration::from_secs(10),
         "it returns at once"
@@ -130,19 +133,21 @@ async fn a_helper_a_program_starts_for_itself_is_not_adopted() {
     );
     assert!(env.board().running().is_none());
     // A helper that holds the pipes is let go the same way, at once.
-    let held = env
-        .bash("sh -c 'sleep 300 & echo $! > held.pid'; echo built-too")
-        .await;
+    let (mut holder, script) =
+        witnessed(&format!("bash -c '{UNTIL_OVER} &'; echo built-too")).await;
+    let held = env.bash(&script).await;
     assert_eq!(data(&held).job, None, "{held:?}");
     assert!(data(&held).output.contains("built-too"));
     assert!(env.board().running().is_none());
-    for name in ["helper.pid", "held.pid"] {
-        let pid = env.pid(name).await;
-        assert!(runs(pid), "what it started is left running");
-        let _ = std::process::Command::new("kill")
-            .arg(pid.to_string())
-            .status();
-        assert!(gone(pid).await);
+    for witness in [&mut helper, &mut holder] {
+        assert!(
+            witness.held().await.unwrap(),
+            "what it started is left running"
+        );
+    }
+    env.go("over");
+    for witness in [&mut helper, &mut holder] {
+        witness.gone().await.expect("it ended by itself");
     }
 }
 
@@ -151,9 +156,9 @@ async fn a_second_process_left_behind_is_said_to_be_untracked() {
     let env = Env::new(300, 150, 20_000);
     let first = env.bash("echo srv; sleep 300").await;
     assert_eq!(data(&first).job, Some(1), "{first:?}");
-    let second = env
-        .bash("(sleep 300) > /dev/null 2>&1 & echo $! > bg.pid; echo started")
-        .await;
+    let (mut stray, script) =
+        witnessed(&format!("({UNTIL_OVER}) > /dev/null 2>&1 & echo started")).await;
+    let second = env.bash(&script).await;
     let result = data(&second);
     assert_eq!(result.job, None);
     assert!(result.output.contains("started"));
@@ -163,14 +168,11 @@ async fn a_second_process_left_behind_is_said_to_be_untracked() {
         result.notes
     );
     assert_eq!(env.board().running().expect("job 1").id, 1);
-    let stray = env.pid("bg.pid").await;
     env.stop().await;
-    // Nothing tracks it, so it is still there: clean it up by hand.
-    assert!(runs(stray));
-    let _ = std::process::Command::new("kill")
-        .arg(stray.to_string())
-        .status();
-    assert!(gone(stray).await);
+    // Nothing tracks it, so it is still there, until it is told to end.
+    assert!(stray.held().await.unwrap());
+    env.go("over");
+    stray.gone().await.expect("it ended by itself");
 }
 
 #[tokio::test]
@@ -291,8 +293,9 @@ async fn an_ampersand_that_holds_the_pipes_while_a_job_runs_is_let_go_at_once() 
     let env = Env::new(20_000, 300, 60_000);
     let first = env.background("echo srv; sleep 300").await;
     assert_eq!(data(&first).job, Some(1), "{first:?}");
+    let (mut stray, script) = witnessed(&format!("{UNTIL_OVER} & echo started")).await;
     let began = Instant::now();
-    let out = env.bash("sleep 300 & echo $! > bg.pid; echo started").await;
+    let out = env.bash(&script).await;
     assert!(
         began.elapsed() < Duration::from_secs(10),
         "no job can be it, so nothing is waited for: {:?}",
@@ -308,22 +311,24 @@ async fn an_ampersand_that_holds_the_pipes_while_a_job_runs_is_let_go_at_once() 
         "{notes}"
     );
     assert_eq!(env.board().running().expect("job 1").id, 1);
-    let stray = env.pid("bg.pid").await;
     env.stop().await;
-    assert!(runs(stray), "nothing tracks it, so it was not killed");
-    let _ = std::process::Command::new("kill")
-        .arg(stray.to_string())
-        .status();
-    assert!(gone(stray).await);
+    assert!(
+        stray.held().await.unwrap(),
+        "nothing tracks it, so it was not killed"
+    );
+    env.go("over");
+    stray.gone().await.expect("it ended by itself");
 }
 
 #[tokio::test]
 async fn the_user_shell_says_it_has_no_jobs_for_what_it_left_running() {
     let env = Env::new(20_000, 20_000, 60_000);
+    let (mut stray, script) =
+        witnessed(&format!("({UNTIL_OVER}) > /dev/null 2>&1 & echo started")).await;
     let out = run_bash(
         &env.inner,
         &env.ctx,
-        "(sleep 300) > /dev/null 2>&1 & echo $! > bg.pid; echo started".to_string(),
+        script,
         BashCaller::Shell { timeout_secs: 30 },
     )
     .await;
@@ -335,11 +340,8 @@ async fn the_user_shell_says_it_has_no_jobs_for_what_it_left_running() {
             && !notes.contains("one job runs at a time"),
         "{notes}"
     );
-    let stray = env.pid("bg.pid").await;
-    let _ = std::process::Command::new("kill")
-        .arg(stray.to_string())
-        .status();
-    assert!(gone(stray).await);
+    env.go("over");
+    stray.gone().await.expect("it ended by itself");
 }
 
 #[tokio::test]
@@ -368,10 +370,7 @@ async fn a_job_whose_search_failed_gets_the_static_explanation_only() {
     let env = Env::new(300, 150, 20_000);
     // The search fails when the job is let go, with its stderr thrown away.
     let started = env
-        .bash(&format!(
-            "while [ ! -e {} ]; do sleep 0.05; done; grep -E 'eval(' -rn . 2>/dev/null | head",
-            env.path("go").display()
-        ))
+        .bash("while [ ! -e go ]; do sleep 0.05; done; grep -E 'eval(' -rn . 2>/dev/null | head")
         .await;
     assert_eq!(data(&started).job, Some(1), "{started:?}");
     env.go("go");

@@ -55,6 +55,8 @@ nix                = { workspace = true, features = ["user"] }
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
 tempfile = "3"
+# The `Witness`: a test's word that a command's processes are gone.
+capabilities-core = { path = "../../sdk/capabilities-core", features = ["test-support"] }
 # Captures the folded-tests log line in tests.
 tracing-subscriber = { workspace = true }
 

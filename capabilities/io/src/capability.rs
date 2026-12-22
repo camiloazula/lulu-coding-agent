@@ -165,12 +165,16 @@ impl Capability for LocalIo {
     }
 
     fn instructions(&self) -> Vec<Instruction> {
+        // Windows runs `bash` in Git Bash, which reads `\` as an escape.
+        let windows =
+            cfg!(windows).then_some((WorkflowStep::Test, include_str!("prompts/WINDOWS.md")));
         [
             (WorkflowStep::Inspect, include_str!("prompts/INSPECT.md")),
             (WorkflowStep::Modify, include_str!("prompts/MODIFY.md")),
             (WorkflowStep::Test, include_str!("prompts/TEST.md")),
         ]
         .into_iter()
+        .chain(windows)
         .flat_map(|(step, text)| Instruction::lines(step, text))
         .collect()
     }

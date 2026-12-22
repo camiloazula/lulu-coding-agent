@@ -337,6 +337,7 @@ impl ProjectSave {
                 global,
                 key_notices: Vec::new(),
                 export_notice: None,
+                machine_notices: Vec::new(),
             }),
             [skipped],
             "what the start says of it"

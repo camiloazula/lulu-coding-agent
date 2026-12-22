@@ -69,7 +69,9 @@ pub(crate) async fn boot(
     // whole slot such as web search off for itself, which is kept and said
     // once); each entry of the user's `projects:` the SDK cannot use; and
     // telemetry that was configured but cannot export this run.
+    // And what this machine cannot do for commands (Windows: no sandbox).
     let facts = agent::start_notices::StartFacts {
+        machine_notices: agent::start_notices::machine_notices(),
         folder: std::env::current_dir().unwrap_or_default(),
         global: global_cfg.clone(),
         merged: cfg.clone(),

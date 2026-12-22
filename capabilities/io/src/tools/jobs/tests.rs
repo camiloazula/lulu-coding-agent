@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use capabilities_core::jobs::{JobBoard, JobOrigin};
+use capabilities_core::witness::Witness;
 use capabilities_core::ToolCode;
 
 use super::*;
@@ -91,47 +92,18 @@ impl Env {
         }
         panic!("{count} job(s) never ended");
     }
-
-    /// The pid a command wrote to `name`, once it has.
-    async fn pid(&self, name: &str) -> i32 {
-        for _ in 0..200 {
-            if let Ok(text) = std::fs::read_to_string(self.path(name)) {
-                if let Ok(pid) = text.trim().parse() {
-                    return pid;
-                }
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-        panic!("{name} never got a pid");
-    }
 }
 
-/// Whether process `pid` runs: a zombie waiting to be reaped does not.
-fn runs(pid: i32) -> bool {
-    match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
-        Ok(stat) => {
-            stat.rsplit_once(')')
-                .and_then(|(_, rest)| rest.split_whitespace().next())
-                != Some("Z")
-        }
-        Err(_) => std::process::Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success()),
-    }
+/// A witness, and the script that opens its socket and then runs `command`.
+async fn witnessed(command: &str) -> (Witness, String) {
+    let witness = Witness::bind().await.expect("a port");
+    let script = format!("{}\n{command}", witness.line());
+    (witness, script)
 }
 
-/// Wait for `pid` to be gone, a few seconds at most.
-async fn gone(pid: i32) -> bool {
-    for _ in 0..200 {
-        if !runs(pid) {
-            return true;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    false
-}
+/// A loop that runs until the file `over` exists, for a process nothing tracks:
+/// the test ends it itself. It gives up by itself when a failed test never does.
+const UNTIL_OVER: &str = "for ((i = 0; i < 1200; i++)); do [ -f over ] && break; sleep 0.1; done";
 
 /// A command that runs until the file `trigger` exists in the workspace, and
 /// then writes `line`: what ends it is a step of the test, and no clock.

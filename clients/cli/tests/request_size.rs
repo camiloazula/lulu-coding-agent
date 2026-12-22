@@ -47,12 +47,13 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// The system message's bytes, with the workspace path as [`WORKSPACE`].
-const SYSTEM_BYTES: usize = 4_759;
+/// Windows adds the line that says `bash` is Git Bash there.
+const SYSTEM_BYTES: usize = 4_759 + if cfg!(windows) { 100 } else { 0 };
 /// The tool-search note's bytes, inside the system message: the hidden tools
 /// by name.
 const NOTE_BYTES: usize = 491;
 /// The `tools` array's bytes, as compact JSON: the advertised schemas.
-const TOOLS_BYTES: usize = 5_200;
+const TOOLS_BYTES: usize = 5_162;
 /// How far a part may move from its constant, either way, before this fails.
 const MARGIN_PERCENT: usize = 1;
 

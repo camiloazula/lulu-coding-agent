@@ -204,6 +204,10 @@ pub(crate) fn parse_trailer(stdout: &str) -> Trailer {
     }
 }
 
+/// How the shell says where it is. Git Bash's `pwd` says `/c/…`, which is no
+/// Windows path; its `pwd -W` says `C:/…`.
+const PWD: &str = if cfg!(windows) { "pwd -W" } else { "pwd" };
+
 /// The shell script that runs `command` and then reports where it ended and,
 /// for a shell that has them, the exit code of each stage of its last
 /// pipeline (`PIPESTATUS` in bash, `pipestatus` in zsh; a plain `sh` has
@@ -226,12 +230,12 @@ pub(crate) fn wrap_script(command: &str, flavor: ShellFlavor) -> String {
         Some(stages) => (
             format!("__rc__=$? __ps__=(\"{stages}\")"),
             format!(
-                "printf \"\\n{CWD_MARKER}%s\\n{PIPE_MARKER}\" \"$(pwd)\"\nprintf '%s ' \"${{__ps__[@]}}\"\nprintf '\\n'"
+                "printf \"\\n{CWD_MARKER}%s\\n{PIPE_MARKER}\" \"$({PWD})\"\nprintf '%s ' \"${{__ps__[@]}}\"\nprintf '\\n'"
             ),
         ),
         None => (
             "__rc__=$?".to_string(),
-            format!("printf \"\\n{CWD_MARKER}%s\\n\" \"$(pwd)\""),
+            format!("printf \"\\n{CWD_MARKER}%s\\n\" \"$({PWD})\""),
         ),
     };
     format!("{command}\n{read}\n{print}\nexit $__rc__")

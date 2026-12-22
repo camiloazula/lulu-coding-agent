@@ -626,3 +626,14 @@ fn the_sources_row_counts_its_folders() {
     );
 }
 mod warnings;
+
+#[test]
+fn the_shell_row_names_the_shell_or_says_how_to_get_one() {
+    let found = shell_row(Ok("C:/Git/bin/bash.exe".to_string()));
+    assert_eq!(found, StatusRow::new("shell", "C:/Git/bin/bash.exe"));
+    let missing = shell_row(Err(ShellProgramError::NoGitBash));
+    assert_eq!(
+        missing,
+        StatusRow::new("shell", ShellProgramError::NoGitBash.to_string())
+    );
+}

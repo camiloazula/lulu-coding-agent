@@ -35,6 +35,7 @@ fn facts(folder: &Path, global_cfg: Config, merged_cfg: Config) -> StartFacts {
         merged: merged_cfg,
         key_notices: vec!["a key notice".to_string()],
         export_notice: Some("telemetry cannot export".to_string()),
+        machine_notices: Vec::new(),
     }
 }
 
@@ -128,4 +129,24 @@ fn notices_come_out_clean() {
         clean(["one\ntwo\tthree\u{202E}".to_string()]),
         ["one\ntwo\tthree"]
     );
+}
+
+/// A machine with no shell says how to get one, and one with no sandbox says
+/// that commands run without it; after the rest.
+#[test]
+fn what_the_machine_cannot_do_is_said_last() {
+    assert_eq!(machine_words(None, true), Vec::<String>::new());
+    let words = machine_words(Some(ShellProgramError::NoGitBash), false);
+    assert_eq!(words.len(), 2, "{words:?}");
+    assert!(
+        words[0].starts_with("Commands cannot run: ") && words[0].contains("LULU_BASH"),
+        "{words:?}"
+    );
+    assert_eq!(words[1], crate::commands::sandbox::UNAVAILABLE);
+    let dir = tempfile::tempdir().expect("a temp folder");
+    let notices = gather(StartFacts {
+        machine_notices: words.clone(),
+        ..facts(dir.path(), Config::default(), Config::default())
+    });
+    assert_eq!(notices[2..], words[..]);
 }

@@ -395,6 +395,12 @@ impl Inner {
             // If the run is dropped (the whole turn is cancelled), reap the
             // shell instead of orphaning it; the run kills the rest.
             .kill_on_drop(true);
+        // `~` in the model's shell is the folder the gate and the file tools
+        // read `~` as; Git's wrapper would else make one from `HOMEDRIVE`.
+        #[cfg(windows)]
+        if let Some(home) = std::env::home_dir() {
+            process.env("HOME", home);
+        }
         // The child inherits lulu's environment for PATH, HOME, locale and
         // the like — but not the provider/search credentials, which a
         // model-written `env` or `printenv` would otherwise read straight
