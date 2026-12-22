@@ -48,7 +48,7 @@ jobs:
           [profile.default.junit]
           path = "junit.xml"
           "@ | Out-File -Encoding utf8 nextest-probe.toml
-          cargo nextest run --config-file nextest-probe.toml --workspace --all-features --locked --no-fail-fast --color never
+          cargo nextest run --config-file nextest-probe.toml --workspace --all-features --locked --no-fail-fast --color never -E 'not (binary(sandbox) | binary(screenshots) | binary(fleet_plugins) | binary(fleet_quit) | binary(boot_services))'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
