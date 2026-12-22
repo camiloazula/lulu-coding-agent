@@ -32,6 +32,11 @@ impl Heard {
     }
 }
 
+/// `path` as a word of a script: with `/`, which Git Bash reads too, quoted.
+fn word(path: &std::path::Path) -> String {
+    format!("'{}'", path.display().to_string().replace('\\', "/"))
+}
+
 async fn until(what: &str, mut ready: impl FnMut() -> bool) {
     for _ in 0..500 {
         if ready() {
@@ -47,7 +52,7 @@ async fn an_attached_sink_gets_what_was_written_from_its_mark_and_then_what_come
     let dir = tempfile::tempdir().unwrap();
     let (go, then) = (dir.path().join("go"), dir.path().join("then"));
     let wait_for =
-        |file: &std::path::Path| format!("while [ ! -e {} ]; do sleep 0.02; done", file.display());
+        |file: &std::path::Path| format!("while [ ! -e {} ]; do sleep 0.02; done", word(file));
     let run = start(&format!(
         "echo one; {}; echo oops >&2; {}; echo two",
         wait_for(&go),
@@ -80,7 +85,7 @@ async fn an_attached_sink_is_given_what_the_mark_leaves_out_at_once() {
     let hold = dir.path().join("hold");
     let run = start(&format!(
         "echo one; echo oops >&2; while [ ! -e {} ]; do sleep 0.02; done",
-        hold.display()
+        word(&hold)
     ));
     until("both are kept", || {
         run.output().stdout == b"one\n" && run.output().stderr == b"oops\n"
@@ -131,7 +136,7 @@ async fn a_detached_sink_is_finished_and_hears_no_more() {
     let go = dir.path().join("go");
     let run = start(&format!(
         "while [ ! -e {go} ]; do sleep 0.02; done; echo late",
-        go = go.display()
+        go = word(&go)
     ));
     let heard = Heard::default();
     run.attach(Box::new(heard.clone()), Cursor::default());

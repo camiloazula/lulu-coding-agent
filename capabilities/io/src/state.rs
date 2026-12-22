@@ -10,7 +10,7 @@ use std::sync::RwLock;
 use std::time::Duration;
 
 use capabilities_core::jobs::{JobBoard, JobOrigin, Output, Phase, ShellProcess, Sink};
-use capabilities_core::process::{own_process_group, process_group_id};
+use capabilities_core::process::{spawn_group_leader, spawn_grouped};
 use capabilities_core::sandbox::Refusal;
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{CapabilityContext, ShellFlavor, ShellLine};
@@ -410,16 +410,14 @@ impl Inner {
                 }
             }
         }
-        // Put the shell in its own process group so a kill can signal the
-        // entire tree — backgrounded children included — not just the shell.
-        // The launcher makes its own (`setsid`, which a group leader may not
-        // call), whose group is its pid all the same.
-        if !sandboxed {
-            own_process_group(&mut process);
-        }
-
-        let child = process.spawn().map_err(SandboxError::Io)?;
-        let group = process_group_id(&child);
+        // Put the shell in a group of its own so a kill reaches the entire
+        // tree, backgrounded children included. The launcher makes its own.
+        let spawn = if sandboxed {
+            spawn_group_leader
+        } else {
+            spawn_grouped
+        };
+        let (child, group) = spawn(&mut process).map_err(SandboxError::Io)?;
         // A call run by the run loop also reports the lines as they come
         // (`ToolProgress`); the result stays the one record of them.
         let sink = ctx

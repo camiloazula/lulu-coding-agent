@@ -28,7 +28,7 @@ use std::time::Duration;
 
 use capabilities_core::plugin_wire::{DescribeReply, HookPoint, HookRequest};
 use capabilities_core::process::{
-    own_process_group, process_group_id, terminate_and_reap, KillGroupOnDrop,
+    spawn_group_leader, spawn_grouped, terminate_and_reap, KillGroupOnDrop, ProcessGroup,
 };
 use capabilities_core::program_path::{program_file, program_to_start};
 use serde::de::DeserializeOwned;
@@ -304,11 +304,6 @@ fn prepare(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    // The launcher leads a session of its own (`setsid`, which a group
-    // leader may not call), whose group is its pid all the same.
-    if launch.is_none() {
-        own_process_group(&mut command);
-    }
     for name in scrubbed_names(std::env::vars_os().map(|(name, _)| name), &ctx.secret_env) {
         command.env_remove(name);
     }
@@ -499,6 +494,20 @@ async fn converse(child: &mut Child, line: String) -> Result<Vec<u8>, Reason> {
     }
 }
 
+/// Spawn the hook's `command` in a group of its own. The launcher leads a
+/// session of its own (`setsid`, which a group leader may not call), whose
+/// group is its pid all the same.
+fn spawn_hook(
+    command: &mut Command,
+    launch: Option<&Launch>,
+) -> std::io::Result<(Child, Option<ProcessGroup>)> {
+    if launch.is_some() {
+        spawn_group_leader(command)
+    } else {
+        spawn_grouped(command)
+    }
+}
+
 /// Start `prepared`, drain its stderr, and run the conversation under
 /// `timeout`. When this returns, or is dropped, the child and every process
 /// it started are dead, and the child is reaped.
@@ -513,17 +522,16 @@ async fn run_conversation<R: DeserializeOwned>(
         line,
         launch,
     } = prepared;
-    let mut child = match command.spawn() {
-        Ok(child) => child,
+    let (mut child, group) = match spawn_hook(&mut command, launch.as_ref()) {
+        Ok(spawned) => spawned,
         Err(error) => {
             tracing::debug!(plugin = %ctx.plugin, hook = %method, "spawn failed: {error}");
             return HookOutcome::Failed(Reason::Spawn);
         }
     };
-    let group = process_group_id(&child);
     // A dropped run (a cancelled turn) kills the group too; `kill_on_drop`
     // ends the child itself.
-    let mut guard = KillGroupOnDrop::new(group);
+    let mut guard = KillGroupOnDrop::new(group.clone());
     if let Some(stderr) = child.stderr.take() {
         tokio::spawn(drain_to_log(
             stderr,
@@ -541,7 +549,7 @@ async fn run_conversation<R: DeserializeOwned>(
     // group is signalled by an id the system could in theory hand out again;
     // it does not while any process of the group lives, and a new group
     // leader would need that very id within these microseconds.
-    terminate_and_reap(&mut child, group).await;
+    terminate_and_reap(&mut child, group.as_ref()).await;
     guard.disarm();
     match result {
         Ok(stdout) => validate(&stdout),

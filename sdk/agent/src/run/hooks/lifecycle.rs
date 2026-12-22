@@ -170,7 +170,7 @@ mod tests {
     use std::sync::Arc;
 
     use capabilities_core::jobs::{JobBoard, JobOrigin, ShellProcess};
-    use capabilities_core::process::{own_process_group, process_group_id};
+    use capabilities_core::process::spawn_grouped;
     use capabilities_core::Capability;
 
     use super::*;
@@ -185,7 +185,8 @@ mod tests {
 
     /// A context whose run started a job that runs until it is killed.
     fn with_job(run_id: &str) -> (CapabilityContext, ShellProcess) {
-        let mut command = tokio::process::Command::new("sh");
+        let shell = capabilities_core::shell_program().expect("a shell");
+        let mut command = tokio::process::Command::new(shell);
         command
             .arg("-c")
             .arg("sleep 300")
@@ -193,9 +194,7 @@ mod tests {
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .kill_on_drop(true);
-        own_process_group(&mut command);
-        let child = command.spawn().expect("sh starts");
-        let group = process_group_id(&child);
+        let (child, group) = spawn_grouped(&mut command).expect("the shell starts");
         let run = ShellProcess::spawn(child, group, None);
         let mut ctx = CapabilityContext::detached();
         ctx.run.id = Arc::from(run_id);

@@ -12,6 +12,10 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+# `test-support` passes on `shell-jobs`'s `Witness` to the tests above.
+[features]
+test-support = ["shell-jobs/test-support"]
+
 [dependencies]
 integrations      = { path = "../integrations" }
 context-store     = { path = "../context-store" }

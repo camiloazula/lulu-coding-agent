@@ -235,6 +235,7 @@ Linux and x86_64 Windows), a superset of what any one build links. Written by
 | multiversion_no_op | 1.0.0 | Apache-2.0 OR MIT |
 | new_debug_unreachable | 1.0.6 | MIT |
 | nix | 0.31.3 | MIT |
+| nix | 0.32.0 | MIT |
 | nono | 0.81.0 | Apache-2.0 |
 | nu-ansi-term | 0.50.3 | MIT |
 | num | 0.4.3 | MIT OR Apache-2.0 |
@@ -286,6 +287,7 @@ Linux and x86_64 Windows), a superset of what any one build links. Written by
 | proc-macro-crate | 3.5.0 | MIT OR Apache-2.0 |
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
 | process-wrap | 10.0.1 | Apache-2.0 OR MIT |
+| process-wrap | 11.1.0 | Apache-2.0 OR MIT |
 | prost | 0.14.4 | Apache-2.0 |
 | prost-derive | 0.14.4 | Apache-2.0 |
 | psl | 2.1.238 | MIT OR Apache-2.0 |
@@ -387,7 +389,9 @@ Linux and x86_64 Windows), a superset of what any one build links. Written by
 | tendril | 0.5.1 | MIT OR Apache-2.0 |
 | terminal_size | 0.4.4 | MIT OR Apache-2.0 |
 | textwrap | 0.16.4 | MIT |
+| thiserror | 1.0.69 | MIT OR Apache-2.0 |
 | thiserror | 2.0.21 | MIT OR Apache-2.0 |
+| thiserror-impl | 1.0.69 | MIT OR Apache-2.0 |
 | thiserror-impl | 2.0.21 | MIT OR Apache-2.0 |
 | thread_local | 1.1.10 | MIT OR Apache-2.0 |
 | time | 0.3.55 | MIT OR Apache-2.0 |
@@ -469,24 +473,38 @@ Linux and x86_64 Windows), a superset of what any one build links. Written by
 | want | 0.3.1 | MIT |
 | web_atoms | 0.2.6 | MIT OR Apache-2.0 |
 | webpki-roots | 1.0.10 | CDLA-Permissive-2.0 |
+| win32job | 2.1.0 | MIT OR Apache-2.0 |
 | winapi | 0.3.9 | MIT OR Apache-2.0 |
 | winapi-util | 0.1.11 | Unlicense OR MIT |
 | windows | 0.62.2 | MIT OR Apache-2.0 |
+| windows | 0.101.0 | MIT OR Apache-2.0 |
 | windows-collections | 0.3.2 | MIT OR Apache-2.0 |
+| windows-collections | 0.101.0 | MIT OR Apache-2.0 |
 | windows-core | 0.62.2 | MIT OR Apache-2.0 |
+| windows-core | 0.101.0 | MIT OR Apache-2.0 |
 | windows-future | 0.3.2 | MIT OR Apache-2.0 |
+| windows-future | 0.101.0 | MIT OR Apache-2.0 |
 | windows-implement | 0.60.2 | MIT OR Apache-2.0 |
+| windows-implement | 0.101.0 | MIT OR Apache-2.0 |
 | windows-interface | 0.59.3 | MIT OR Apache-2.0 |
+| windows-interface | 0.101.0 | MIT OR Apache-2.0 |
 | windows-link | 0.2.1 | MIT OR Apache-2.0 |
+| windows-link | 0.101.0 | MIT OR Apache-2.0 |
 | windows-native-keyring-store | 1.1.0 | MIT OR Apache-2.0 |
 | windows-numerics | 0.3.1 | MIT OR Apache-2.0 |
+| windows-numerics | 0.101.0 | MIT OR Apache-2.0 |
+| windows-reference | 0.101.0 | MIT OR Apache-2.0 |
 | windows-registry | 0.6.1 | MIT OR Apache-2.0 |
 | windows-result | 0.4.1 | MIT OR Apache-2.0 |
+| windows-result | 0.101.0 | MIT OR Apache-2.0 |
 | windows-strings | 0.5.1 | MIT OR Apache-2.0 |
+| windows-strings | 0.101.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.60.2 | MIT OR Apache-2.0 |
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 |
 | windows-targets | 0.53.5 | MIT OR Apache-2.0 |
 | windows-threading | 0.2.1 | MIT OR Apache-2.0 |
+| windows-threading | 0.101.0 | MIT OR Apache-2.0 |
+| windows-time | 0.101.0 | MIT OR Apache-2.0 |
 | windows_x86_64_gnu | 0.53.1 | MIT OR Apache-2.0 |
 | windows_x86_64_msvc | 0.53.1 | MIT OR Apache-2.0 |
 | winnow | 1.0.4 | MIT |
@@ -7075,20 +7093,33 @@ Used by:
 - tree-sitter-md 0.5.3
 - tree-sitter-ruby 0.23.1
 - tree-sitter-typescript 0.23.2
+- windows-collections 0.101.0
 - windows-collections 0.3.2
+- windows-core 0.101.0
 - windows-core 0.62.2
+- windows-future 0.101.0
 - windows-future 0.3.2
+- windows-implement 0.101.0
 - windows-implement 0.60.2
+- windows-interface 0.101.0
 - windows-interface 0.59.3
+- windows-link 0.101.0
 - windows-link 0.2.1
+- windows-numerics 0.101.0
 - windows-numerics 0.3.1
+- windows-reference 0.101.0
 - windows-registry 0.6.1
+- windows-result 0.101.0
 - windows-result 0.4.1
+- windows-strings 0.101.0
 - windows-strings 0.5.1
 - windows-sys 0.60.2
 - windows-sys 0.61.2
 - windows-targets 0.53.5
+- windows-threading 0.101.0
 - windows-threading 0.2.1
+- windows-time 0.101.0
+- windows 0.101.0
 - windows 0.62.2
 - windows_x86_64_gnu 0.53.1
 - windows_x86_64_msvc 0.53.1
@@ -7428,6 +7459,7 @@ Used by:
 - proc-macro-crate 3.5.0
 - proc-macro2 1.0.107
 - process-wrap 10.0.1
+- process-wrap 11.1.0
 - quote 1.0.47
 - ref-cast-impl 1.0.27
 - ref-cast 1.0.27
@@ -7442,7 +7474,9 @@ Used by:
 - serde_repr 0.1.21
 - syn 2.0.119
 - syn 3.0.6
+- thiserror-impl 1.0.69
 - thiserror-impl 2.0.21
+- thiserror 1.0.69
 - thiserror 2.0.21
 - unicode-ident 1.0.26
 - unsafe-libyaml-norway 0.2.15
@@ -7511,6 +7545,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 - allocator-api2 0.2.21
+- win32job 2.1.0
 
 ```text
 Permission is hereby granted, free of charge, to any
@@ -7915,6 +7950,7 @@ THE SOFTWARE.
 
 Used by:
 - nix 0.31.3
+- nix 0.32.0
 
 ```text
 The MIT License (MIT)

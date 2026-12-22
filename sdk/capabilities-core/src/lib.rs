@@ -86,6 +86,8 @@ pub use setting::{
 };
 pub use shell::{shell_cwd, shell_cwd_now, Shell};
 pub use shell_jobs::shell_program::{shell_program, ShellFlavor, ShellProgramError};
+#[cfg(feature = "test-support")]
+pub use shell_jobs::witness;
 pub use shell_jobs::{jobs, process, program_path};
 pub use shell_syntax::{
     classify_shell_line, first_shell_command, head_cuts, is_shell_inspection_command,

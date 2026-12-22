@@ -267,14 +267,15 @@ async fn reading_the_jobs_log_with_the_read_tool_is_held_and_sent_to_wait() {
 /// cancellation settles.
 #[tokio::test]
 async fn stopping_a_turn_ends_the_job_it_started() {
-    use capabilities_core::process::group_alive;
+    use capabilities_core::witness::Witness;
     let (dir, ctx) = workspace(&[]);
     set_session_mode(&ctx, Mode::Bypass);
-    // The shell leads its group: `$$` is the group's id. The background
-    // grace is 2 s, so the stop is made on the second request, which hangs.
-    let job = "echo $$ > group; sleep 300 & sleep 300";
+    // All the shell starts holds the witness's socket. The background grace
+    // is 2 s, so the stop is made on the second request, which hangs.
+    let mut witness = Witness::bind().await.expect("a port");
+    let job = format!("{}; sleep 300 & sleep 300", witness.line());
     let model = ScriptedModel::new(vec![
-        call_turn("b1", "bash", &background(job)),
+        call_turn("b1", "bash", &background(&job)),
         text_turn("never streamed"),
     ])
     .hanging(&[1]);
@@ -291,12 +292,7 @@ async fn stopping_a_turn_ends_the_job_it_started() {
             None => panic!("the run ended before the job started"),
         }
     }
-    let group: i32 = std::fs::read_to_string(dir.path().join("group"))
-        .expect("the job wrote its group")
-        .trim()
-        .parse()
-        .expect("a group id");
-    assert!(group_alive(group), "the job runs");
+    assert!(witness.held().await.expect("it connected"), "the job runs");
     let board = JobBoard::existing(&ctx.session.state).expect("a board");
     assert!(board.running().is_some());
 
@@ -305,13 +301,7 @@ async fn stopping_a_turn_ends_the_job_it_started() {
     ctx.cleanup_tracker().wait().await;
 
     assert!(board.running().is_none(), "the job ended with its turn");
-    for _ in 0..200 {
-        if !group_alive(group) {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-    assert!(!group_alive(group), "its whole group is gone");
+    witness.gone().await.expect("its whole group is gone");
     let news = board.take_news(&["any".to_string()]);
     assert!(
         news.own.is_empty() && news.other.is_empty(),

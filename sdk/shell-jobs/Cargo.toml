@@ -12,6 +12,11 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+# `test-support` gives the tests of the crates above the `Witness`. A crate
+# turns it on in its `[dev-dependencies]` only.
+[features]
+test-support = []
+
 [dependencies]
 session-state = { path = "../session-state" }
 thiserror     = { workspace = true }
@@ -19,6 +24,11 @@ tokio         = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 nix = { workspace = true }
+
+# A command's processes are a job object, joined before the command runs.
+[target.'cfg(windows)'.dependencies]
+process-wrap = { version = "11.1", default-features = false, features = ["creation-flags", "tokio1"] }
+win32job     = "2.1"
 
 [dev-dependencies]
 tempfile = "3"
