@@ -333,7 +333,7 @@ fn a_target_inside_the_workspace_is_never_scratch() {
     }
     // With no workspace known, nothing is inside it: the same line is
     // scratch, which is why callers pass the roots.
-    let inside = format!("ls > {}/main.c", given.display());
+    let inside = format!("ls > {}/main.c", in_line(&given));
     assert!(!super::shell_line_writes_file(&inside, ShellScope::NONE));
     // A shell in a scratch folder that is not the workspace: a relative
     // target is scratch.
