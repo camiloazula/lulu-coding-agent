@@ -3,7 +3,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::{
-    open_or_create_nofollow, open_read_nofollow, reject_symlink, set_nofollow, set_private_mode,
+    open_nofollow, open_or_create_nofollow, open_read_nofollow, reject_symlink, set_nofollow,
+    set_private_mode,
 };
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -33,9 +34,8 @@ fn open_append_nofollow(path: &Path) -> std::io::Result<std::fs::File> {
     reject_symlink(path, "jsonl")?;
     let mut options = std::fs::OpenOptions::new();
     options.create(true).read(true).append(true);
-    set_nofollow(&mut options);
     set_private_mode(&mut options);
-    let file = options.open(path)?;
+    let file = open_nofollow(path, options)?;
     if !file.metadata()?.is_file() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,

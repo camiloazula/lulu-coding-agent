@@ -190,3 +190,23 @@ fn spill_files_are_owner_only_but_source_files_keep_umask_default() {
         "source-tree writes must not be narrowed to owner-only"
     );
 }
+
+/// A `OneDrive` file or a deduplicated one is a reparse point and no link: its
+/// content is not behind a handle opened as itself.
+#[test]
+fn only_a_reparse_point_that_is_no_link_is_opened_again() {
+    const ARCHIVE: u32 = 0x0020;
+    const REPARSE_POINT: u32 = 0x0400;
+    assert!(content_is_elsewhere(ARCHIVE | REPARSE_POINT, false));
+    assert!(!content_is_elsewhere(REPARSE_POINT, true));
+    assert!(!content_is_elsewhere(ARCHIVE, false));
+}
+
+#[test]
+fn a_file_written_over_holds_the_new_content_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("spill.txt");
+    write_file_nofollow(&file, b"a longer first content", "test").unwrap();
+    write_file_nofollow(&file, b"short", "test").unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"short");
+}

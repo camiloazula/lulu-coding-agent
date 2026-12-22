@@ -12797,6 +12797,7 @@ dependencies = [
  "ignore",
  "libc",
  "model",
+ "same-file",
  "tempfile",
  "tokio",
 ]

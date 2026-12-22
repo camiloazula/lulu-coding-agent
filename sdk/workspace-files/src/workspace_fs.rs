@@ -192,6 +192,56 @@ pub fn set_nofollow(options: &mut std::fs::OpenOptions) {
     }
 }
 
+/// Open `path` with `options`, never following a link that is its last part.
+///
+/// On Windows the flag that does so ([`set_nofollow`]) also opens any other
+/// reparse point as itself: a file `OneDrive` keeps in the cloud, or one NTFS
+/// deduplicated, whose content is not behind that handle. Such a file is
+/// opened again as any program opens it, and taken only if it is the file the
+/// first handle is on. `options` must not truncate: the file is not known to be
+/// the right one until this returns.
+fn open_nofollow(path: &Path, mut options: std::fs::OpenOptions) -> std::io::Result<std::fs::File> {
+    #[cfg(windows)]
+    let followed = {
+        let mut followed = options.clone();
+        followed.create(false).create_new(false);
+        followed
+    };
+    set_nofollow(&mut options);
+    let file = options.open(path)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+
+        let metadata = file.metadata()?;
+        if content_is_elsewhere(
+            metadata.file_attributes(),
+            metadata.file_type().is_symlink(),
+        ) {
+            let through = followed.open(path)?;
+            if same_file::Handle::from_file(through.try_clone()?)?
+                != same_file::Handle::from_file(file)?
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    format!("workspace target changed while opened: {}", path.display()),
+                ));
+            }
+            return Ok(through);
+        }
+    }
+    Ok(file)
+}
+
+/// Whether a handle opened as itself, with these Windows `attributes`, holds
+/// less than the file: a reparse point (`0x400`) that is not a link (a symlink
+/// or a junction, which `is_link` says).
+#[cfg(any(windows, test))]
+const fn content_is_elsewhere(attributes: u32, is_link: bool) -> bool {
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+    attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 && !is_link
+}
+
 /// Open an absolute file path for reading, without following a symlink
 /// final component.
 pub fn open_read_nofollow(path: &Path) -> std::io::Result<std::fs::File> {
@@ -215,11 +265,10 @@ pub fn open_or_create_nofollow(path: &Path) -> std::io::Result<std::fs::File> {
 /// only as a regular file.
 fn open_regular_nofollow(
     path: &Path,
-    mut options: std::fs::OpenOptions,
+    options: std::fs::OpenOptions,
 ) -> std::io::Result<std::fs::File> {
     reject_symlink(path, "workspace")?;
-    set_nofollow(&mut options);
-    let file = options.open(path)?;
+    let file = open_nofollow(path, options)?;
     if !file.metadata()?.is_file() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
@@ -420,16 +469,16 @@ pub fn write_file_nofollow(path: &Path, content: &[u8], label: &str) -> std::io:
 
     reject_symlink(path, label)?;
     let mut options = std::fs::OpenOptions::new();
-    options.create(true).write(true).truncate(true);
-    set_nofollow(&mut options);
+    options.create(true).write(true).truncate(false);
     set_private_mode(&mut options);
-    let mut file = options.open(path)?;
+    let mut file = open_nofollow(path, options)?;
     if !file.metadata()?.is_file() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             format!("{label} target is not a regular file"),
         ));
     }
+    file.set_len(0)?;
     file.write_all(content)
 }
 
