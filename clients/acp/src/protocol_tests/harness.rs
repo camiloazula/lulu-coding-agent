@@ -107,8 +107,11 @@ pub(super) async fn run_registered<R: Send + 'static>(
     let (updates_sink, requests_sink) = (client.clone(), client.clone());
     let (terminal_create, terminal_wait) = (client.clone(), client.clone());
     let (terminal_kill, terminal_release) = (client.clone(), client);
+    // A hung scenario fails. 30 s is the floor for a limit a test stays
+    // inside: one over a real repository starts some twenty `git` processes,
+    // which a loaded Windows runner is slow at.
     let result = tokio::time::timeout(
-        Duration::from_secs(10),
+        Duration::from_secs(30),
         Client
             .builder()
             .on_receive_notification(

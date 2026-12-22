@@ -137,10 +137,14 @@ async fn a_local_shell_run_is_in_the_folder_it_is_given() {
             std::process::id()
         ));
         std::fs::create_dir_all(&folder).unwrap();
-        let (status, _, text) = local_shell("pwd", &folder, agent::shell::TIMEOUT).await;
+        // Git Bash's `pwd` names its own mount (`/tmp/…`); `-W` names the
+        // Windows folder.
+        let line = if cfg!(windows) { "pwd -W" } else { "pwd" };
+        let (status, _, text) = local_shell(line, &folder, agent::shell::TIMEOUT).await;
         let wanted = dunce::canonicalize(&folder).unwrap();
-        std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(status, ToolCallStatus::Completed, "{text}");
-        assert_eq!(text, wanted.to_string_lossy());
+        let ran_in = dunce::canonicalize(&text).expect("a folder");
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert_eq!(ran_in, wanted, "{text}");
     }
 }

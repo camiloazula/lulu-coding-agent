@@ -82,10 +82,13 @@ async fn skills_forms_save_the_switch_and_refuse_another_agents_skill() {
         "one rebuild a change, none for a kept skill"
     );
     let saved = std::fs::read_to_string(&config_file).expect("the switch is saved");
-    assert!(
-        saved.contains("off:") && saved.contains(".agents/skills/theirs"),
-        "{saved}"
-    );
+    // The switch is kept by the skill's folder, spelled as the platform
+    // spells it.
+    let switched_off = saved.lines().any(|line| {
+        let entry = line.trim().trim_start_matches("- ");
+        Path::new(entry.trim_matches(['\'', '"'])).ends_with(".agents/skills/theirs")
+    });
+    assert!(saved.contains("off:") && switched_off, "{saved}");
     assert!(harness
         .dir
         .0

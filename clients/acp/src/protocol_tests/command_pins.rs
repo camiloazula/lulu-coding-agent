@@ -4,6 +4,8 @@
 //! text and the updates that follow it, in order.
 
 use super::*;
+use agent::capabilities_core::sandbox::PLATFORM_HAS_SANDBOX;
+use agent::commands::sandbox::UNAVAILABLE;
 
 /// A session saved before the command runs, for the commands that load or
 /// delete one.
@@ -206,7 +208,32 @@ async fn every_builtin_answers_its_text_and_follow_ups_in_order() {
     for (line, decision, saved) in LINES {
         seen.push_str(&answered(line, decision, *saved).await);
     }
-    assert_eq!(seen, BUILTINS);
+    assert_eq!(seen, builtins());
+}
+
+/// [`BUILTINS`] as this platform says it: with no OS sandbox (Windows),
+/// `/sandbox` answers only that, and the security page's sandbox group says it.
+fn builtins() -> String {
+    if PLATFORM_HAS_SANDBOX {
+        return BUILTINS.to_string();
+    }
+    let pinned: Vec<String> = BUILTINS
+        .split_inclusive('\n')
+        .scan(false, |sandbox, line| {
+            if line.starts_with("> ") {
+                *sandbox = line.starts_with("> /sandbox ");
+            }
+            Some(if *sandbox && line.starts_with('{') {
+                format!(
+                    "{{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{{\"type\":\"text\",\
+                     \"text\":\"{UNAVAILABLE}\"}},\"messageId\":\"lulu-message-1\"}}\n"
+                )
+            } else {
+                line.replace("In force: <platform>", UNAVAILABLE)
+            })
+        })
+        .collect();
+    pinned.concat()
 }
 
 const BUILTINS: &str = r##"> /keys (allow)
