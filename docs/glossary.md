@@ -9,9 +9,8 @@ cites is counted too (`clients/cli/tests/code_standard/glossary.rs`).
 
 **agent**: the loop that drives a model through tools: `Agent` takes ops and
 sends events (`sdk/agent/src/op_loop.rs`); built, it is an `AgentBundle`.
-Also used for: lulu as a whole (`GUIDELINES.md`, its opening paragraph); the
-other coding agents, the products (`README.md` "Why"); `Profile`, an agent
-convention (`sdk/config/src/schema/profile.rs`).
+Also used for: lulu as a whole (`GUIDELINES.md`, its opening paragraph);
+`Profile`, an agent convention (`sdk/config/src/schema/profile.rs`).
 
 **approval**: a person's decision on one tool call, asked while the run waits:
 `ApprovalProvider` asks and `ApprovalDecision` answers
