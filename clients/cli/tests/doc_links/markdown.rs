@@ -254,20 +254,17 @@ pub(super) fn heading_text(line: &str) -> Option<&str> {
     )
 }
 
-/// A Markdown file's headings and every anchor that reaches into it.
+/// Every anchor that reaches into a Markdown file.
 pub(super) struct Page {
-    pub(super) headings: Vec<String>,
     pub(super) anchors: HashSet<String>,
 }
 
 pub(super) fn page(path: &Path) -> Page {
     let text = read(path);
-    let mut headings = Vec::new();
     let mut anchors = HashSet::new();
     let mut seen: HashMap<String, usize> = HashMap::new();
     for (_, line) in prose_lines(&text) {
         if let Some(heading) = heading_text(line) {
-            headings.push(heading.to_string());
             let base = slug(heading);
             let count = seen.entry(base.clone()).or_insert(0);
             anchors.insert(if *count == 0 {
@@ -285,7 +282,7 @@ pub(super) fn page(path: &Path) -> Page {
             }
         }
     }
-    Page { headings, anchors }
+    Page { anchors }
 }
 
 /// `%20` and its kind, undone.
