@@ -290,6 +290,11 @@ fn a_share_or_a_device_is_told_from_a_drive_by_its_spelling() {
         r"\\.\pipe\x",
         r"\\.\UNC\server\share",
         r"\??\UNC\server\share",
+        "//?/C:/x",
+        "//?/C:/../UNC/server/share/x",
+        r"\\?\C:\..\UNC\server\share",
+        r"\\?\C:\a/../../UNC/server/share",
+        r"\\?\C:",
     ] {
         assert!(is_share_or_device(place), "{place}");
     }
@@ -297,7 +302,7 @@ fn a_share_or_a_device_is_told_from_a_drive_by_its_spelling() {
         r"C:\x",
         "C:/x",
         r"\\?\C:\x",
-        "//?/C:/x",
+        r"\\?\c:\a..b\..x",
         r"\x",
         "/tmp/x",
         "a//b",

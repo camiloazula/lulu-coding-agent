@@ -48,14 +48,16 @@ pub(super) fn is_device(target: &str) -> bool {
 
 /// Whether `place` is spelled as Windows spells a network share or a device:
 /// two separators first (`\\server\share`, `//server/share`, `\\?\UNC\…`,
-/// `\\.\…`), or `\??\`. A drive's long spelling (`\\?\C:\…`) is a drive.
+/// `\\.\…`), or `\??\`. A drive's long spelling is a drive only as Windows
+/// takes it unchanged, `\\?\C:\…` with no `..`: any other is normalized first,
+/// and `//?/C:/../UNC/server/share` is then a share.
 #[must_use]
 pub fn is_share_or_device(place: &str) -> bool {
     let separator = |byte: &u8| matches!(byte, b'/' | b'\\');
     let drive = matches!(
         place.as_bytes(),
-        [_, _, b'?', third, letter, b':', ..] if separator(third) && letter.is_ascii_alphabetic()
-    );
+        [b'\\', b'\\', b'?', b'\\', letter, b':', b'\\', ..] if letter.is_ascii_alphabetic()
+    ) && !place.split(['/', '\\']).any(|part| part == "..");
     let two =
         matches!(place.as_bytes(), [first, second, ..] if separator(first) && separator(second));
     (two && !drive) || place.starts_with(r"\??\")
