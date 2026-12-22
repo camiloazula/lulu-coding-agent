@@ -60,9 +60,8 @@ impl TurnView<'_> {
     /// work, each text block apart by a blank line. Narration before a step
     /// is not the answer, and a thought after the last step is no text. A
     /// turn that stopped short ([`Block::Incomplete`]) has none: what it
-    /// wrote last was the model saying what it would do, its narration
-    /// (narration, not an answer). A turn that failed, was stopped or lost its agent
-    /// keeps what it had written after its last step: the start of an
+    /// wrote last was the model saying what it would do: narration,
+    /// not an answer. A turn that failed, was stopped or lost its agent keeps what it had written after its last step: the start of an
     /// answer, as the person read it stream.
     #[must_use]
     pub fn answer(&self) -> String {
@@ -80,8 +79,8 @@ impl TurnView<'_> {
     }
 
     /// The turn's work: everything between your message and its answer, the
-    /// thoughts, steps and narration, a thought after the last step included
-    /// (what folds away). Empty for a turn that ran no step: its
+    /// thoughts, steps and narration, a thought after the last step included.
+    /// Empty for a turn that ran no step: its
     /// thoughts and text are what it says, not work.
     #[must_use]
     pub fn work_blocks(&self) -> &[&Block] {

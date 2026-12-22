@@ -141,8 +141,10 @@ The limits:
   `~/.cache`, and on macOS `~/Library/Caches` and `~/Library/Logs`). A command
   could change a cached source that a later build in your own terminal runs.
 - **With the network on, a command reaches local sockets**: a Docker daemon, a
-  tmux server, `ssh-agent`. Those can start programs outside the sandbox. Turn
-  the network off for a repository you do not trust.
+  tmux server, `ssh-agent`. Those can start programs outside the sandbox. On
+  macOS, turning the network off closes these too. On Linux it does not: it
+  blocks TCP, but Unix sockets stay reachable, and so does UDP where Landlock
+  does the filtering (kernel 6.7 or later).
 - **Programs that start others for you** are refused on macOS for Launch
   Services (`open`) and Apple Events (`osascript`). Other system services stay
   reachable.
@@ -152,6 +154,7 @@ The limits:
   the writable folders is not refused.
 - **A command you approve** because it writes or deletes outside the workspace
   may write the paths named in the question, for that one run.
+  On Linux, approving a file that does not exist yet opens the folder it goes in.
 
 macOS uses Seatbelt and Linux uses Landlock (kernel 5.13 or later). Windows has
 no sandbox: commands run without one, whatever the settings say.
@@ -266,15 +269,21 @@ carrying that provider's key and no other provider's: a key from the
 environment is never sent to another provider's endpoint. lulu writes no model
 provider's key to a log or a file. Search queries go to the plugin you
 installed, fetched URLs to their hosts, and MCP calls to the servers you added.
-Adding or updating a plugin clones its git repository. A command the model runs,
-or one you type after `!`, may reach any host, unless the sandbox's network
-setting is off for the model's.
+Adding or updating a plugin clones its git repository, and the plugin registry
+when you give a bare name. `lulu plugin search`, and opening or refreshing
+Settings › Plugins in the desktop app, clone the registry too. A plugin's own
+servers may reach the network. A command the model runs, or one you type after
+`!`, may reach any host, unless the sandbox's network setting is off for the
+model's (on Linux that blocks TCP, [not
+everything](#what-the-sandbox-does-not-stop)).
 
 Before the model's command installs packages by name (`pip`, `uv`, `poetry`,
 `pdm`, `npm`, `pnpm`, `yarn` or `cargo`), lulu asks PyPI, npm or crates.io
 whether each name exists, so an invented name is refused. Only the name is
-sent. Nothing is asked for a tool set to a private index, and a registry that
-does not answer blocks nothing. Switching the `grounding` capability off stops
+sent. Nothing is asked when the command, an environment variable or a config
+file lulu checks names a private index. One set elsewhere, such as a
+`.cargo/config.toml` above the workspace, is not seen, and the name is sent. A
+registry that does not answer blocks nothing. Switching the `grounding` capability off stops
 these lookups.
 
 lulu itself sends nothing else. Telemetry is off until you set an OTLP endpoint, and only

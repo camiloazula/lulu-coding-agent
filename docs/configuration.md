@@ -213,7 +213,10 @@ typed or saved for.
 A model's own settings, under `providers.<name>.models.<id>`: `temperature`,
 `max_tokens`, `top_p`, `top_k`, `seed`, `stop_sequences`, `presence_penalty`,
 `frequency_penalty`, `context_window`, `reasoning_budget` and `stream_watchdog`;
-`/model` › `Model settings` edits them. A provider's own `allow_insecure_http`
+`/model` › `Model settings` edits all but the last. `stream_watchdog` is set in
+the file only, on a provider or a model: `{silence_secs: 180, hard_limit_secs:
+600}` are the defaults. `silence_secs: 0` never cuts a silent stream; raise it
+for a server that hides its reasoning. A provider's own `allow_insecure_http`
 accepts an `http` `base_url` beyond loopback and private addresses.
 
 ![The settings sheet on its Providers tab: each provider you named with its protocol, its address and whether it has an API key](screenshots/providers.png)
@@ -316,7 +319,7 @@ usual address fills an empty base URL with it. `/model` › `Engine and limits`
 (and `/status`) shows the engine, the window, input limit and output cap, each
 with where it came from, and the engine's own setting for its window, with the
 model's training maximum on a row of its own where the engine names one (LM
-Studio, llama.cpp and Ollama), and the engine's setting that sizes its window.
+Studio, llama.cpp and Ollama).
 
 Two servers need care. Ollama drops the oldest messages of a prompt that does
 not fit, without saying so: raise its `num_ctx` (or `OLLAMA_CONTEXT_LENGTH`)
@@ -432,12 +435,21 @@ which takes no `/sandbox` command. Windows has no sandbox. A project's config
 cannot change any of these.
 
 With `sandbox` off, the four settings under it change nothing. With network off,
-a command makes no connection at all, local ones included. A folder in
-`sandbox_writable` must be absolute and exist; the disk's root, your home
+a command on macOS makes no connection at all, local ones included; on Linux it
+makes no TCP connection, but Unix sockets, and on newer kernels UDP, still work.
+A folder in `sandbox_writable` must be absolute (or start with `~/`) and exist; the disk's root, your home
 folder and a folder that holds it or the Lulu home are skipped, and `/status`
 says so. What
 the sandbox covers and what it does not is in
 [SECURITY.md](../SECURITY.md#what-the-sandbox-does-not-stop).
+
+Some commands fail in the sandbox by design: `cargo install` and `rustup`, which
+write outside the build caches; tools whose login is hidden (`gh`, `aws`,
+`kubectl`); and on macOS, at a repository's root, `git init`, `git config`,
+`git remote add` and `git push -u`. Run them yourself with `!`.
+
+`bash_foreground_secs`, beside the sandbox's keys (60; 1 to 300), is how long a
+command runs before it carries on as a background job.
 
 ## Projects
 
