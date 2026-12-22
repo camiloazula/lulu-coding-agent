@@ -487,9 +487,12 @@ fn beside(
 /// way instead.
 fn workspace_in(workspace: &str, budget: usize) -> String {
     let whole = crate::ui_text::display_width(workspace);
-    let least = workspace.rsplit('/').next().map_or(whole, |name| {
-        crate::ui_text::display_width("…/") + crate::ui_text::display_width(name)
-    });
+    let least = workspace
+        .rsplit(crate::format::PATH_SEPARATORS)
+        .next()
+        .map_or(whole, |name| {
+            crate::ui_text::display_width("…/") + crate::ui_text::display_width(name)
+        });
     crate::format::path(workspace, None, budget.max(least.min(whole)))
 }
 
