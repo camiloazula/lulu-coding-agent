@@ -42,6 +42,7 @@ mod common;
 use std::path::Path;
 use std::time::Duration;
 
+use agent::capabilities_core::workspace_fs::slash_spelled;
 use common::fake_openai::{home_with, FakeOpenAi};
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -155,7 +156,8 @@ fn normalise_workspace(system: &str, workspace: &Path) -> String {
     let canonical = dunce::canonicalize(workspace).expect("the workspace's real path");
     let mut out = system.to_string();
     for path in [canonical.as_path(), workspace] {
-        out = out.replace(&*path.to_string_lossy(), WORKSPACE);
+        // As the prompt spells a folder: with `/` on Windows too.
+        out = out.replace(&slash_spelled(path), WORKSPACE);
     }
     assert!(
         out.contains(&format!("Working directory: {WORKSPACE}")),
