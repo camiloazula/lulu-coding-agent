@@ -1,6 +1,10 @@
 //! Where this machine mounts the Windows drives, found once and without a
 //! process.
 //!
+//! On Windows the lines are Git Bash's, which names drive `C:` as `/c`
+//! ([`GIT_BASH_MOUNTS`]): unnamed, a key spelled `/c/Users/me/.ssh/id_rsa`
+//! would be no key.
+//!
 //! On WSL the Windows drives are folders of the Linux file system
 //! (`/mnt/c/Users/me/.ssh/id_rsa`). Named as mounts, the guards place such a
 //! path as the Windows path it is, so a key there is a key. A mount only ever
@@ -16,6 +20,9 @@ use std::sync::OnceLock;
 /// the default unnamed.
 const DEFAULT_MOUNT: &str = "/mnt";
 
+/// Where Git Bash mounts the drives, its own way and Cygwin's two.
+pub const GIT_BASH_MOUNTS: [&str; 3] = ["/", "/cygdrive", "/proc/cygdrive"];
+
 /// Files that exist on WSL and not on another Linux: the interop sockets of
 /// WSL2 and the runtime folder of the WSL service.
 const WSL_MARKERS: [&str; 3] = [
@@ -24,14 +31,17 @@ const WSL_MARKERS: [&str; 3] = [
     "/run/WSL",
 ];
 
-/// The drive mounts of this machine: on WSL `/mnt` and each root
-/// `/etc/wsl.conf` names, anywhere else none. Read once, from a few files and
+/// The drive mounts of this machine: on Windows Git Bash's, on WSL `/mnt` and
+/// each root `/etc/wsl.conf` names, anywhere else none. Read once, from a few files and
 /// with no process; a Docker Desktop container on the WSL2 backend reads as
 /// WSL too, which only adds findings.
 #[must_use]
 pub fn machine_drive_mounts() -> &'static [PathBuf] {
     static MOUNTS: OnceLock<Vec<PathBuf>> = OnceLock::new();
     MOUNTS.get_or_init(|| {
+        if cfg!(windows) {
+            return GIT_BASH_MOUNTS.iter().map(PathBuf::from).collect();
+        }
         if !cfg!(target_os = "linux") {
             return Vec::new();
         }

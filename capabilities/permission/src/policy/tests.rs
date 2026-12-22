@@ -7,6 +7,7 @@ use milo_guards::Paths;
 use std::path::{Path, PathBuf};
 
 mod drive_mounts;
+mod git_bash;
 
 fn finding(rule: Rule, reason: &str, target: Option<&str>) -> Finding<Rule> {
     Finding {

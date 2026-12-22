@@ -10,8 +10,8 @@
 //!
 //! A [`Paths`] names the working directory, the home folder, the workspace
 //! folders and lulu's own folders, each spelled as the file system names them,
-//! and on WSL the mount of the Windows drives (`/mnt`), so a key under
-//! `/mnt/c/Users/me/.ssh` is judged as the key it is.
+//! and the mounts of the Windows drives (Git Bash's `/c`, WSL's `/mnt/c`), so a
+//! key under `/c/Users/me/.ssh` is judged as the key it is.
 
 use std::path::{Path, PathBuf};
 
@@ -24,7 +24,7 @@ use crate::{shell_cwd_now, shell_program, CapabilityContext};
 
 mod drive_mounts;
 
-pub use drive_mounts::machine_drive_mounts;
+pub use drive_mounts::{machine_drive_mounts, GIT_BASH_MOUNTS};
 
 /// What a question calls lulu's own folders: it follows `deletes` or
 /// `writes to` in the guard's reason (`deletes lulu's settings`).
