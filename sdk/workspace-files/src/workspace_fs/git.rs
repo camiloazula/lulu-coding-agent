@@ -265,12 +265,17 @@ impl LinkedWorktrees {
     pub fn below(&self, root: &Path) -> Vec<PathBuf> {
         let mut outermost: Vec<PathBuf> = Vec::new();
         for dir in &self.candidates {
-            if dir != root
-                && dir.starts_with(root)
-                && !outermost.iter().any(|outer| dir.starts_with(outer))
+            // Named below `root` as `root` is spelled: on Windows a folder
+            // past the plain spelling's length is listed with `\\?\`.
+            let Some(rest) = super::rest_under(dir, root) else {
+                continue;
+            };
+            let listed = root.join(rest);
+            if !rest.as_os_str().is_empty()
+                && !outermost.iter().any(|outer| listed.starts_with(outer))
                 && is_worktree_of(dir, &self.common)
             {
-                outermost.push(dir.clone());
+                outermost.push(listed);
             }
         }
         outermost

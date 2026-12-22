@@ -36,15 +36,21 @@ fn validate_workspace(workspace: &Path, label: &str) -> std::io::Result<PathBuf>
     dunce::canonicalize(workspace)
 }
 
-/// Whether `place` lies under `root`, both as [`dunce::canonicalize`] names
-/// them. On Windows a place too long for the plain spelling keeps its `\\?\`
-/// while its root has none, so the root is tried with it too.
+/// Whether `place` lies under `root` ([`rest_under`]).
 fn lands_under(place: &Path, root: &Path) -> bool {
-    place.starts_with(root) || {
+    rest_under(place, root).is_some()
+}
+
+/// What of `place` is below `root`, both as [`dunce::canonicalize`] names
+/// them; `None` when it is not under it. On Windows a place too long for the
+/// plain spelling keeps its `\\?\` while its root has none, so the root is
+/// tried with it too.
+fn rest_under<'place>(place: &'place Path, root: &Path) -> Option<&'place Path> {
+    place.strip_prefix(root).ok().or_else(|| {
         let mut verbatim = std::ffi::OsString::from(r"\\?\");
         verbatim.push(root);
-        place.starts_with(verbatim)
-    }
+        place.strip_prefix(verbatim).ok()
+    })
 }
 
 fn validate_relative(relative: &Path, label: &str) -> std::io::Result<()> {
