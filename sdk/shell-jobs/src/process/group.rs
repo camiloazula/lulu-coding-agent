@@ -7,15 +7,16 @@ use std::time::Duration;
 
 use tokio::process::{Child, Command};
 
+#[cfg(windows)]
+use crate::program_path::CREATE_NO_WINDOW;
+
 /// How long to wait for a killed child to be reaped before leaving it to
 /// `kill_on_drop`.
 const PROCESS_REAP_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// The process creation flags of `CreateProcess` lulu sets: no console window
-/// of its own (the app would flash one, and a console Ctrl-C reaches lulu
-/// alone), and started but not yet running.
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// The `CreateProcess` flag that starts a child not yet running. A command has
+/// it with [`CREATE_NO_WINDOW`]: with no console of its own, a console Ctrl-C
+/// reaches lulu alone.
 #[cfg(windows)]
 const CREATE_SUSPENDED: u32 = 0x0000_0004;
 

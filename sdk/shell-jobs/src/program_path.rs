@@ -77,13 +77,16 @@ pub fn program_file(folder: &Path, relative: &str) -> String {
     }
 }
 
+/// The `CreateProcess` flag that gives a child no console window of its own.
+#[cfg(windows)]
+pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 /// Start `command`'s program with no console window of its own on Windows,
 /// where one would flash up from the app. Nothing elsewhere.
 pub fn no_window(command: &mut std::process::Command) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         command.creation_flags(CREATE_NO_WINDOW);
     }
     #[cfg(not(windows))]
