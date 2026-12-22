@@ -311,7 +311,7 @@ fn the_walk_walks_the_checkouts_of_a_dot_bare_repository() {
     let root = workspace.path();
     let common = repository(root, BARE);
     std::fs::rename(&common, root.join(".bare")).unwrap();
-    let common = root.join(".bare").canonicalize().unwrap();
+    let common = dunce::canonicalize(root.join(".bare")).unwrap();
     std::fs::write(root.join(".git"), "gitdir: ./.bare\n").unwrap();
     add_worktree(&common, &root.join("main"), "main");
     add_worktree(&common, &root.join("feat"), "feat");
@@ -444,7 +444,10 @@ fn the_walk_walks_a_worktree_whose_pointer_is_spelled_through_a_link() {
         root.join("copies/one/.git"),
         format!(
             "gitdir: {}\n",
-            root.canonicalize().unwrap().join("link/one").display()
+            dunce::canonicalize(root)
+                .unwrap()
+                .join("link/one")
+                .display()
         ),
     )
     .unwrap();

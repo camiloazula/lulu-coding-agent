@@ -314,7 +314,7 @@ impl ProjectSave {
         for name in ["lulu", "guards", "other", "store"] {
             std::fs::create_dir_all(parent.path().join(name)).unwrap();
         }
-        let at = |name: &str| parent.path().join(name).canonicalize().unwrap();
+        let at = |name: &str| dunce::canonicalize(parent.path().join(name)).unwrap();
         let (lulu, guards, other, store) = (at("lulu"), at("guards"), at("other"), at("store"));
         let file = store.join("config.yaml");
         std::fs::write(
@@ -484,7 +484,7 @@ pub(crate) fn a_save_reaches_the_file_the_sidebar_and_new_agents(cx: HeadlessApp
 /// and opened as it is writes nothing either.
 pub(crate) fn open_project_writes_a_record_only_when_one_is_asked_for(mut cx: HeadlessAppContext) {
     let (parent, store, file) = parent_with(&["lulu", "plain", "named", "extra"]);
-    let at = |name: &str| parent.path().join(name).canonicalize().unwrap();
+    let at = |name: &str| dunce::canonicalize(parent.path().join(name)).unwrap();
     let (lulu, plain, named, extra, other) = (
         at("lulu"),
         at("plain"),
@@ -626,7 +626,7 @@ pub(crate) fn open_project_writes_a_record_only_when_one_is_asked_for(mut cx: He
 /// primary alone lists just the primary's files.
 pub(crate) fn the_at_picker_lists_every_folder_of_the_project(mut cx: HeadlessAppContext) {
     let (parent, store, file) = parent_with(&["lulu", "guards"]);
-    let at = |name: &str| parent.path().join(name).canonicalize().unwrap();
+    let at = |name: &str| dunce::canonicalize(parent.path().join(name)).unwrap();
     let (lulu, guards) = (at("lulu"), at("guards"));
     std::fs::write(lulu.join("main.rs"), "fn main() {}").unwrap();
     std::fs::write(guards.join("parser.rs"), "pub fn parse() {}").unwrap();

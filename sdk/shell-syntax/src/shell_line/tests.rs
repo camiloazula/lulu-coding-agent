@@ -287,7 +287,7 @@ fn a_target_inside_the_workspace_is_never_scratch() {
     let dir = tempfile::tempdir().unwrap();
     // The workspace lives in the temp folder: scratch by place.
     let given: PathBuf = dir.path().to_path_buf();
-    let canonical = given.canonicalize().unwrap();
+    let canonical = dunce::canonicalize(&given).unwrap();
     let sibling = tempfile::tempdir().unwrap();
     for root in [&given, &canonical] {
         let roots = [root.clone()];

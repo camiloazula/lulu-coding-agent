@@ -21,6 +21,7 @@ config             = { path = "../../sdk/config" }
 tool-macro         = { path = "../../sdk/tool-macro" }
 async-trait        = { workspace = true }
 thiserror          = { workspace = true }
+dunce              = { workspace = true }
 tokio              = { workspace = true }
 tracing            = { workspace = true }
 serde              = { workspace = true }

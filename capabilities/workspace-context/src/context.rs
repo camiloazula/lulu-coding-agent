@@ -529,11 +529,10 @@ fn pointed_folder(dot_git: &Path) -> Option<PathBuf> {
             .strip_prefix("gitdir:")?
             .trim(),
     );
-    let target = match dot_git.parent() {
+    let target = dunce::canonicalize(match dot_git.parent() {
         Some(parent) if target.is_relative() => parent.join(target),
         _ => target,
-    }
-    .canonicalize()
+    })
     .ok()?;
     target.is_dir().then_some(target)
 }
@@ -553,7 +552,7 @@ fn is_worktree_admin(admin: &Path, dot_git: &Path) -> Option<bool> {
     } else {
         back
     };
-    Some(back.canonicalize().ok()? == dot_git.canonicalize().ok()?)
+    Some(dunce::canonicalize(&back).ok()? == dunce::canonicalize(dot_git).ok()?)
 }
 
 /// The branch checked out in the repository holding `dir`: its `.git` found
@@ -609,12 +608,11 @@ fn main_checkout_of(dir: &Path) -> Option<PathBuf> {
     }
     let common = read_regular(&admin.join("commondir"))?;
     let common = PathBuf::from(common.lines().next()?.trim());
-    let common = if common.is_relative() {
+    let common = dunce::canonicalize(if common.is_relative() {
         admin.join(common)
     } else {
         common
-    }
-    .canonicalize()
+    })
     .ok()?;
     let worktrees = admin.parent()?;
     if worktrees.file_name()? != "worktrees" || worktrees.parent()? != common {

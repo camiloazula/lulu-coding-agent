@@ -55,7 +55,7 @@ fn spellings(path: &Path) -> Vec<PathBuf> {
     let mut rest = PathBuf::new();
     let mut at = path;
     loop {
-        if let Ok(real) = at.canonicalize() {
+        if let Ok(real) = dunce::canonicalize(at) {
             let mut spelled = real;
             spelled.push(&rest);
             if spelled != path {

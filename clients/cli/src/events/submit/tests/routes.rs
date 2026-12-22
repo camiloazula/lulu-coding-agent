@@ -257,7 +257,7 @@ async fn shell_command_runs_in_the_sessions_workspace_folder() {
         .await
         .expect("local shell result timed out")
         .expect("local shell result channel closed");
-    let wanted = folder.path().canonicalize().unwrap();
+    let wanted = dunce::canonicalize(folder.path()).unwrap();
     let block = finished(block);
     assert!(
         matches!(

@@ -17,6 +17,7 @@ keyring-core = { workspace = true }
 poisoned-lock = { path = "../poisoned-lock" }
 secrecy      = "0.10"
 zeroize      = "1"
+dunce        = { workspace = true }
 
 [dev-dependencies]
 tempfile = "3"

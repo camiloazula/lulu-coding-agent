@@ -49,7 +49,7 @@ fn a_primary_finds_its_project() {
     );
     // Spelled as the file system names it (`/private/var/...` on macOS) or
     // with a `.` in it, it is the same folder.
-    let canonical = app.canonicalize().unwrap();
+    let canonical = dunce::canonicalize(&app).unwrap();
     assert!(Project::find(&cfg, &canonical).defined);
     assert!(Project::find(&cfg, &app.join(".")).defined);
 }
@@ -139,7 +139,7 @@ fn the_sources_start_where_the_session_runs() {
 fn a_folder_listed_twice_is_a_source_once() {
     let dirs = Folders::new();
     let (app, lib) = (dirs.at("app"), dirs.at("lib"));
-    let lib_again = lib.canonicalize().unwrap();
+    let lib_again = dunce::canonicalize(&lib).unwrap();
     let app_again = app.join(".");
     let cfg = config(vec![entry(
         "app",
@@ -313,7 +313,7 @@ fn remove_takes_the_project_of_a_primary_away() {
     ]);
 
     // Every entry with that primary goes, so no skipped one takes its place.
-    remove(&mut cfg, &app.canonicalize().unwrap()).unwrap();
+    remove(&mut cfg, &dunce::canonicalize(&app).unwrap()).unwrap();
     assert_eq!(cfg.projects, [entry("lib", &[&lib])]);
     assert!(!Project::find(&cfg, &app).defined);
 
@@ -380,7 +380,7 @@ fn in_a_worktree_the_primary_is_left_out_wherever_it_is_listed() {
     let dirs = Folders::new();
     let (app, lib) = (dirs.at("app"), dirs.at("lib"));
     let tree = dirs.at("app/.lulu/worktrees/3fa2c1d0");
-    let again = app.canonicalize().unwrap();
+    let again = dunce::canonicalize(&app).unwrap();
     let cfg = config(vec![entry("app", &[&app, &lib, &again, &app])]);
 
     let project = Project::find(&cfg, &tree);
@@ -521,7 +521,7 @@ fn set_refuses_a_folder_twice_the_primary_as_a_source_and_nested_folders() {
     let (app, lib, inner) = (dirs.at("app"), dirs.at("lib"), dirs.at("lib/vendor/deep"));
     let mut cfg = config(vec![entry("app", &[&app])]);
     let before = cfg.projects.clone();
-    let spelled = lib.canonicalize().unwrap();
+    let spelled = dunce::canonicalize(&lib).unwrap();
 
     let refusals = [
         (

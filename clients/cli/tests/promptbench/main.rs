@@ -163,7 +163,7 @@ impl Sandbox {
     /// A fresh fixture workspace and a home holding the config.
     fn new(settings: &Settings) -> Self {
         let workspace = tempfile::tempdir().expect("a workspace");
-        let root = workspace.path().canonicalize().expect("the workspace");
+        let root = dunce::canonicalize(workspace.path()).expect("the workspace");
         fixture::write_fixture(&root);
         let home = tempfile::tempdir().expect("a home");
         let lulu_home = home.path().join(".lulu");

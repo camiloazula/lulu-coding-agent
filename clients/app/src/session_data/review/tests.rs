@@ -124,7 +124,7 @@ fn a_path_is_a_file_never_a_pattern() {
 #[test]
 fn the_commit_works_from_wherever_the_shell_was_left() {
     let dir = repository();
-    let canonical = dir.path().canonicalize().unwrap();
+    let canonical = dunce::canonicalize(dir.path()).unwrap();
     // The model ran `cd sub`: the shell's directory is no longer the root.
     let command = commit_command(&canonical, "Say two", &["x.rs".to_string()]);
     run_in(&canonical.join("sub"), &command);

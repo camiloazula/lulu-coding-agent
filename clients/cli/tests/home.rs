@@ -373,10 +373,8 @@ async fn status_shows_the_lulu_home() {
         .expect("lulu finished")
         .expect("run lulu");
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let shown = sandbox
-        .path()
-        .canonicalize()
-        .unwrap_or_else(|_| sandbox.path().to_path_buf());
+    let shown =
+        dunce::canonicalize(sandbox.path()).unwrap_or_else(|_| sandbox.path().to_path_buf());
     assert!(
         stdout.contains(&format!("| home | {} |", sandbox.path().display()))
             || stdout.contains(&format!("| home | {} |", shown.display())),
@@ -432,7 +430,7 @@ async fn keyring_service(real_home: &Path, workspace: &Path, home: Home<'_>) -> 
 
 /// The service a home at `path` has: its canonical path after the prefix.
 fn service_of(path: &Path) -> String {
-    let canonical = path.canonicalize().expect("the home exists");
+    let canonical = dunce::canonicalize(path).expect("the home exists");
     format!("lulu-coding-agent:{}", canonical.display())
 }
 

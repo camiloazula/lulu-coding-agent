@@ -198,7 +198,7 @@ fn listing(workspace: &[PathBuf], asked: &Path, spelling: &ToolSpelling) -> Opti
     let under_a_root = |place: &Path| {
         workspace
             .iter()
-            .flat_map(|root| std::iter::once(root.clone()).chain(root.canonicalize().ok()))
+            .flat_map(|root| std::iter::once(root.clone()).chain(dunce::canonicalize(root).ok()))
             .any(|root| place.starts_with(root))
     };
     // The nearest place above the asked path that is there at all. A link or
@@ -300,7 +300,7 @@ fn fit_list(lead: &str, names: &[String]) -> Option<String> {
 /// What of `place` is below the workspace root it is under (in either
 /// spelling of the root), the shortest such rest; `None` when it is under none.
 fn below_root(workspace: &[PathBuf], place: &Path) -> Option<PathBuf> {
-    let canonical = |root: &PathBuf| root.canonicalize().ok().filter(|real| real != root);
+    let canonical = |root: &PathBuf| dunce::canonicalize(root).ok().filter(|real| real != root);
     workspace
         .iter()
         .flat_map(|root| std::iter::once(root.clone()).chain(canonical(root)))
@@ -331,9 +331,7 @@ fn hidden_below_root(workspace: &[PathBuf], place: &Path) -> bool {
 /// of the workspace through a link in the middle of it is in it too. A place
 /// that cannot be resolved is not helped.
 fn in_lulu_for_real(workspace: &[PathBuf], place: &Path) -> bool {
-    place
-        .canonicalize()
-        .map_or(true, |real| in_lulu(workspace, &real))
+    dunce::canonicalize(place).map_or(true, |real| in_lulu(workspace, &real))
 }
 
 /// `say` of the most names that fit an error (they are in order of worth), or

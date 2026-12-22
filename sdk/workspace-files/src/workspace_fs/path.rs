@@ -50,7 +50,7 @@ fn canonical_roots(roots: &[PathBuf]) -> std::io::Result<Vec<(PathBuf, PathBuf)>
     };
     let pair = |root: &PathBuf| -> std::io::Result<(PathBuf, PathBuf)> {
         let absolute = absolute(root)?;
-        let canonical = absolute.canonicalize()?;
+        let canonical = dunce::canonicalize(&absolute)?;
         Ok((absolute, canonical))
     };
     let mut pairs = vec![pair(primary)?];
@@ -117,7 +117,9 @@ impl ToolSpelling {
                 |cwd| normalize_absolute(&cwd.join(primary)),
             )
         };
-        let canonical = given.canonicalize().ok().filter(|real| *real != given);
+        let canonical = dunce::canonicalize(&given)
+            .ok()
+            .filter(|real| *real != given);
         Self { given, canonical }
     }
 
@@ -208,10 +210,10 @@ fn existing(
             candidate.display()
         )));
     }
-    let canonical = candidate.canonicalize()?;
+    let canonical = dunce::canonicalize(&candidate)?;
     let root = root_pairs
         .into_iter()
-        .filter(|(_, canonical_root)| canonical.starts_with(canonical_root))
+        .filter(|(_, canonical_root)| super::lands_under(&canonical, canonical_root))
         .max_by_key(|(_, canonical_root)| canonical_root.components().count())
         .map(|(root, _)| root);
     match (root, bound) {
@@ -291,10 +293,10 @@ fn candidate(
             anchor.display()
         )));
     }
-    let canonical_anchor = anchor.canonicalize()?;
+    let canonical_anchor = dunce::canonicalize(anchor)?;
     let root = root_pairs
         .into_iter()
-        .filter(|(_, canonical_root)| canonical_anchor.starts_with(canonical_root))
+        .filter(|(_, canonical_root)| super::lands_under(&canonical_anchor, canonical_root))
         .max_by_key(|(_, canonical_root)| canonical_root.components().count())
         .map(|(root, _)| root);
     let lexically_inside = root

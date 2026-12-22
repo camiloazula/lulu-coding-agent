@@ -170,7 +170,7 @@ fn resolve(path: &Path) -> Option<PathBuf> {
 /// cannot be confirmed.
 fn settle(written: &Path) -> Option<PathBuf> {
     for ancestor in written.ancestors() {
-        match fs::canonicalize(ancestor) {
+        match dunce::canonicalize(ancestor) {
             Ok(canonical) => return Some(canonical.join(written.strip_prefix(ancestor).ok()?)),
             Err(error) if is_absent(&error) => {
                 // Not there at all, or a link that leads nowhere.
@@ -457,7 +457,7 @@ fn checked_entry(folder: &Path, name: &OsStr, inside: &Inside, listed: bool) -> 
     };
     if kind.is_symlink() || name == OsStr::new(".") || name == OsStr::new("..") {
         // Where it leads, as a link or as a parent.
-        let leads = fs::canonicalize(&path).ok()?;
+        let leads = dunce::canonicalize(&path).ok()?;
         if !inside.holds(&leads) {
             return None;
         }

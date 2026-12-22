@@ -23,6 +23,7 @@ capability-skills = { path = "../../capabilities/skills" }
 tokio = { workspace = true, features = ["io-std"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+dunce     = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]

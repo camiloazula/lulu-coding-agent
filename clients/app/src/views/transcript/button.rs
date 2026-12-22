@@ -192,7 +192,7 @@ mod tests {
     #[test]
     fn a_file_of_the_workspace_opens_by_a_relative_or_an_absolute_path() {
         let dir = workspace();
-        let own = dir.path().canonicalize().unwrap();
+        let own = dunce::canonicalize(dir.path()).unwrap();
         let lib = openable(&own, "src/lib.rs").expect("relative");
         assert!(lib.ends_with("src/lib.rs"));
         assert!(openable(&own, lib.to_str().unwrap()).is_some(), "absolute");
@@ -203,7 +203,7 @@ mod tests {
     #[test]
     fn nothing_outside_the_workspace_a_folder_or_a_link_opens() {
         let dir = workspace();
-        let own = dir.path().canonicalize().unwrap();
+        let own = dunce::canonicalize(dir.path()).unwrap();
         for outside in [
             "/etc/hosts",
             "/Applications/Calculator.app",

@@ -17,6 +17,7 @@ model  = { path = "../model" }
 base64 = { workspace = true }
 ignore = "0.4"
 tokio  = { workspace = true }
+dunce  = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }

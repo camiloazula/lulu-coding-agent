@@ -17,7 +17,7 @@ fn event(kind: HistoryKind, tool: &str, status: &str, path: &str) -> HistoryEven
 #[test]
 fn a_journal_gives_the_guides_that_were_read() {
     let dir = tempfile::tempdir().unwrap();
-    let workspace = dir.path().canonicalize().unwrap();
+    let workspace = dunce::canonicalize(dir.path()).unwrap();
     std::fs::create_dir(workspace.join("svc")).unwrap();
     for guide in ["AGENTS.md", "svc/AGENTS.md", "README.md"] {
         std::fs::write(workspace.join(guide), "text").unwrap();
@@ -64,7 +64,7 @@ async fn a_rebuild_leaves_a_session_with_a_record_alone() {
 #[test]
 fn a_guide_under_another_name_is_read_as_a_guide() {
     let dir = tempfile::tempdir().unwrap();
-    let workspace = dir.path().canonicalize().unwrap();
+    let workspace = dunce::canonicalize(dir.path()).unwrap();
     std::fs::write(workspace.join("CONVENTIONS.md"), "text").unwrap();
     #[cfg(unix)]
     std::os::unix::fs::symlink(
@@ -109,7 +109,7 @@ fn a_guide_under_another_name_is_read_as_a_guide() {
 #[test]
 fn a_guide_on_a_case_folding_disk_is_read_as_a_guide() {
     let dir = tempfile::tempdir().unwrap();
-    let workspace = dir.path().canonicalize().unwrap();
+    let workspace = dunce::canonicalize(dir.path()).unwrap();
     std::fs::write(workspace.join("agents.md"), "text").unwrap();
     if !workspace.join("AGENTS.md").exists() {
         return;

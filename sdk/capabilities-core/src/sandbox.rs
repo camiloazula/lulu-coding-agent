@@ -253,8 +253,8 @@ impl Settings {
     /// that holds it, a folder that holds the Lulu home).
     #[must_use]
     pub fn skipped_writable(&self) -> Vec<String> {
-        let home = std::env::home_dir().and_then(|home| home.canonicalize().ok());
-        let lulu_home = config::StorageDirs::lulu_home().root().canonicalize().ok();
+        let home = std::env::home_dir().and_then(|home| dunce::canonicalize(&home).ok());
+        let lulu_home = dunce::canonicalize(config::StorageDirs::lulu_home().root()).ok();
         self.writable
             .iter()
             .filter_map(|path| skip_reason(path, home.as_deref(), lulu_home.as_deref()))
@@ -265,12 +265,12 @@ impl Settings {
     /// [`Self::skipped_writable`].
     #[must_use]
     pub fn usable_writable(&self) -> Vec<PathBuf> {
-        let home = std::env::home_dir().and_then(|home| home.canonicalize().ok());
-        let lulu_home = config::StorageDirs::lulu_home().root().canonicalize().ok();
+        let home = std::env::home_dir().and_then(|home| dunce::canonicalize(&home).ok());
+        let lulu_home = dunce::canonicalize(config::StorageDirs::lulu_home().root()).ok();
         self.writable
             .iter()
             .filter(|path| skip_reason(path, home.as_deref(), lulu_home.as_deref()).is_none())
-            .filter_map(|path| path.canonicalize().ok())
+            .filter_map(|path| dunce::canonicalize(path).ok())
             .collect()
     }
 
@@ -337,7 +337,7 @@ fn skip_reason(
     if !path.is_absolute() {
         return Some(format!("{} is not an absolute path", path.display()));
     }
-    let Ok(place) = path.canonicalize() else {
+    let Ok(place) = dunce::canonicalize(path) else {
         return Some(format!("{} is not a folder", path.display()));
     };
     if !place.is_dir() {

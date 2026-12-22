@@ -138,7 +138,7 @@ async fn a_local_shell_run_is_in_the_folder_it_is_given() {
         ));
         std::fs::create_dir_all(&folder).unwrap();
         let (status, _, text) = local_shell("pwd", &folder, agent::shell::TIMEOUT).await;
-        let wanted = folder.canonicalize().unwrap();
+        let wanted = dunce::canonicalize(&folder).unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
         assert_eq!(status, ToolCallStatus::Completed, "{text}");
         assert_eq!(text, wanted.to_string_lossy());

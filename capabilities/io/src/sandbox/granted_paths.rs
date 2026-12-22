@@ -36,7 +36,7 @@ pub(super) const GIT_RUNS: &[&str] = &["config", "hooks"];
 
 /// A path as the file system names it, or as given when it is not there.
 pub(super) fn canonical(path: &std::path::Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// The git directories behind `source`, each `(dir, writable)`: its own
@@ -64,17 +64,17 @@ pub(super) fn git_dirs(source: &std::path::Path) -> Vec<(PathBuf, bool)> {
 fn linked_worktree(dot_git: &std::path::Path) -> Option<(PathBuf, PathBuf)> {
     let text = std::fs::read_to_string(dot_git).ok()?;
     let named = text.lines().find_map(|line| line.strip_prefix("gitdir:"))?;
-    let gitdir = dot_git.parent()?.join(named.trim()).canonicalize().ok()?;
+    let gitdir = dunce::canonicalize(dot_git.parent()?.join(named.trim())).ok()?;
     let worktrees = gitdir.parent()?;
     let common = worktrees.parent()?;
     let shaped = worktrees.file_name()? == "worktrees" && common.file_name()? == ".git";
     let commondir = std::fs::read_to_string(gitdir.join("commondir")).ok()?;
-    let named_common = gitdir.join(commondir.trim()).canonicalize().ok()?;
+    let named_common = dunce::canonicalize(gitdir.join(commondir.trim())).ok()?;
     let back = std::fs::read_to_string(gitdir.join("gitdir")).ok()?;
     // Relative to the folder that holds it when the worktree was added with
     // relative paths (`extensions.relativeWorktrees`); absolute otherwise.
-    let back = gitdir.join(back.trim()).canonicalize().ok()?;
-    let linked = back == dot_git.canonicalize().ok()?;
+    let back = dunce::canonicalize(gitdir.join(back.trim())).ok()?;
+    let linked = back == dunce::canonicalize(dot_git).ok()?;
     (shaped && named_common == common && common.is_dir() && linked)
         .then(|| (gitdir.clone(), common.to_path_buf()))
 }

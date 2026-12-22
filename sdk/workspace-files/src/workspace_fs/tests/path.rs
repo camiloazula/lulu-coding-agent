@@ -18,6 +18,44 @@ fn resolve_existing_selects_the_containing_workspace_root() {
     assert_eq!(resolved.path, second.path().join("file.rs"));
 }
 
+/// The disk's name of a place is spelled as a child process and a reader take
+/// it: on Windows, without `\\?\`.
+#[test]
+fn the_disks_name_of_a_folder_has_no_verbatim_prefix() {
+    let (workspace, outside) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    std::fs::write(outside.path().join("notes.txt"), "beside").unwrap();
+
+    let found = resolve_existing_anywhere(
+        &[workspace.path().to_path_buf()],
+        Some(&outside.path().join("notes.txt")),
+    )
+    .unwrap();
+
+    for place in [found.root, found.path] {
+        assert!(!place.to_string_lossy().starts_with(r"\\?\"), "{place:?}");
+    }
+}
+
+/// On Windows a place longer than 260 characters is named with `\\?\`, its
+/// root without: it is still under it.
+#[test]
+fn a_very_deep_file_is_still_under_its_root() {
+    let workspace = tempfile::tempdir().unwrap();
+    let relative = Path::new(&"d".repeat(120))
+        .join("e".repeat(120))
+        .join("deep.rs");
+
+    write_workspace_file_atomic_nofollow(workspace.path(), &relative, b"deep", "workspace")
+        .unwrap();
+
+    let roots = [workspace.path().to_path_buf()];
+    assert_eq!(
+        resolve_existing(&roots, Some(&relative)).unwrap().path,
+        workspace.path().join(&relative)
+    );
+    open_file_nofollow(workspace.path(), &relative, "workspace").unwrap();
+}
+
 /// A later root that is not there (a project's source on a disk not mounted)
 /// grants nothing and breaks nothing: the first root still resolves, and a
 /// path under the missing one is outside. A missing first root still fails.
@@ -120,7 +158,7 @@ fn a_result_names_a_place_as_the_file_tools_take_it() {
 #[test]
 fn a_place_is_relative_to_the_root_in_either_spelling() {
     let dir = tempfile::tempdir().unwrap();
-    let real = dir.path().canonicalize().unwrap();
+    let real = dunce::canonicalize(dir.path()).unwrap();
     let alias = dir.path().join("alias");
     symlink(&real, &alias).unwrap();
     std::fs::create_dir(real.join("sub")).unwrap();
@@ -142,7 +180,7 @@ fn a_place_is_relative_to_the_root_in_either_spelling() {
 fn the_anywhere_resolvers_reach_outside_and_refuse_a_last_link() {
     let workspace = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
-    let real = outside.path().canonicalize().unwrap();
+    let real = dunce::canonicalize(outside.path()).unwrap();
     std::fs::write(outside.path().join("notes.txt"), "beside").unwrap();
     let roots = [workspace.path().to_path_buf()];
     let notes = outside.path().join("notes.txt");

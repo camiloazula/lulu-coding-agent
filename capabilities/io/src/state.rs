@@ -263,13 +263,13 @@ impl Inner {
     /// the shell reports the real path (`/private/var/...` for a macOS temp
     /// dir), which a lexical check against a non-canonical root would miss.
     fn contains_dir(&self, dir: &Path) -> bool {
-        let Ok(canonical) = dir.canonicalize() else {
+        let Ok(canonical) = dunce::canonicalize(dir) else {
             return false;
         };
         let roots: Vec<PathBuf> = self
             .workspace
             .iter()
-            .filter_map(|root| root.canonicalize().ok())
+            .filter_map(|root| dunce::canonicalize(root).ok())
             .collect();
         capabilities_core::workspace_fs::workspace_root_for(&roots, &canonical).is_ok()
     }

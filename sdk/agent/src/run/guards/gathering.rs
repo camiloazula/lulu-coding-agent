@@ -120,7 +120,7 @@ fn under(place: &Path, root: &Path) -> Option<PathBuf> {
     if let Ok(rest) = place.strip_prefix(root) {
         return Some(rest.to_path_buf());
     }
-    let root = root.canonicalize().ok()?;
+    let root = dunce::canonicalize(root).ok()?;
     if let Ok(rest) = place.strip_prefix(&root) {
         return Some(rest.to_path_buf());
     }
@@ -132,7 +132,7 @@ fn under(place: &Path, root: &Path) -> Option<PathBuf> {
         let name = head.file_name()?;
         tail = Path::new(name).join(tail);
         head = head.parent()?;
-        if let Ok(real) = head.canonicalize() {
+        if let Ok(real) = dunce::canonicalize(head) {
             return real
                 .join(tail)
                 .strip_prefix(&root)

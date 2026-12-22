@@ -616,8 +616,8 @@ impl PluginFolders {
         data: PathBuf,
         guard: Option<capabilities_core::SpawnGuard>,
     ) -> Self {
-        let loaded_root = std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone());
-        let loaded_data = std::fs::canonicalize(&data).unwrap_or_else(|_| data.clone());
+        let loaded_root = dunce::canonicalize(&root).unwrap_or_else(|_| root.clone());
+        let loaded_data = dunce::canonicalize(&data).unwrap_or_else(|_| data.clone());
         Self {
             root,
             data,
@@ -642,7 +642,11 @@ impl PluginFolders {
                 .map_err(|refusal| McpError::Distrusted(Arc::new(refusal)))?;
         }
         let resolve = |path: PathBuf, what: &'static str| async move {
-            match tokio::fs::canonicalize(&path).await {
+            let spelled = path.clone();
+            let resolved = tokio::task::spawn_blocking(move || dunce::canonicalize(spelled))
+                .await
+                .unwrap_or_else(|error| Err(std::io::Error::other(error)));
+            match resolved {
                 Ok(resolved) => Ok(resolved),
                 Err(error) => Err(McpError::NotFound {
                     what,

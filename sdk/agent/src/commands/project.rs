@@ -426,7 +426,7 @@ fn overlap_problem(folders: &[PathBuf]) -> Option<ProjectError> {
 /// Whether `inner` is a folder below `outer` (not `outer` itself), as the
 /// file system names them where both can be resolved.
 fn inside(inner: &Path, outer: &Path) -> bool {
-    let (inner, outer) = match (inner.canonicalize(), outer.canonicalize()) {
+    let (inner, outer) = match (dunce::canonicalize(inner), dunce::canonicalize(outer)) {
         (Ok(inner), Ok(outer)) => (inner, outer),
         _ => (inner.to_path_buf(), outer.to_path_buf()),
     };

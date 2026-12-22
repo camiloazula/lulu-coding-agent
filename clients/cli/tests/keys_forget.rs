@@ -71,7 +71,7 @@ fn code(output: &Output) -> i32 {
 fn service_of(home: &Path) -> String {
     format!(
         "lulu-coding-agent:{}",
-        std::fs::canonicalize(home)
+        dunce::canonicalize(home)
             .expect("the home exists")
             .display()
     )

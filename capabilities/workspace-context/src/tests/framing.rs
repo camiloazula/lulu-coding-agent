@@ -8,7 +8,7 @@ use super::*;
 #[tokio::test]
 async fn this_repository_names_its_guide_and_injects_none_of_it() {
     let root: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", ".."].iter().collect();
-    let root = root.canonicalize().unwrap();
+    let root = dunce::canonicalize(&root).unwrap();
     for (profile, file) in [
         (config::Profile::Claude, "CLAUDE.md"),
         (config::Profile::Agents, "AGENTS.md"),

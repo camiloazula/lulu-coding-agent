@@ -210,7 +210,7 @@ async fn block_of(dir: &Path) -> String {
 #[tokio::test]
 async fn a_session_in_a_worktree_is_told_the_main_checkout() {
     let repo = repo_on("ref: refs/heads/main\n");
-    let main = repo.path().canonicalize().unwrap();
+    let main = dunce::canonicalize(repo.path()).unwrap();
     let worktree = tempfile::tempdir().unwrap();
     let admin = linked_worktree(
         repo.path(),
@@ -330,7 +330,7 @@ async fn only_a_linked_worktree_of_a_checkout_is_named() {
 #[tokio::test]
 async fn a_worktree_with_a_relative_back_link_is_named() {
     let repo = repo_on("ref: refs/heads/main\n");
-    let main = repo.path().canonicalize().unwrap();
+    let main = dunce::canonicalize(repo.path()).unwrap();
     let worktree = repo.path().join("wt");
     std::fs::create_dir(&worktree).unwrap();
     let admin = linked_worktree(

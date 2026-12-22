@@ -30,6 +30,7 @@ schemars          = { workspace = true }
 tracing           = { workspace = true }
 tokio             = { workspace = true }
 thiserror         = { workspace = true }
+dunce             = { workspace = true }
 # Reads the address a tool follows (the guard crate re-judges it; `url` shows
 # it without its user-info).
 url               = "2"

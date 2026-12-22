@@ -256,7 +256,7 @@ async fn wait_for_refresh(state: &RwLock<McpState>) {
 fn scratch_folder(name: &str) -> std::path::PathBuf {
     let folder = std::env::temp_dir().join(format!("lulu-mcp-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    folder.canonicalize().unwrap()
+    dunce::canonicalize(&folder).unwrap()
 }
 
 /// A capability bound to `folder`, with the fixture server configured and

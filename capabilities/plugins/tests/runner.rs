@@ -222,10 +222,8 @@ async fn a_relative_command_runs_from_the_plugin_folder() {
     run(&fixture, &hook).await.reply().unwrap();
     let dump: Value =
         serde_json::from_str(&std::fs::read_to_string(fixture.data("dump.json")).unwrap()).unwrap();
-    let cwd = PathBuf::from(dump["cwd"].as_str().unwrap())
-        .canonicalize()
-        .unwrap();
-    assert_eq!(cwd, fixture.ctx.dir.canonicalize().unwrap());
+    let cwd = dunce::canonicalize(PathBuf::from(dump["cwd"].as_str().unwrap())).unwrap();
+    assert_eq!(cwd, dunce::canonicalize(&fixture.ctx.dir).unwrap());
 }
 
 #[tokio::test]

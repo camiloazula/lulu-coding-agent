@@ -17,7 +17,7 @@ pub(super) fn open(dir: &Path) -> Result<Option<Opened>, Failure> {
     // SQLite's no-follow refuses a link anywhere in the path (macOS's
     // `/var` is one), so the folder's own links are resolved first and only
     // the index's name is never followed.
-    let path = dir.canonicalize()?.join(INDEX_FILE);
+    let path = dunce::canonicalize(dir)?.join(INDEX_FILE);
     create_private(&path)?;
     // The file checked: only this one is put aside if it is damaged.
     let file = stat_log(&path);

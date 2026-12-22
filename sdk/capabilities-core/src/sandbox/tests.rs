@@ -86,7 +86,7 @@ fn the_writable_folders_may_be_a_list_or_lines() {
     );
     assert_eq!(
         listed.usable_writable(),
-        vec![file_a.canonicalize().unwrap()]
+        vec![dunce::canonicalize(&file_a).unwrap()]
     );
     assert_eq!(listed.skipped_writable(), ["/gone is not a folder"]);
 }

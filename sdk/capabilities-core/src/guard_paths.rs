@@ -88,7 +88,7 @@ pub fn guard_paths_in(
 ) -> Paths {
     let mut folders = Vec::new();
     for (at, folder) in workspaces.iter().enumerate() {
-        let canonical = match std::fs::canonicalize(folder) {
+        let canonical = match dunce::canonicalize(folder) {
             Ok(canonical) => canonical,
             Err(_) if at == 0 => folder.clone(),
             Err(_) => continue,
@@ -134,7 +134,7 @@ pub fn guard_paths_in(
 #[must_use]
 pub fn resolve_deepest(path: &Path) -> Option<PathBuf> {
     path.ancestors().find_map(|ancestor| {
-        let canonical = std::fs::canonicalize(ancestor).ok()?;
+        let canonical = dunce::canonicalize(ancestor).ok()?;
         let rest = path.strip_prefix(ancestor).ok()?;
         Some(if rest.as_os_str().is_empty() {
             canonical
@@ -155,7 +155,7 @@ pub fn tool_home() -> Option<PathBuf> {
 /// `path` as the file system names it, or as given when it cannot say.
 #[must_use]
 pub fn canonical(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// What the URL guard finds in `address`, judged against `paths`: every

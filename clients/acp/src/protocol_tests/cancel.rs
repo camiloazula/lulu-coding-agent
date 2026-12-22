@@ -683,7 +683,7 @@ async fn a_bang_command_runs_in_the_folder_of_its_own_thread() {
             ))
             .block_task()
             .await?;
-            Ok(first_dir.0.canonicalize().unwrap())
+            Ok(dunce::canonicalize(&first_dir.0).unwrap())
         },
     )
     .await;

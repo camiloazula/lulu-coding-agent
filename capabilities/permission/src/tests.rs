@@ -112,7 +112,7 @@ fn folders_outside_temp() -> (
         .prefix("permission-sources-")
         .tempdir_in(&target)
         .expect("a folder under target");
-    let base = root.path().canonicalize().expect("a real folder");
+    let base = dunce::canonicalize(root.path()).expect("a real folder");
     let (app, lib) = (base.join("app"), base.join("lib"));
     for folder in [&app, &lib] {
         std::fs::create_dir(folder).expect("a source folder");

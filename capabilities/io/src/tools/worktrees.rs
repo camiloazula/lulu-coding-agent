@@ -168,7 +168,7 @@ pub(crate) fn shell_note(
     let programs = line.programs();
     let session: Vec<PathBuf> = workspace
         .iter()
-        .filter_map(|dir| dir.canonicalize().ok())
+        .filter_map(|dir| dunce::canonicalize(dir).ok())
         .collect();
     // The worktrees of each repository the line looks into, read once.
     let mut lists: Vec<LinkedWorktrees> = Vec::new();
@@ -202,7 +202,7 @@ pub(crate) fn shell_note(
             if examined > MAX_ROOTS {
                 return None;
             }
-            let Ok(place) = here.join(root).canonicalize() else {
+            let Ok(place) = dunce::canonicalize(here.join(root)) else {
                 continue;
             };
             let index = if let Some(index) = lists.iter().position(|list| list.serves(&place)) {
@@ -356,7 +356,7 @@ fn note(search: &Search<'_>, root: &str, found: &[String]) -> Option<String> {
 pub(crate) fn not_searched(searched: &Path, workspace: &[PathBuf]) -> Option<String> {
     let session: Vec<PathBuf> = workspace
         .iter()
-        .filter_map(|dir| dir.canonicalize().ok())
+        .filter_map(|dir| dunce::canonicalize(dir).ok())
         .collect();
     let found = nested_worktrees(searched);
     let spelling = ToolSpelling::new(workspace.first()?);

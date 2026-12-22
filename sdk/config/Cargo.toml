@@ -21,4 +21,5 @@ serde_json = { workspace = true }
 serde_yaml = { workspace = true }
 secrecy = { version = "0.10", features = ["serde"] }
 thiserror = { workspace = true }
+dunce     = { workspace = true }
 tracing = { workspace = true }

@@ -370,7 +370,10 @@ fn within(path: &Path, dir: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
         .ok()
         .or_else(|| {
-            let (path, dir) = (path.canonicalize().ok()?, dir.canonicalize().ok()?);
+            let (path, dir) = (
+                dunce::canonicalize(path).ok()?,
+                dunce::canonicalize(dir).ok()?,
+            );
             path.strip_prefix(dir).ok().map(Path::to_path_buf)
         })
 }

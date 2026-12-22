@@ -39,7 +39,7 @@ const SKIP_DIRS: &[&str] = &[".git", "target", "node_modules", ".claude"];
 /// The repository root, resolved.
 fn root() -> PathBuf {
     let path: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", ".."].iter().collect();
-    fs::canonicalize(path).expect("the repository root")
+    dunce::canonicalize(path).expect("the repository root")
 }
 
 /// Every file under `dir` with one of `extensions`, sorted, skipping
@@ -280,7 +280,7 @@ fn a_status_opens_a_line() {
 #[test]
 fn a_broken_link_is_reported() {
     let dir = tempfile::tempdir().expect("a scratch folder");
-    let root = fs::canonicalize(dir.path()).expect("its path");
+    let root = dunce::canonicalize(dir.path()).expect("its path");
     fs::create_dir_all(root.join("docs/guide")).expect("folders");
     let write = |file: &str, text: &str| fs::write(root.join(file), text).expect("a file");
     write(

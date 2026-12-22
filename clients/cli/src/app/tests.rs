@@ -614,8 +614,8 @@ fn the_at_picker_lists_the_files_of_the_projects_other_folders() {
     std::fs::create_dir_all(library.join("src")).unwrap();
     std::fs::write(library.join("src/parser.rs"), "pub fn parse() {}").unwrap();
     let (primary, library) = (
-        primary.canonicalize().unwrap(),
-        library.canonicalize().unwrap(),
+        dunce::canonicalize(&primary).unwrap(),
+        dunce::canonicalize(&library).unwrap(),
     );
     let mut app = App::new_with_workspace_dirs(
         Some(agent::ModelRef::new(ProviderName::openai(), "test-model")),

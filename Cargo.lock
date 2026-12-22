@@ -109,6 +109,7 @@ dependencies = [
  "capability-plugins",
  "capability-sanitizer",
  "capability-skills",
+ "dunce",
  "futures",
  "serde_json",
  "thiserror 2.0.21",
@@ -173,6 +174,7 @@ dependencies = [
  "capability-workspace-context",
  "chrono",
  "config",
+ "dunce",
  "futures",
  "milo-guards",
  "model",
@@ -1286,6 +1288,7 @@ dependencies = [
  "async-trait",
  "config",
  "context-store",
+ "dunce",
  "integrations",
  "milo-guards",
  "model",
@@ -1360,6 +1363,7 @@ dependencies = [
  "base64 0.23.1",
  "capabilities-core",
  "config",
+ "dunce",
  "grep-regex",
  "grep-searcher",
  "model",
@@ -1388,6 +1392,7 @@ dependencies = [
  "capabilities-core",
  "capability-vision",
  "config",
+ "dunce",
  "model",
  "redaction",
  "rmcp",
@@ -1431,6 +1436,7 @@ dependencies = [
  "async-trait",
  "capabilities-core",
  "config",
+ "dunce",
  "milo-guards",
  "model",
  "serde_json",
@@ -1453,6 +1459,7 @@ dependencies = [
  "capability-skills",
  "capability-workspace-context",
  "config",
+ "dunce",
  "futures",
  "milo-guards",
  "model",
@@ -1504,6 +1511,7 @@ dependencies = [
  "async-trait",
  "capabilities-core",
  "config",
+ "dunce",
  "model",
  "schemars 1.2.2",
  "secure-storage",
@@ -1578,6 +1586,7 @@ dependencies = [
  "capabilities-core",
  "chrono",
  "config",
+ "dunce",
  "model",
  "serde_json",
  "tempfile",
@@ -1916,6 +1925,7 @@ name = "config"
 version = "0.1.0"
 dependencies = [
  "credential-store",
+ "dunce",
  "model",
  "secrecy",
  "secure-storage",
@@ -1973,6 +1983,7 @@ name = "context-store"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "dunce",
  "model",
  "schemars 1.2.2",
  "serde",
@@ -2210,6 +2221,7 @@ name = "credential-store"
 version = "0.1.0"
 dependencies = [
  "apple-native-keyring-store",
+ "dunce",
  "keyring-core",
  "poisoned-lock",
  "secrecy",
@@ -5628,6 +5640,7 @@ dependencies = [
  "chrono",
  "clap",
  "crossterm",
+ "dunce",
  "futures",
  "image",
  "lulu-sdk",
@@ -5662,6 +5675,7 @@ dependencies = [
  "capability-permission",
  "capability-skills",
  "chrono",
+ "dunce",
  "futures",
  "gpui-component-macros",
  "gpui-kit",
@@ -9117,6 +9131,7 @@ version = "0.1.0"
 dependencies = [
  "capabilities-core",
  "chrono",
+ "dunce",
  "model",
  "rusqlite",
  "secure-storage",
@@ -9179,6 +9194,7 @@ dependencies = [
 name = "shell-syntax"
 version = "0.1.0"
 dependencies = [
+ "dunce",
  "model",
  "tempfile",
 ]
@@ -12607,6 +12623,7 @@ name = "workspace-files"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "dunce",
  "ignore",
  "libc",
  "model",

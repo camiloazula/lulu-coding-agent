@@ -129,7 +129,7 @@ fn the_core_config_reads_the_worktree_config_and_skips_a_bom() {
 }
 
 fn canon(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap()
+    dunce::canonicalize(path).unwrap()
 }
 
 #[test]

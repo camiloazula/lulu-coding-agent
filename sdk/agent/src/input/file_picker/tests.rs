@@ -402,8 +402,8 @@ fn two_folders() -> (tempfile::TempDir, PathBuf, PathBuf) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
-    let primary = primary.canonicalize().unwrap();
-    let library = library.canonicalize().unwrap();
+    let primary = dunce::canonicalize(&primary).unwrap();
+    let library = dunce::canonicalize(&library).unwrap();
     (parent, primary, library)
 }
 
@@ -498,8 +498,8 @@ fn rows_of_another_folder_leave_room_in_the_limit_after_the_primarys() {
     }
     std::fs::write(library.join("note-lib.md"), "").unwrap();
     let (primary, library) = (
-        primary.canonicalize().unwrap(),
-        library.canonicalize().unwrap(),
+        dunce::canonicalize(&primary).unwrap(),
+        dunce::canonicalize(&library).unwrap(),
     );
     let mut picker = project_picker(&primary, &library);
     picker.follow("@note", 5);

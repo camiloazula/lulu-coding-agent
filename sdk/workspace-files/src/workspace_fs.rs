@@ -33,7 +33,18 @@ fn validate_workspace(workspace: &Path, label: &str) -> std::io::Result<PathBuf>
             _ => "workspace must be absolute",
         }));
     }
-    workspace.canonicalize()
+    dunce::canonicalize(workspace)
+}
+
+/// Whether `place` lies under `root`, both as [`dunce::canonicalize`] names
+/// them. On Windows a place too long for the plain spelling keeps its `\\?\`
+/// while its root has none, so the root is tried with it too.
+fn lands_under(place: &Path, root: &Path) -> bool {
+    place.starts_with(root) || {
+        let mut verbatim = std::ffi::OsString::from(r"\\?\");
+        verbatim.push(root);
+        place.starts_with(verbatim)
+    }
 }
 
 fn validate_relative(relative: &Path, label: &str) -> std::io::Result<()> {
@@ -260,7 +271,7 @@ pub fn ensure_dir_nofollow(
         }
     }
 
-    if !current.canonicalize()?.starts_with(&canonical_workspace) {
+    if !lands_under(&dunce::canonicalize(&current)?, &canonical_workspace) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
             format!("{label} path resolves outside workspace"),
@@ -306,7 +317,7 @@ pub fn existing_dir_nofollow(
         }
     }
 
-    if !current.canonicalize()?.starts_with(&canonical_workspace) {
+    if !lands_under(&dunce::canonicalize(&current)?, &canonical_workspace) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
             format!("{label} path resolves outside workspace"),
@@ -336,7 +347,7 @@ pub fn list_dir_nofollow(
         if metadata.file_type().is_symlink() || !metadata.is_dir() {
             continue;
         }
-        if !path.canonicalize()?.starts_with(&canonical_workspace) {
+        if !lands_under(&dunce::canonicalize(&path)?, &canonical_workspace) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::PermissionDenied,
                 format!("{label} path resolves outside workspace"),
@@ -369,7 +380,7 @@ pub fn open_file_nofollow(
             )
         })?
     };
-    if !current.canonicalize()?.starts_with(&canonical_workspace) {
+    if !lands_under(&dunce::canonicalize(&current)?, &canonical_workspace) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::PermissionDenied,
             format!("{label} path resolves outside workspace"),

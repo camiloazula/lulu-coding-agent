@@ -151,7 +151,7 @@ async fn first_request() -> Floor {
 
 /// `system` with the workspace's path, as lulu found it, written [`WORKSPACE`].
 fn normalise_workspace(system: &str, workspace: &Path) -> String {
-    let canonical = workspace.canonicalize().expect("the workspace's real path");
+    let canonical = dunce::canonicalize(workspace).expect("the workspace's real path");
     let mut out = system.to_string();
     for path in [canonical.as_path(), workspace] {
         out = out.replace(&*path.to_string_lossy(), WORKSPACE);

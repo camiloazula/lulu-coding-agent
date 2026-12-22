@@ -490,11 +490,7 @@ fn plugin_fixture(secrets: &Value) -> capabilities_core::PluginMcpServer {
     else {
         panic!("the fixture is stdio");
     };
-    let root = std::path::Path::new(&command)
-        .parent()
-        .unwrap()
-        .canonicalize()
-        .unwrap();
+    let root = dunce::canonicalize(std::path::Path::new(&command).parent().unwrap()).unwrap();
     capabilities_core::PluginMcpServer {
         plugin: PLUGIN_NAME.to_owned(),
         name: PLUGIN_NAME.to_owned(),

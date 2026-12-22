@@ -239,9 +239,7 @@ pub fn list(workspace: &Path) -> Vec<Worktree> {
     let Ok(listing) = git(workspace, &["worktree", "list", "--porcelain"]) else {
         return Vec::new();
     };
-    let root = workspace
-        .canonicalize()
-        .unwrap_or_else(|_| workspace.to_path_buf());
+    let root = dunce::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
     let mut found = Vec::new();
     for block in listing.split("\n\n") {
         let mut folder = None;

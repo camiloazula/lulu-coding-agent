@@ -294,11 +294,11 @@ async fn a_command_runs_in_the_folder_it_is_given() {
         };
         assert!(!ran.failed(), "{}", ran.output());
         // `pwd` prints the folder as the file system names it.
-        let wanted = folder.path().canonicalize().unwrap();
+        let wanted = dunce::canonicalize(folder.path()).unwrap();
         assert_eq!(ran.output(), wanted.to_string_lossy());
         assert_ne!(
             std::path::Path::new(&ran.output()),
-            started_in.canonicalize().unwrap(),
+            dunce::canonicalize(&started_in).unwrap(),
             "not the folder the test was started in"
         );
     }

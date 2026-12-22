@@ -61,7 +61,7 @@ pub(super) fn load(path: &Path, paths: &Paths) -> Result<Option<Justfile>, Runne
 }
 
 fn canonical(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 fn too_large(path: &Path) -> RunnerTarget {

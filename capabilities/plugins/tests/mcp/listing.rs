@@ -41,7 +41,7 @@ async fn a_bundled_server_lists_its_tools_under_the_plugins_name() {
 
     // It started in the plugin's folder, with its data folder made.
     let said = fixture.call("mcp__notes__local__where", json!({})).await;
-    let root = dir.canonicalize().unwrap();
+    let root = dunce::canonicalize(&dir).unwrap();
     assert!(said.contains(&root.display().to_string()), "{said}");
     // Its environment is lulu's safe few plus the plugin's folders: none of
     // the rest of lulu's (where the provider keys are). Cargo sets

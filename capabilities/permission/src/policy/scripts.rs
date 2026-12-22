@@ -143,7 +143,7 @@ impl Walk {
         }
         self.judged += 1;
         let mut here = paths.clone();
-        here.cwd = std::fs::canonicalize(&script.cwd).unwrap_or(script.cwd);
+        here.cwd = dunce::canonicalize(&script.cwd).unwrap_or(script.cwd);
         for finding in judge_line(&script.line, script.shell, &here).findings() {
             self.found.push(Finding {
                 rule: finding.rule,

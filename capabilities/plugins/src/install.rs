@@ -495,7 +495,7 @@ fn fetch(
             if !metadata.is_dir() {
                 return Err(InstallError::PathNotFolder { path: path.clone() });
             }
-            let folder = std::fs::canonicalize(path)
+            let folder = dunce::canonicalize(path)
                 .ok()
                 .and_then(|real| {
                     real.file_name()

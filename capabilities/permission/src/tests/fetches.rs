@@ -228,9 +228,7 @@ async fn a_file_url_is_placed_against_the_workspace() {
     let (ctx, workspace, _) = context(provider, Mode::Manual);
     let url = format!(
         "file://{}",
-        workspace
-            .path()
-            .canonicalize()
+        dunce::canonicalize(workspace.path())
             .unwrap()
             .join("a.rs")
             .display()

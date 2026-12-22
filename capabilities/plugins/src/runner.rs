@@ -205,16 +205,13 @@ fn resolve_program(spec: &HookSpec, dir: &Path) -> Result<OsString, ProgramError
     let Some(relative) = program.strip_prefix("./") else {
         return Ok(OsString::from(program));
     };
-    let root = dir
-        .canonicalize()
-        .map_err(|error| ProgramError::FolderUnreadable { error })?;
+    let root =
+        dunce::canonicalize(dir).map_err(|error| ProgramError::FolderUnreadable { error })?;
     let path = root.join(relative);
-    let resolved = path
-        .canonicalize()
-        .map_err(|error| ProgramError::Unresolved {
-            program: program.clone(),
-            error,
-        })?;
+    let resolved = dunce::canonicalize(&path).map_err(|error| ProgramError::Unresolved {
+        program: program.clone(),
+        error,
+    })?;
     if !resolved.starts_with(&root) {
         return Err(ProgramError::ResolvesOutside {
             program: program.clone(),

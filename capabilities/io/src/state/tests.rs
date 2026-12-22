@@ -571,9 +571,9 @@ async fn bash_cd_outside_the_workspace_is_not_remembered() {
         .bash(&ctx, "pwd", Duration::from_secs(5))
         .await
         .unwrap();
-    let nested = subdir.canonicalize().unwrap();
+    let nested = dunce::canonicalize(&subdir).unwrap();
     assert_eq!(
-        Path::new(after.stdout.trim()).canonicalize().unwrap(),
+        dunce::canonicalize(Path::new(after.stdout.trim())).unwrap(),
         nested,
         "the cwd stays where the last in-workspace cd left it"
     );
@@ -587,7 +587,7 @@ async fn bash_cd_outside_the_workspace_is_not_remembered() {
         .await
         .unwrap();
     assert_eq!(
-        Path::new(after.stdout.trim()).canonicalize().unwrap(),
+        dunce::canonicalize(Path::new(after.stdout.trim())).unwrap(),
         nested
     );
 }

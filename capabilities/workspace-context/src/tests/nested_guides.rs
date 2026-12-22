@@ -44,7 +44,7 @@ fn file(root: &std::path::Path, path: &str, body: &str) {
 /// A canonical temporary folder (the real path, as a guide is named by it).
 fn folder() -> (tempfile::TempDir, std::path::PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    let real = dir.path().canonicalize().unwrap();
+    let real = dunce::canonicalize(dir.path()).unwrap();
     (dir, real)
 }
 

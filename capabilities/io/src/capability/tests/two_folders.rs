@@ -65,7 +65,7 @@ async fn every_folder_is_reachable_and_the_first_is_where_paths_start() {
         .bash(&ctx, "pwd", Duration::from_secs(5))
         .await
         .unwrap();
-    assert_eq!(pwd(started), first.path().canonicalize().unwrap());
+    assert_eq!(pwd(started), dunce::canonicalize(first.path()).unwrap());
     // A `cd` into the second folder stays: it is inside the workspace.
     let cd = format!("cd {}", second.path().display());
     inner.bash(&ctx, &cd, Duration::from_secs(5)).await.unwrap();
@@ -73,7 +73,7 @@ async fn every_folder_is_reachable_and_the_first_is_where_paths_start() {
         .bash(&ctx, "pwd", Duration::from_secs(5))
         .await
         .unwrap();
-    assert_eq!(pwd(moved), second.path().canonicalize().unwrap());
+    assert_eq!(pwd(moved), dunce::canonicalize(second.path()).unwrap());
 }
 
 /// A source that is not there (a disk not mounted) takes nothing from the

@@ -28,7 +28,7 @@ const DEADLINE: Duration = Duration::from_mins(1);
 /// started `lulu` reads as its working directory and saves (a temp folder is
 /// under a symlink on macOS, `/var` for `/private/var`).
 fn real(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).expect("a folder that is there")
+    dunce::canonicalize(path).expect("a folder that is there")
 }
 
 /// What `where.txt` says in the folder the session was saved in, and in the

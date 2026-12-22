@@ -54,7 +54,7 @@ fn a_line_is_its_text_without_its_break() {
 #[test]
 fn what_the_pane_does_not_show_says_why() {
     let dir = tempfile::tempdir().unwrap();
-    let own = dir.path().canonicalize().unwrap();
+    let own = dunce::canonicalize(dir.path()).unwrap();
     std::fs::write(own.join("lib.rs"), "fn main() {}\n").unwrap();
     std::fs::write(own.join("logo.png"), b"\x89PNG\r\n\x1a\n\0\0\0").unwrap();
     std::fs::write(own.join("latin1.txt"), b"caf\xe9").unwrap();

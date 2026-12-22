@@ -14,6 +14,11 @@ allow-panic-in-tests = true
 # which that scheduler reports as not deterministic and can deadlock on. The
 # crates that do not use `futures` have no such path (`allow-invalid`).
 disallowed-methods = [
+    # `dunce::canonicalize` is std's on Unix and, on Windows, spells the path
+    # without `\\?\` wherever that names the same file.
+    { path = "std::fs::canonicalize", reason = "dunce::canonicalize: a `\\\\?\\` path breaks cmd, a child's folder and what a reader sees" },
+    { path = "std::path::Path::canonicalize", reason = "dunce::canonicalize: a `\\\\?\\` path breaks cmd, a child's folder and what a reader sees" },
+    { path = "tokio::fs::canonicalize", reason = "dunce::canonicalize on a blocking thread: a `\\\\?\\` path breaks cmd, a child's folder and what a reader sees", allow-invalid = true },
     { path = "futures::channel::mpsc::unbounded", reason = "the window awaits lulu_app::bridge::channel, never a futures channel", allow-invalid = true },
     { path = "futures::channel::mpsc::channel", reason = "the window awaits lulu_app::bridge::channel, never a futures channel", allow-invalid = true },
     { path = "futures::channel::oneshot::channel", reason = "the window awaits lulu_app::bridge::channel, never a futures channel", allow-invalid = true },

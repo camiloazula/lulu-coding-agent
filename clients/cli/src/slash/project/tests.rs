@@ -80,7 +80,7 @@ fn add_saves_a_record_to_the_users_config_only_and_says_to_restart() {
         projects[0].folders,
         [
             app_dir.path().to_path_buf(),
-            lib.path().canonicalize().unwrap()
+            dunce::canonicalize(lib.path()).unwrap()
         ]
     );
     // The in-memory configs hold it too, and the repository's file is not made.
@@ -95,7 +95,7 @@ fn add_saves_a_record_to_the_users_config_only_and_says_to_restart() {
     assert!(
         shown.contains(&format!(
             "Source folders: {}",
-            lib.path().canonicalize().unwrap().display()
+            dunce::canonicalize(lib.path()).unwrap().display()
         )),
         "{shown}"
     );
@@ -146,7 +146,7 @@ fn a_save_keeps_what_another_process_wrote_to_the_projects_meanwhile() {
         .iter()
         .find(|listed_project| listed_project.folders[0] == app_dir.path())
         .expect("this folder's record");
-    assert_eq!(mine.folders[1], lib.path().canonicalize().unwrap());
+    assert_eq!(mine.folders[1], dunce::canonicalize(lib.path()).unwrap());
 }
 
 #[test]
@@ -216,7 +216,7 @@ fn remove_keeps_the_project_and_its_other_folders() {
         projects[0].folders,
         [
             dirs[0].path().to_path_buf(),
-            dirs[2].path().canonicalize().unwrap()
+            dunce::canonicalize(dirs[2].path()).unwrap()
         ]
     );
 }

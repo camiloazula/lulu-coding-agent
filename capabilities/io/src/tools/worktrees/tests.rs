@@ -8,7 +8,7 @@ use super::*;
 /// for each, and in each folder a `.git` file pointing back). Returns the
 /// canonical root.
 pub(crate) fn checkout(root: &Path, folders: &[&str]) -> PathBuf {
-    let root = root.canonicalize().unwrap();
+    let root = dunce::canonicalize(root).unwrap();
     let common = root.join(".git");
     std::fs::create_dir_all(common.join("worktrees")).unwrap();
     std::fs::write(common.join("config"), "[core]\n\tbare = false\n").unwrap();

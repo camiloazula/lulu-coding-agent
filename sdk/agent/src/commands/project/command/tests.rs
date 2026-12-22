@@ -14,7 +14,7 @@ impl Folders {
         let folder = self.0.path().join(name);
         std::fs::create_dir_all(&folder).unwrap();
         // As the file system names it: a typed path is placed that way.
-        folder.canonicalize().unwrap()
+        dunce::canonicalize(&folder).unwrap()
     }
 }
 
@@ -207,7 +207,7 @@ fn remove_keeps_the_project_and_its_other_folders() {
         &app,
         &[],
         None,
-        ProjectRequest::Remove(lib.canonicalize().unwrap().display().to_string()),
+        ProjectRequest::Remove(dunce::canonicalize(&lib).unwrap().display().to_string()),
     );
     assert!(
         matches!(outcome, ProjectAnswer::Saved { .. }),

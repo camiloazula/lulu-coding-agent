@@ -79,7 +79,7 @@ impl SessionActivity {
 /// folder is first met, never while drawing.
 #[must_use]
 pub fn resolve(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// A workspace in the sidebar: a folder, the project it is the primary of,

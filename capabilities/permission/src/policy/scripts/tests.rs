@@ -28,7 +28,7 @@ fn workspace(files: &[(&str, &str)]) -> tempfile::TempDir {
 /// The rule and reason of each finding of the scripts `line` runs, from the
 /// workspace's root.
 fn found(workspace: &Path, line: &str) -> Vec<(Rule, String)> {
-    let root = std::fs::canonicalize(workspace).expect("the workspace");
+    let root = dunce::canonicalize(workspace).expect("the workspace");
     let paths = Paths::new(&root, "/home/me", [&root]);
     findings(line, Shell::Posix, &paths)
         .into_iter()

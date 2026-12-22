@@ -17,7 +17,7 @@ fn repository(dir: &Path, config: &str) -> PathBuf {
     let common = dir.join(".git");
     std::fs::create_dir_all(common.join("worktrees")).unwrap();
     std::fs::write(common.join("config"), config).unwrap();
-    common.canonicalize().unwrap()
+    dunce::canonicalize(&common).unwrap()
 }
 
 const WORKING_TREE: &str = "[core]\n\tbare = false\n";

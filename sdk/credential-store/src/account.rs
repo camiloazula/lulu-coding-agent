@@ -29,7 +29,7 @@ fn canonical_home(home: &Path) -> std::path::PathBuf {
     let mut tail = Vec::new();
     let mut current = absolute.as_path();
     loop {
-        if let Ok(canonical) = std::fs::canonicalize(current) {
+        if let Ok(canonical) = dunce::canonicalize(current) {
             return tail
                 .iter()
                 .rev()

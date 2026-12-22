@@ -181,9 +181,9 @@ pub(super) fn parent_with(names: &[&str]) -> (tempfile::TempDir, PathBuf, PathBu
     for name in names.iter().chain(&["other", "store"]) {
         std::fs::create_dir_all(parent.path().join(name)).unwrap();
     }
-    let store = parent.path().join("store").canonicalize().unwrap();
+    let store = dunce::canonicalize(parent.path().join("store")).unwrap();
     let file = store.join("config.yaml");
-    let other = parent.path().join("other").canonicalize().unwrap();
+    let other = dunce::canonicalize(parent.path().join("other")).unwrap();
     std::fs::write(
         &file,
         format!(

@@ -116,6 +116,7 @@ Linux and x86_64 Windows), a superset of what any one build links. Written by
 | digest | 0.11.3 | MIT OR Apache-2.0 |
 | displaydoc | 0.2.7 | MIT OR Apache-2.0 |
 | document-features | 0.2.12 | MIT OR Apache-2.0 |
+| dunce | 1.0.5 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
 | dyn-clone | 1.0.20 | MIT OR Apache-2.0 |
 | either | 1.18.0 | MIT OR Apache-2.0 |
 | encoding_rs | 0.8.42 | (Apache-2.0 OR MIT) AND BSD-3-Clause |
@@ -1163,6 +1164,7 @@ Used by:
 - agent-client-protocol-schema 1.9.1
 - agent-client-protocol 2.2.0
 - aws-lc-sys 0.45.0
+- dunce 1.0.5
 - nono 0.81.0
 - opentelemetry-http 0.33.0
 - opentelemetry-otlp 0.33.0

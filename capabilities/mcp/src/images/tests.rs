@@ -126,7 +126,7 @@ fn tempdir(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("lulu-mcp-images-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
-    folder.canonicalize().unwrap()
+    dunce::canonicalize(&folder).unwrap()
 }
 
 #[test]
