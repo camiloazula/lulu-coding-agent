@@ -1,6 +1,6 @@
 //! The hook runner against the real `test_hook` program: every failure mode
 //! maps to its `Reason`, none yields a reply, and a timed-out child is gone.
-#![cfg(unix)]
+//! Whether a process is gone is asked by its pid, on Unix only.
 #![expect(
     clippy::unwrap_used,
     clippy::panic,
@@ -50,7 +50,8 @@ impl Fx {
         // A link, not a copy, as in turns.rs: a file this process wrote can be
         // open for writing in a child forked and not yet exec'd, and running it
         // then fails with "Text file busy".
-        std::fs::hard_link(HOOK, self.ctx.dir.join("dev.lulu").join("hook")).unwrap();
+        let hook = format!("hook{}", std::env::consts::EXE_SUFFIX);
+        std::fs::hard_link(HOOK, self.ctx.dir.join("dev.lulu").join(hook)).unwrap();
     }
 }
 
@@ -64,6 +65,24 @@ fn spec(command: &[&str], timeout: Duration) -> HookSpec {
         status_message: None,
         mode: HookMode::Command,
         command_outside_root: false,
+    }
+}
+
+/// A link to the folder `target` at `link`: a symlink on Unix, a junction on
+/// Windows, which needs no privilege there.
+fn link_folder(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    {
+        // `mklink` reads a `/` as the start of a switch.
+        let spelled = |path: &Path| path.components().collect::<PathBuf>();
+        let made = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .args([spelled(link), spelled(target)])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
     }
 }
 
@@ -88,6 +107,7 @@ fn failed(outcome: HookOutcome<Value>) -> Reason {
     }
 }
 
+#[cfg(unix)]
 fn gone(pid: u32) -> bool {
     use nix::errno::Errno;
     use nix::sys::signal::kill;
@@ -95,6 +115,7 @@ fn gone(pid: u32) -> bool {
     kill(Pid::from_raw(i32::try_from(pid).unwrap()), None) == Err(Errno::ESRCH)
 }
 
+#[cfg(unix)]
 fn pid_of(path: &Path) -> u32 {
     std::fs::read_to_string(path)
         .unwrap()
@@ -233,9 +254,11 @@ async fn a_command_that_leaves_the_plugin_is_spawn() {
     let mut outside = spec(&["./../hook", "ack"], Duration::from_secs(5));
     outside.command_outside_root = true;
     assert_eq!(failed(run(&fixture, &outside).await), Reason::Spawn);
-    // A `..` the loader did not see through a link: a symlink out of the folder.
-    std::os::unix::fs::symlink(HOOK, fixture.ctx.dir.join("dev.lulu").join("linked")).unwrap();
-    let linked = spec(&["./dev.lulu/linked", "ack"], Duration::from_secs(5));
+    // A `..` the loader did not see through a link: a link out of the folder,
+    // to the folder that holds the hook program.
+    let out = fixture.ctx.dir.join("dev.lulu").join("out");
+    link_folder(Path::new(HOOK).parent().unwrap(), &out);
+    let linked = spec(&["./dev.lulu/out/test_hook", "ack"], Duration::from_secs(5));
     assert_eq!(failed(run(&fixture, &linked).await), Reason::Spawn);
 }
 
@@ -268,8 +291,9 @@ async fn the_environment_has_the_plugin_variables_and_no_keys() {
     ] {
         assert!(!env.contains_key(gone), "{gone} reached the hook");
     }
+    // Windows spells it `Path`.
     assert!(
-        env.contains_key("PATH"),
+        env.keys().any(|name| name.eq_ignore_ascii_case("PATH")),
         "the rest of the environment stays"
     );
     assert_eq!(env["LULU_PLUGIN"], "probe");
@@ -334,8 +358,11 @@ async fn a_timeout_returns_timeout_and_the_child_is_gone() {
     let hook = spec(&[HOOK, "sleep"], Duration::from_millis(1500));
     let outcome = run(&fixture, &hook).await;
     assert_eq!(failed(outcome), Reason::Timeout);
-    let pid = pid_of(&fixture.data("hook.pid"));
-    assert!(gone(pid), "the child {pid} outlived its timeout");
+    #[cfg(unix)]
+    {
+        let pid = pid_of(&fixture.data("hook.pid"));
+        assert!(gone(pid), "the child {pid} outlived its timeout");
+    }
 }
 
 #[tokio::test]
@@ -348,8 +375,9 @@ async fn a_fifty_millisecond_timeout_is_cut_short() {
     // Killed this early it may not have written its pid; a child still
     // alive would within this pause, and one that did must be gone.
     tokio::time::sleep(Duration::from_millis(500)).await;
-    let pid_file = fixture.data("hook.pid");
-    if pid_file.exists() {
+    #[cfg(unix)]
+    if fixture.data("hook.pid").exists() {
+        let pid_file = fixture.data("hook.pid");
         let pid = pid_of(&pid_file);
         assert!(gone(pid), "the child {pid} outlived its 50 ms timeout");
     }
@@ -357,6 +385,7 @@ async fn a_fifty_millisecond_timeout_is_cut_short() {
 
 /// Polls until `pid` is gone: a killed grandchild is reaped by the system,
 /// not by the runner, a moment later.
+#[cfg(unix)]
 async fn assert_goes(pid: u32, what: &str) {
     let start = Instant::now();
     while !gone(pid) {
@@ -375,8 +404,8 @@ async fn a_grandchild_that_holds_stdout_open_is_cut_off_and_killed() {
     // output open, so the reply never ends and the timeout fires.
     let hook = spec(&[HOOK, "orphan"], Duration::from_millis(1500));
     assert_eq!(failed(run(&fixture, &hook).await), Reason::Timeout);
-    let pid = pid_of(&fixture.data("grandchild.pid"));
-    assert_goes(pid, "the grandchild").await;
+    #[cfg(unix)]
+    assert_goes(pid_of(&fixture.data("grandchild.pid")), "the grandchild").await;
 }
 
 /// A request larger than any pipe buffer.
@@ -428,6 +457,7 @@ async fn a_large_request_the_program_never_reads_fails_without_a_panic() {
     let outcome =
         run_hook::<Value>(&fixture.ctx, HookPoint::BeforeFinish, &hook, large_input()).await;
     assert_eq!(failed(outcome), Reason::Timeout);
+    #[cfg(unix)]
     assert!(gone(pid_of(&fixture.data("hook.pid"))));
 }
 
@@ -468,11 +498,11 @@ async fn async_hooks_are_capped_at_eight_and_killed_together() {
     );
     assert_eq!(set.running(), MAX_ASYNC);
 
-    let mut pids = Vec::new();
-    for index in 0..MAX_ASYNC {
-        let path = fixture.data(&format!("a{index}.pid"));
-        wait_for(&path).await;
-        pids.push(pid_of(&path));
+    let pid_files: Vec<PathBuf> = (0..MAX_ASYNC)
+        .map(|index| fixture.data(&format!("a{index}.pid")))
+        .collect();
+    for path in &pid_files {
+        wait_for(path).await;
     }
     assert!(
         !fixture.data("a8.pid").exists(),
@@ -481,7 +511,8 @@ async fn async_hooks_are_capped_at_eight_and_killed_together() {
 
     set.kill_all().await;
     assert_eq!(set.running(), 0);
-    for pid in pids {
+    #[cfg(unix)]
+    for pid in pid_files.iter().map(|path| pid_of(path)) {
         assert!(gone(pid), "async process {pid} outlived kill_all");
     }
     // A slot is free again.
@@ -507,13 +538,16 @@ async fn an_async_hook_is_killed_after_its_lifetime() {
     );
     assert_eq!(started, AsyncStart::Started);
     wait_for(&fixture.data("life.pid")).await;
-    let pid = pid_of(&fixture.data("life.pid"));
     let start = Instant::now();
     while set.running() > 0 {
         assert!(start.elapsed() < Duration::from_secs(20), "never killed");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert!(gone(pid), "the process {pid} outlived its lifetime");
+    #[cfg(unix)]
+    {
+        let pid = pid_of(&fixture.data("life.pid"));
+        assert!(gone(pid), "the process {pid} outlived its lifetime");
+    }
 }
 
 #[tokio::test]
@@ -531,13 +565,16 @@ async fn an_async_hook_that_never_reads_a_large_request_is_still_killed() {
     );
     assert_eq!(started, AsyncStart::Started);
     wait_for(&fixture.data("unread.pid")).await;
-    let pid = pid_of(&fixture.data("unread.pid"));
     let start = Instant::now();
     while set.running() > 0 {
         assert!(start.elapsed() < Duration::from_secs(20), "never killed");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert!(gone(pid), "the process {pid} outlived its lifetime");
+    #[cfg(unix)]
+    {
+        let pid = pid_of(&fixture.data("unread.pid"));
+        assert!(gone(pid), "the process {pid} outlived its lifetime");
+    }
 
     // And `kill_all` ends one that is blocked the same way.
     let hook = spec(&[HOOK, "sleep_unread", "held"], Duration::from_secs(1));
@@ -546,13 +583,17 @@ async fn an_async_hook_that_never_reads_a_large_request_is_still_killed() {
         AsyncStart::Started
     );
     wait_for(&fixture.data("held.pid")).await;
-    let pid = pid_of(&fixture.data("held.pid"));
     tokio::time::timeout(Duration::from_secs(10), set.kill_all())
         .await
         .expect("kill_all waits on a blocked write");
-    assert!(gone(pid), "the process {pid} outlived kill_all");
+    #[cfg(unix)]
+    {
+        let pid = pid_of(&fixture.data("held.pid"));
+        assert!(gone(pid), "the process {pid} outlived kill_all");
+    }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn what_an_async_hook_started_dies_when_it_ends() {
     let fixture = Fx::new();

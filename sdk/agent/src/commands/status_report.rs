@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use capabilities_core::program_path::no_window;
 use capabilities_core::CodeIntelligence;
 pub use capabilities_core::StatusRow;
 use config::Config;
@@ -548,27 +549,22 @@ fn default_endpoint(protocol: BackendProtocol) -> String {
 /// itself handles linked worktrees and workspace roots below the repository
 /// root without hand-walking `.git` internals.
 fn git_status(dir: &Path) -> Option<(String, bool)> {
-    let branch = std::process::Command::new("git")
-        .current_dir(dir)
-        .args(["-c", "core.fsmonitor=false"])
-        .args(["branch", "--show-current"])
-        .output()
-        .ok()
-        .filter(|out| out.status.success())?;
+    let git = |args: &[&str]| {
+        let mut command = std::process::Command::new("git");
+        command
+            .current_dir(dir)
+            .args(["-c", "core.fsmonitor=false"])
+            .args(args);
+        no_window(&mut command);
+        command.output().ok().filter(|out| out.status.success())
+    };
+    let branch = git(&["branch", "--show-current"])?;
     let branch = String::from_utf8(branch.stdout).ok()?;
     let branch = match branch.trim() {
         "" => "detached HEAD".to_string(),
         branch => branch.to_string(),
     };
-    let clean = std::process::Command::new("git")
-        .current_dir(dir)
-        .args(["-c", "core.fsmonitor=false"])
-        .args(["status", "--porcelain"])
-        .output()
-        .ok()
-        .filter(|out| out.status.success())?
-        .stdout
-        .is_empty();
+    let clean = git(&["status", "--porcelain"])?.stdout.is_empty();
     Some((branch, clean))
 }
 

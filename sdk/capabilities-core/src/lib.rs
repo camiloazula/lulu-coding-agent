@@ -85,7 +85,7 @@ pub use setting::{
     CapabilitySetting, CapabilitySettingDefault, CapabilitySettingKind, SettingInputError,
 };
 pub use shell::{shell_cwd, shell_cwd_now, shell_program, Shell, ShellFlavor};
-pub use shell_jobs::{jobs, process};
+pub use shell_jobs::{jobs, process, program_path};
 pub use shell_syntax::{
     classify_shell_line, first_shell_command, head_cuts, is_shell_inspection_command,
     runs_inspection_program, shell_hint_kind, shell_line_redirects_to_file, shell_line_words,

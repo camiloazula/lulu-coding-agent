@@ -16,6 +16,8 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+use agent::capabilities_core::program_path::no_window;
+
 /// A desktop the app runs on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Platform {
@@ -345,12 +347,14 @@ fn try_each(what: &str, launches: &[Launch]) -> bool {
 
 /// Start `launch` with no input and no output of its own.
 fn start(launch: &Launch) -> std::io::Result<std::process::Child> {
-    Command::new(&launch.program)
+    let mut command = Command::new(&launch.program);
+    command
         .args(&launch.args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
+        .stderr(Stdio::null());
+    no_window(&mut command);
+    command.spawn()
 }
 
 #[cfg(test)]

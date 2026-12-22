@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+use capabilities_core::program_path::no_window;
 use capabilities_core::SessionMemory;
 
 use super::{
@@ -44,6 +45,7 @@ fn command(dir: &Path, args: &[&str]) -> Command {
         // a repository's programs.
         .args(["-c", "core.fsmonitor=false"])
         .args(args);
+    no_window(&mut command);
     command
 }
 

@@ -2,11 +2,13 @@
 //! only the environment it is owed, or opening an HTTP server's address.
 
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
+use capabilities_core::program_path::{no_window, program_to_start};
 use capabilities_core::RecoverPoisonedLock;
 use rmcp::transport::{
     streamable_http_client::StreamableHttpClientTransportConfig, ConfigureCommandExt,
@@ -118,6 +120,25 @@ pub(crate) async fn connect_client(
     }
 }
 
+/// The `PATH` the server's program is looked for on: the one its config sets,
+/// under any casing as Windows reads it, else lulu's own, which it inherits.
+fn child_path(
+    env: &BTreeMap<String, String>,
+    env_from: &BTreeMap<String, String>,
+) -> Option<OsString> {
+    let named = |key: &str| key.eq_ignore_ascii_case("PATH");
+    env_from
+        .iter()
+        .find(|(key, _)| named(key))
+        .and_then(|(_, source)| std::env::var_os(source))
+        .or_else(|| {
+            env.iter()
+                .find(|(key, _)| named(key))
+                .map(|(_, value)| value.into())
+        })
+        .or_else(|| std::env::var_os("PATH"))
+}
+
 /// What a stdio server's config says of its spawn, borrowed from it.
 struct StdioServer<'a> {
     id: &'a str,
@@ -177,7 +198,7 @@ async fn connect_stdio(
     let entered = span.enter();
     let (args, env) = (&args, &env);
     let program = launched.as_ref().map_or_else(
-        || std::ffi::OsString::from(command),
+        || program_to_start(command, child_path(env, env_from).as_deref()),
         |launched| launched.program.clone().into_os_string(),
     );
     let process = tokio::process::Command::new(program).configure(|process| {
@@ -216,6 +237,7 @@ async fn connect_stdio(
                 process.env(key, value);
             }
         }
+        no_window(process.as_std_mut());
     });
     // Spawn through the builder, NOT `TokioChildProcess::new`: rmcp's
     // builder defaults child stderr to `Stdio::inherit()` and overrides

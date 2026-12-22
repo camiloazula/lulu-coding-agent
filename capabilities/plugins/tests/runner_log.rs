@@ -4,7 +4,6 @@
 //! Its own test binary with one test: the capture is the process's global
 //! subscriber, so no other test's events can land in it, and no callsite can
 //! cache an interest from a thread that had no subscriber.
-#![cfg(unix)]
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};

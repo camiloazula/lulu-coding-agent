@@ -30,6 +30,7 @@ use capabilities_core::plugin_wire::{DescribeReply, HookPoint, HookRequest};
 use capabilities_core::process::{
     own_process_group, process_group_id, terminate_and_reap, KillGroupOnDrop,
 };
+use capabilities_core::program_path::{program_file, program_to_start};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
@@ -194,7 +195,9 @@ where
 }
 
 /// Resolve `command[0]`: a `./`-relative path against the plugin folder, with
-/// links followed, refused when it leaves the folder; a bare name as it is.
+/// links followed, refused when it leaves the folder; a bare name as it is. On
+/// Windows `./hook` is `hook.exe` when only that is there, and a bare name is
+/// the file `PATH` holds for it.
 fn resolve_program(spec: &HookSpec, dir: &Path) -> Result<OsString, ProgramError> {
     let program = spec.command.first().ok_or(ProgramError::Empty)?;
     if spec.command_outside_root {
@@ -203,11 +206,12 @@ fn resolve_program(spec: &HookSpec, dir: &Path) -> Result<OsString, ProgramError
         });
     }
     let Some(relative) = program.strip_prefix("./") else {
-        return Ok(OsString::from(program));
+        let path = std::env::var_os("PATH");
+        return Ok(program_to_start(program, path.as_deref()));
     };
     let root =
         dunce::canonicalize(dir).map_err(|error| ProgramError::FolderUnreadable { error })?;
-    let path = root.join(relative);
+    let path = root.join(program_file(&root, relative));
     let resolved = dunce::canonicalize(&path).map_err(|error| ProgramError::Unresolved {
         program: program.clone(),
         error,
