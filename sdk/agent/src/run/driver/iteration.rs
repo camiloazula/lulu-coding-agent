@@ -149,16 +149,19 @@ async fn read_reply<D: Deps>(
         .as_ref()
         .and_then(model::Reasoning::effort)
         .and_then(|level| runner.model.effort_step(level));
-    let (think_limit, recovery) = thinking_guard(
+    let facts = ThinkingFacts {
+        off_switch: runner.model.engine_profile().thinking.has_off_switch(),
+        step,
+    };
+    let guard = thinking_guard(
         request.reasoning.as_ref(),
-        ThinkingFacts {
-            off_switch: runner.model.engine_profile().thinking.has_off_switch(),
-            step,
-        },
+        facts,
         &capabilities_core::budget::effective_plan(runner.model.as_ref()),
         request.max_tokens,
     );
-    run.state.request.last_thinking_recovery = recovery;
+    let think_limit = guard.limit;
+    run.state.request.last_thinking_recovery = guard.recovery;
+    run.state.request.last_repeat_recovery = guard.repeat_recovery;
     // What it was sent, against what the session sent last: the request
     // built after an in-turn compaction is the one sent, so the build it
     // replaced is never recorded.

@@ -63,6 +63,19 @@ const MAX_DEFAULT_REPLY_TOKENS: usize = 32_768;
 /// (a quarter), unless the person configured `reasoning_budget`.
 const REASONING_ALLOWANCE_DIVISOR: usize = 4;
 
+/// The client-side thinking backstop is this many parts, of
+/// [`THINKING_BACKSTOP_DIVISOR`], of a request's whole reply (thinking and
+/// answer together). lulu counts thinking at bytes over four, so a backstop
+/// at the reply's whole length is never reached before the engine's own
+/// length limit ends the stream, with no answer said; a quarter held back is
+/// reached first, but only while the engine's own count is at least three
+/// bytes a token. Text that runs at two or three bytes a token (Chinese,
+/// Japanese, Korean) may still reach the engine's length limit first.
+const THINKING_BACKSTOP_SHARE: usize = 3;
+
+/// The divisor of [`THINKING_BACKSTOP_SHARE`]: three parts in four.
+const THINKING_BACKSTOP_DIVISOR: usize = 4;
+
 /// The least a request may ask the model to write. A prompt that leaves less
 /// room than this does not fit: the turn ends "context full" instead of a
 /// request the engine would reject or answer with a word.
@@ -438,6 +451,21 @@ impl WindowPlan {
     /// cap under `max_tokens` rejects the request. `0` leaves none.
     pub fn thinking_room(self, max_tokens: u32) -> usize {
         (max_tokens as usize).saturating_sub(self.reply.min(MIN_REPLY_TOKENS))
+    }
+
+    /// The tokens of thinking after which the run stops a stream whose engine
+    /// let it run on: three quarters of the plan's whole reply for the kind of
+    /// request, [`Self::reasoning_reply`] when it asks the model to reason and
+    /// [`Self::reply`] when it does not. It is a last line behind the repeat
+    /// watch, taken from the plan and not from a request's own `max_tokens`,
+    /// which shrinks late in a turn (the caller takes the lesser of the two).
+    pub fn thinking_backstop(self, reasoning: bool) -> usize {
+        let reply = if reasoning {
+            self.reasoning_reply
+        } else {
+            self.reply
+        };
+        reply.saturating_mul(THINKING_BACKSTOP_SHARE) / THINKING_BACKSTOP_DIVISOR
     }
 
     pub fn is_bounded(self) -> bool {

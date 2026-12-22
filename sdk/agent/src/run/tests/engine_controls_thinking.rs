@@ -8,15 +8,17 @@
 //! Ollama list publishes `low`..`xhigh` was cut at the 2,048-token allowance on
 //! five requests in a row, each asked again at full effort, and never finished.
 
-use model::{EngineProfile, Fact, Message, Reasoning, ThinkingControl};
+use model::{EngineProfile, Fact, Message, Part, Reasoning, Role, StopReason, ThinkingControl};
 use tokio::sync::mpsc;
 
 use crate::{IncompleteReason, ThinkingRecovery};
 
 use super::thinking_cutoff::{
-    cuts, recoveries, run_model_with_effort, varied_thinking, OnRead, Run,
+    cuts, recoveries, run_model_with_effort, thinking, varied_thinking, OnRead, Run,
 };
 use super::*;
+
+mod backstop;
 
 /// Ollama's `qwen4:latest` as its list published it: the levels the protocol
 /// names of `false, low, medium, high, xhigh, max`.

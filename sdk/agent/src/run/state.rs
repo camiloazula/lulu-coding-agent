@@ -185,8 +185,13 @@ pub(super) struct NextRequest {
     /// broken stream) asks the same.
     pub(super) last_once_ceiling: Ceiling,
     /// What the run does if the request just sent has its thinking stopped
-    /// (`thinking_guard`): ask again without reasoning, or tell the model.
+    /// for passing its limit (`thinking_guard`): ask again without reasoning,
+    /// or tell the model.
     pub(super) last_thinking_recovery: super::stream::thinking_stop::ThinkingRecovery,
+    /// The same, if the request just sent has its thinking stopped for
+    /// repeating itself (`thinking_repeat_recovery`): a loop is no reason to
+    /// turn the reasoning off where a level down may do.
+    pub(super) last_repeat_recovery: super::stream::thinking_stop::ThinkingRecovery,
     /// How far the next request alone lowers its reasoning: `Off` after a
     /// reply was cut off at the length limit with nothing but reasoning in it
     /// (asking again at the same effort spends the same budget on the same
@@ -267,6 +272,7 @@ impl RunState {
                 last_once_ceiling: Ceiling::Unlowered,
                 last_thinking_recovery:
                     super::stream::thinking_stop::ThinkingRecovery::ReasoningOff,
+                last_repeat_recovery: super::stream::thinking_stop::ThinkingRecovery::ReasoningOff,
                 once_ceiling: Ceiling::Unlowered,
                 thinking_ceiling: Ceiling::Unlowered,
             },

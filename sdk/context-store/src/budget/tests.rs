@@ -360,6 +360,38 @@ fn the_thinking_room_is_what_max_tokens_has_beyond_the_answers_room() {
     assert_eq!(plan.thinking_room(10), 0);
 }
 
+/// The thinking backstop is three quarters of the whole reply of the request's
+/// kind: the reasoning reply when it reasons, the plain reply when it does not.
+#[test]
+fn the_thinking_backstop_is_three_quarters_of_the_reply_of_the_requests_kind() {
+    let plan = WindowPlan {
+        reply: 8_192,
+        reasoning_reply: 10_240,
+        reasoning_allowance: 2_048,
+        ..WindowPlan::new(65_536)
+    };
+    assert_eq!(plan.thinking_backstop(true), 7_680);
+    assert_eq!(plan.thinking_backstop(false), 6_144);
+    // The default plan of a window: a reply of 8,192 and a quarter of it on top.
+    let window = WindowPlan::new(32_768);
+    assert_eq!(window.thinking_backstop(true), 7_680);
+    assert_eq!(window.thinking_backstop(false), 6_144);
+    // A reply that three does not divide is rounded down, and none is none.
+    let odd = WindowPlan {
+        reply: 1_025,
+        reasoning_reply: 1_025,
+        ..plan
+    };
+    assert_eq!(odd.thinking_backstop(true), 768);
+    let none = WindowPlan {
+        reply: 0,
+        reasoning_reply: 0,
+        ..plan
+    };
+    assert_eq!(none.thinking_backstop(true), 0);
+    assert_eq!(none.thinking_backstop(false), 0);
+}
+
 /// Near the end of the window the request asks for what is left.
 #[test]
 fn max_tokens_shrink_near_the_end_of_the_window() {

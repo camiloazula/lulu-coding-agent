@@ -186,12 +186,13 @@ async fn a_repeat_cut_with_no_reported_input_counts_the_estimate_too() {
 
 /// An engine with no recorded off switch is not left to think without end
 /// (the Ollama incident): a re-ask would be the same request, so the stream is
-/// stopped past the request's `max_tokens`, and the same request goes again
-/// with a note.
+/// stopped past the backstop (three quarters of the request's `max_tokens`),
+/// and the same request goes again with a note.
 #[tokio::test]
 async fn an_engine_without_an_off_switch_is_stopped_past_the_backstop_and_told() {
     // This window's request asks for 2,560 tokens: the thinking and the
-    // answer together may not pass them (10,240 bytes of thinking).
+    // answer together may not pass them, and the thinking may not pass 1,920
+    // of them (7,680 bytes).
     let run = run_on(
         model::EngineProfile::UNKNOWN,
         vec![
@@ -206,12 +207,15 @@ async fn an_engine_without_an_off_switch_is_stopped_past_the_backstop_and_told()
     assert_eq!(run.requests[1].reasoning, run.requests[0].reasoning);
     let cuts = cuts(&run);
     assert_eq!(cuts.len(), 1, "{cuts:?}");
-    assert_eq!(cuts[0].1, 2_560, "{cuts:?}");
+    assert_eq!(cuts[0].1, 1_920, "{cuts:?}");
     assert_eq!(recoveries(&run), [ThinkingRecovery::Told]);
     let notices = told_in(&run.requests[1]);
     assert_eq!(notices.len(), 1, "{notices:?}");
     assert!(
-        notices[0].contains("it thought for about 2624 tokens without a tool call or an answer"),
+        notices[0].contains(&format!(
+            "it thought for about {} tokens without a tool call or an answer",
+            cuts[0].0
+        )),
         "{}",
         notices[0]
     );
