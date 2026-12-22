@@ -12801,6 +12801,7 @@ dependencies = [
  "libc",
  "model",
  "same-file",
+ "shell-syntax",
  "tempfile",
  "tokio",
 ]

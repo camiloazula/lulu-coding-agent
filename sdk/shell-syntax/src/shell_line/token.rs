@@ -46,6 +46,21 @@ pub(super) fn is_device(target: &str) -> bool {
         .is_some_and(|fd| !fd.is_empty() && fd.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
+/// Whether `place` is spelled as Windows spells a network share or a device:
+/// two separators first (`\\server\share`, `//server/share`, `\\?\UNC\…`,
+/// `\\.\…`), or `\??\`. A drive's long spelling (`\\?\C:\…`) is a drive.
+#[must_use]
+pub fn is_share_or_device(place: &str) -> bool {
+    let separator = |byte: &u8| matches!(byte, b'/' | b'\\');
+    let drive = matches!(
+        place.as_bytes(),
+        [_, _, b'?', third, letter, b':', ..] if separator(third) && letter.is_ascii_alphabetic()
+    );
+    let two =
+        matches!(place.as_bytes(), [first, second, ..] if separator(first) && separator(second));
+    (two && !drive) || place.starts_with(r"\??\")
+}
+
 /// The ways a path is spelled: as given, and as the file system names it
 /// (the canonical spelling of its deepest existing folder, with the rest
 /// after it), since `/tmp` is `/private/tmp` and `/var/folders/…` is
@@ -103,6 +118,11 @@ pub(super) fn is_scratch(target: &str, scope: ShellScope<'_>, moves: bool) -> bo
         }
     };
     if path.components().any(|part| part.as_os_str() == "..") {
+        return false;
+    }
+    // This is asked before the call is, and looking at a share sends its
+    // server the user's credentials: a share or a device is a real file.
+    if cfg!(windows) && is_share_or_device(&path.to_string_lossy()) {
         return false;
     }
     let spelled = spellings(&path);

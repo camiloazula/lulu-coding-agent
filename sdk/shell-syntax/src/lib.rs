@@ -17,6 +17,6 @@ pub use shell_kind::{
     SHELL_INSPECTION_COMMANDS,
 };
 pub use shell_line::{
-    shell_line_redirects_to_file, shell_line_words, shell_line_writes_file, sole_plain_command,
-    ShellLine, ShellScope,
+    is_share_or_device, shell_line_redirects_to_file, shell_line_words, shell_line_writes_file,
+    sole_plain_command, ShellLine, ShellScope,
 };

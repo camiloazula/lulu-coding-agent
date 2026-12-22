@@ -367,6 +367,20 @@ fn a_workspace_in_the_temp_folder_is_no_scratch_as_git_bashs_tmp() {
     ));
 }
 
+// A share is not looked at before the call is asked. `\\.\C:\…` is the temp
+// folder by its device spelling: asking the disk about it would find it
+// scratch.
+#[cfg(windows)]
+#[test]
+fn a_share_or_a_device_is_not_looked_at() {
+    let temp = std::env::temp_dir()
+        .display()
+        .to_string()
+        .replace('\\', "/");
+    let device = format!("ls > //./{}/lulu-x", temp.trim_end_matches('/'));
+    assert!(shell_line_writes_file(&device), "{device}");
+}
+
 /// A heredoc's body is text for the program, never scanned: a `>` or a
 /// `tee` in it writes nothing. What follows it is read again.
 #[test]

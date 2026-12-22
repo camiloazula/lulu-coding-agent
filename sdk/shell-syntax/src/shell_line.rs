@@ -23,6 +23,8 @@ use token::{
 };
 use tokenizer::{tokenize, tokenize_raw};
 
+pub use token::is_share_or_device;
+
 /// Where a line runs, which decides whether a file it writes is scratch: the
 /// workspace roots (a file under one is never scratch, whatever folder the
 /// workspace lives in) and the folder the shell is in now, which a relative

@@ -1,5 +1,7 @@
 use std::path::{Component, Path, PathBuf};
 
+pub use shell_syntax::is_share_or_device;
+
 /// A path resolved against one of the configured workspace roots.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedWorkspacePath {
@@ -105,21 +107,6 @@ pub fn slash_spelled(path: &Path) -> String {
     } else {
         text
     }
-}
-
-/// Whether `place` is spelled as Windows spells a network share or a device:
-/// two separators first (`\\server\share`, `//server/share`, `\\?\UNC\…`,
-/// `\\.\…`), or `\??\`. A drive's long spelling (`\\?\C:\…`) is a drive.
-#[must_use]
-pub fn is_share_or_device(place: &str) -> bool {
-    let separator = |byte: &u8| matches!(byte, b'/' | b'\\');
-    let drive = matches!(
-        place.as_bytes(),
-        [_, _, b'?', third, letter, b':', ..] if separator(third) && letter.is_ascii_alphabetic()
-    );
-    let two =
-        matches!(place.as_bytes(), [first, second, ..] if separator(first) && separator(second));
-    (two && !drive) || place.starts_with(r"\??\")
 }
 
 /// Whether looking at `place` on the disk may connect to a machine the user

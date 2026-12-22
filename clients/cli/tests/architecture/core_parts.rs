@@ -12,7 +12,7 @@ const CORE_PARTS: &[(&str, &[&str])] = &[
     ("shell-syntax", &["model"]),
     ("tool-types", &["model", "shell-syntax"]),
     ("session-state", &["config", "poisoned-lock"]),
-    ("workspace-files", &["model"]),
+    ("workspace-files", &["model", "shell-syntax"]),
     ("shell-jobs", &["session-state"]),
     (
         "context-store",

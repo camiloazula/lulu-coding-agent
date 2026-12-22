@@ -14,6 +14,7 @@ workspace = true
 
 [dependencies]
 model  = { path = "../model" }
+shell-syntax = { path = "../shell-syntax" }
 base64 = { workspace = true }
 ignore = "0.4"
 tokio  = { workspace = true }
