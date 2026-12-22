@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use capabilities_core::attach::{resolve_image_path, try_load_image_part, LoadedImage};
+use capabilities_core::workspace_fs::slash_spelled;
 use capabilities_core::{workspace_fs, CapabilityContext, ToolResponse};
 use serde::{Deserialize, Serialize};
 use tool_macro::{ToolArgs, ToolResult};
@@ -101,7 +102,7 @@ pub(crate) async fn run_describe_image(
         .filter(|question| !question.is_empty())
         .unwrap_or(analyze::DEFAULT_QUESTION);
 
-    let path_display = path.display().to_string();
+    let path_display = slash_spelled(&path);
     match analyze::describe(model, image, question).await {
         Ok(description) => {
             let data = VisionData {

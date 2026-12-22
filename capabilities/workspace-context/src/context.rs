@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use capabilities_core::workspace_fs::slash_spelled;
 use config::GuideScope;
 
 use crate::guides::{root_guides, RootGuide, Rules};
@@ -270,8 +271,8 @@ fn guide_line(file: &str, wanted: Option<&str>) -> String {
 /// since it reaches the folder by absolute path, and for what it covers.
 fn source_guide_line(guide: &RootGuide, wanted: Option<&str>) -> String {
     let (dir, path) = (
-        one_line(&guide.folder.dir.display().to_string()),
-        one_line(&guide.found.path.display().to_string()),
+        one_line(&slash_spelled(&guide.folder.dir)),
+        one_line(&slash_spelled(&guide.found.path)),
     );
     let note = match wanted {
         Some(wanted) if guide.found.fallback => format!(
@@ -306,7 +307,7 @@ pub(crate) const SOURCES_LINE: &str = "- Relative paths and commands start in th
 /// How the model is told of a workspace folder after the first (a project's
 /// other source): its path, and its branch when it is in a repository.
 fn source_line(dir: &Path, branch: Option<&str>) -> String {
-    let dir = one_line(&dir.display().to_string());
+    let dir = one_line(&slash_spelled(dir));
     match branch {
         Some(branch) => format!("- Other source folder: {dir} (branch {})", one_line(branch)),
         None => format!("- Other source folder: {dir}"),
@@ -413,7 +414,7 @@ pub(crate) async fn render_context(
     if let (Some(dir), Some(branch)) = (workspace_dirs.first(), branches.next()) {
         lines.push(format!(
             "- Working directory: {}",
-            one_line(&dir.display().to_string())
+            one_line(&slash_spelled(dir))
         ));
         if let Some(branch) = branch.await.ok().flatten() {
             lines.push(format!("- Git branch: {}", one_line(&branch)));
@@ -425,7 +426,7 @@ pub(crate) async fn render_context(
     } {
         lines.push(format!(
             "- Git worktree of: {} (a separate checkout of the same repository)",
-            one_line(&main.display().to_string())
+            one_line(&slash_spelled(&main))
         ));
     }
     // The caller reads this one, since it is fixed for a turn (the checkouts a

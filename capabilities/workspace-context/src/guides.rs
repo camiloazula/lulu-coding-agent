@@ -11,7 +11,7 @@
 use std::path::{Path, PathBuf};
 
 use capabilities_core::guard_paths::resolve_deepest;
-use capabilities_core::workspace_fs::resolve_existing;
+use capabilities_core::workspace_fs::{resolve_existing, slash_spelled};
 use config::{GuideScope, Profile};
 
 /// How the guides of a session are looked for: the profile's file names,
@@ -270,7 +270,7 @@ pub fn guide_files(
             if guide.folder.primary {
                 guide.found.name.clone()
             } else {
-                guide.found.path.display().to_string()
+                slash_spelled(&guide.found.path)
             }
         })
         .collect()
@@ -299,7 +299,7 @@ pub(crate) fn guide_row(
             if guide.folder.primary {
                 guide.found.name.clone()
             } else {
-                guide.found.path.display().to_string()
+                slash_spelled(&guide.found.path)
             }
         })
         .collect();
