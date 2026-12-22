@@ -3,7 +3,7 @@
 //! - **A negative** (a thought that is not a loop) is never cut, and never
 //!   comes near a bar of the meter (`spares.rs`, over the committed corpus):
 //!   the streak stays at 60 words of its 100, the tally at 150 of its 300,
-//!   the chorus at 20 lines of its 35.
+//!   the chorus at 20 lines of its 35, the template bar at 20 of its 40.
 //! - **A positive** (a loop) is cut within a room of bytes after the loop
 //!   began, whatever the size of the pieces the stream comes in: 2,500 where
 //!   the streak reads it (a hundred words said four times, and the copies it
@@ -15,8 +15,8 @@
 //!   bytes is a word of ten or eight of them at a time; a unit of 37 letters
 //!   is a word of 16 of them at a time; the paraphrase spiral says something
 //!   new at most of its seams until a fair share of its 120 rounds has been
-//!   said; a copy of two lines, one fixed and one new, is read only where a
-//!   name comes round; and the restarted list of the recording has its four
+//!   said; a copy of one fixed line and one template line takes forty such
+//!   pairs, 4,600; and the restarted list of the recording has its four
 //!   passes, the third of which is where it can first be known.
 
 use std::fmt::Write as _;
@@ -112,7 +112,7 @@ fn positives() -> Vec<Shape> {
 fn every_loop_is_cut_within_the_bar() {
     let mut late = Vec::new();
     let rows = positives();
-    assert_eq!(rows.len(), 74, "{} loops", rows.len());
+    assert_eq!(rows.len(), 78, "{} loops", rows.len());
     for row in rows {
         let (cut, fed) = cut_of(&row.text).unwrap_or_else(|| panic!("{}: no cut", row.name));
         // Cut after the loop began, keeping all that came before it (but for
@@ -136,20 +136,24 @@ fn every_loop_is_cut_within_the_bar() {
     assert!(late.is_empty(), "{late:#?}");
 }
 
-/// The loops that say a little that is new in every copy are the tally's
-/// and the chorus's, and no loop that the streak reads waits for them: a
-/// loop with room for them is cut by one of them.
+/// The loops that say a little that is new in every copy are the tally's,
+/// the chorus's and the template bar's, and no loop that the streak reads
+/// waits for them: a loop with room for them is cut by one of them.
 #[test]
-fn the_loops_that_say_something_new_are_the_tallys_or_the_choruss() {
-    let (mut by_tally, mut by_chorus) = (0, 0);
+fn the_loops_that_say_something_new_are_the_tallys_the_choruss_or_the_templates() {
+    let (mut by_tally, mut by_chorus, mut by_template) = (0, 0, 0);
     for row in positives() {
         let (cut, _) = cut_of(&row.text).expect("a cut");
-        let by_new = matches!(cut.rule, RepeatRule::StaleTally | RepeatRule::StaleChorus);
+        let by_new = matches!(
+            cut.rule,
+            RepeatRule::StaleTally | RepeatRule::StaleChorus | RepeatRule::StaleTemplate
+        );
         if row.says_something_new() {
             assert!(by_new, "{}: {cut:?}", row.name);
         }
         by_tally += usize::from(cut.rule == RepeatRule::StaleTally);
         by_chorus += usize::from(cut.rule == RepeatRule::StaleChorus);
+        by_template += usize::from(cut.rule == RepeatRule::StaleTemplate);
     }
-    assert_eq!((by_tally, by_chorus), (8, 17));
+    assert_eq!((by_tally, by_chorus, by_template), (7, 16, 6));
 }

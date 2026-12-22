@@ -12,15 +12,9 @@ use super::shapes::{
     plugin_names, Jitter, Shape, LEAD_GROUNDING, LEAD_ZH, NEW_ROOM, SHORT_A, SHORT_B, SHORT_C,
 };
 
-/// How far into its loop a copy of two lines, one of them fixed, is cut at
-/// the latest: the fixed line adds one and the new line takes one off, so
-/// the score rises only where a name comes round, and the bar is reached by
-/// the lines of the blank copies alone.
-pub(super) const TWO_LINE_ROOM: usize = 14_500;
-
 /// A name no copy has said: the plugin names, and then each of them again
 /// with a number after it.
-fn fresh(number: usize) -> String {
+pub(super) fn fresh(number: usize) -> String {
     let names = plugin_names();
     match number / names.len() {
         0 => names[number].to_string(),
@@ -127,7 +121,6 @@ pub(super) fn chorus_loops() -> Vec<Shape> {
         ),
     ];
     shapes.extend(chinese());
-    shapes.extend(two_lines());
     shapes
 }
 
@@ -160,25 +153,4 @@ fn chinese() -> Vec<Shape> {
             },
         ),
     ]
-}
-
-/// A copy of one fixed line and one that is new: the new line takes the point
-/// off that the fixed one puts on, so the score stays where it is until a
-/// name comes round. The plugin names come round after 174 copies, and the
-/// loop is cut 35 copies later; with a name that never comes round it is not
-/// cut (`limits.rs`).
-fn two_lines() -> Vec<Shape> {
-    let names = plugin_names();
-    vec![Shape::looped(
-        "2 lines: a fixed one and a name, 174 names then again",
-        LEAD_GROUNDING,
-        150,
-        TWO_LINE_ROOM,
-        |number| {
-            format!(
-                "The check says 11 but I see 5.\nMaybe lulu-{} is the sixth one.\n",
-                names[number % names.len()]
-            )
-        },
-    )]
 }

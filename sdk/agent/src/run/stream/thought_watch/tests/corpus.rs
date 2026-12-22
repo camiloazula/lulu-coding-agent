@@ -1,6 +1,6 @@
 //! The committed corpus of thoughts (`run/tests/thoughts/`, its README says
 //! what each is) and what `expected.tsv` says of each: its kind, what the
-//! watch does with it, where, and what the meter's three bars counted.
+//! watch does with it, where, and what the meter's four bars counted.
 
 use super::*;
 
@@ -19,8 +19,10 @@ pub(super) const FILES: &[(&str, &str)] = files![
     "25_glossary_lines_quoted_2_times.txt",
     "25_glossary_lines_quoted_3_times.txt",
     "40_sse_events_anthropic_shape.txt",
+    "40_sse_events_anthropic_shape_one_word_deltas.txt",
     "40_sse_events_openai_shape.txt",
     "58_fixtures_listed_with_sizes.txt",
+    "60_sse_events_anthropic_shape_one_word_deltas.txt",
     "80_sse_events_openai_shape.txt",
     "8_tool_schemas_alike_but_for_a_number.txt",
     "95_word_output_quoted_2_times.txt",
@@ -37,6 +39,7 @@ pub(super) const FILES: &[(&str, &str)] = files![
     "a_plan_restated_twice.txt",
     "a_retry_log_x40_only_the_clock_changes.txt",
     "a_retry_log_x8_only_the_clock_changes.txt",
+    "access_log_60_requests_a_health_check_between.txt",
     "an_endless_list_9_fixed_words_and_a_new_name.txt",
     "an_endless_list_one_short_line_a_new_name_in_each.txt",
     "arithmetic_rows_8_windows.txt",
@@ -81,17 +84,23 @@ pub(super) const FILES: &[(&str, &str)] = files![
     "matrix_of_digits_30x12.txt",
     "nightly_log_31_days_only_the_date_changes.txt",
     "numbered_files_x40.txt",
+    "question_walk_one_word_answer_x37.txt",
+    "question_walk_one_word_answer_x60.txt",
     "real_grep_25_lines_quoted_4_times.txt",
     "real_path_walk_x100_3_rotating_12_word_remarks.txt",
     "real_path_walk_x100_the_same_16_word_remark.txt",
     "real_path_walk_x200_3_rotating_12_word_remarks.txt",
     "rust_fence_20_drafted_tests_4_boilerplate_lines_each.txt",
     "rust_fence_25_drafted_tests_4_boilerplate_lines_each.txt",
+    "rustc_60_errors_the_same_help_line.txt",
     "same_3_code_lines_quoted_15_times.txt",
     "same_verdict_walk_x150.txt",
     "same_verdict_walk_x30.txt",
     "same_verdict_walk_x30_files_listed_first.txt",
     "same_verdict_walk_x60.txt",
+    "sentence_heading_walk_1_fixed_line_x20.txt",
+    "sentence_heading_walk_1_fixed_line_x37.txt",
+    "sentence_heading_walk_1_fixed_line_x60.txt",
     "short_heading_walk_1_fixed_line_x120.txt",
     "short_heading_walk_2_fixed_lines_x37.txt",
     "short_heading_walk_3_fixed_lines_x37.txt",
@@ -141,6 +150,7 @@ pub(super) struct Row {
     pub(super) peak_streak: usize,
     pub(super) peak_tally: usize,
     pub(super) peak_chorus: usize,
+    pub(super) peak_template: usize,
 }
 
 /// Every row of `expected.tsv`, in its order.
@@ -165,6 +175,7 @@ pub(super) fn rows() -> Vec<Row> {
                 ("stale streak", RepeatRule::StaleStreak),
                 ("stale tally", RepeatRule::StaleTally),
                 ("stale chorus", RepeatRule::StaleChorus),
+                ("stale template", RepeatRule::StaleTemplate),
             ]
             .into_iter()
             .find(|(words, _)| field[3].contains(words))
@@ -199,6 +210,7 @@ pub(super) fn rows() -> Vec<Row> {
                 peak_streak: field[5].parse().expect("a peak"),
                 peak_tally: field[6].parse().expect("a peak"),
                 peak_chorus: field[7].parse().expect("a peak"),
+                peak_template: field[8].parse().expect("a peak"),
             }
         })
         .collect()

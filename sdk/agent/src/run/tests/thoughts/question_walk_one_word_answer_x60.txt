@@ -1,0 +1,126 @@
+The person wants the retry budget to be configurable per provider, and I should find out how settings reach a request before proposing where the new key lives. Configuration is described in docs/configuration.md: there is a global document, a project document and environment variables, and a capability owns its own defaults. Providers are declared under a providers table, each with a protocol, a base address and optional headers. The HTTP layer is in sdk/providers, and sdk/keyed-http holds the client that adds the key. Retries today look hard coded: I saw a constant in the transport module when I searched for backoff, and a second one in the streaming path that decides how many times a broken stream is asked again.
+
+Those are two different budgets, one for connection errors and one for streams that end early, and the person may mean either. The safest reading is the first, since the message mentions rate limits. So the plan is to look at how an existing per-provider setting, the request timeout, travels from the config document to the client, and to copy that path. I will check the config crate for the provider struct, then the place where a provider is built from it, then the tests that pin the defaults, and I will write down each file as I go so that the change list is complete.
+
+Does capabilities/code/src/capability.rs read the retry budget?
+No.
+Does capabilities/code/src/lib.rs read the retry budget?
+No.
+Does capabilities/code/src/tools.rs read the retry budget?
+No.
+Does capabilities/code/src/tools/detect_languages.rs read the retry budget?
+No.
+Does capabilities/compaction/src/capability.rs read the retry budget?
+No.
+Does capabilities/compaction/src/compact/tests.rs read the retry budget?
+No.
+Does capabilities/compaction/src/compactor/tests.rs read the retry budget?
+No.
+Does capabilities/compaction/src/maintainer.rs read the retry budget?
+No.
+Does capabilities/grounding/src/capability.rs read the retry budget?
+No.
+Does capabilities/grounding/src/capability/tool_hooks.rs read the retry budget?
+No.
+Does capabilities/grounding/src/citations.rs read the retry budget?
+No.
+Does capabilities/grounding/src/claims.rs read the retry budget?
+No.
+Does capabilities/grounding/src/cut_claims.rs read the retry budget?
+No.
+Does capabilities/grounding/src/install.rs read the retry budget?
+No.
+Does capabilities/grounding/src/ledger/claimed.rs read the retry budget?
+No.
+Does capabilities/grounding/src/ledger/runs.rs read the retry budget?
+No.
+Does capabilities/grounding/src/lib.rs read the retry budget?
+No.
+Does capabilities/grounding/src/limits/tests.rs read the retry budget?
+No.
+Does capabilities/grounding/src/prose.rs read the retry budget?
+No.
+Does capabilities/grounding/src/registry.rs read the retry budget?
+No.
+Does capabilities/grounding/src/rules.rs read the retry budget?
+No.
+Does capabilities/grounding/src/rules/partial_read.rs read the retry budget?
+No.
+Does capabilities/grounding/src/rules/unread_spill.rs read the retry budget?
+No.
+Does capabilities/grounding/src/shell_looked.rs read the retry budget?
+No.
+Does capabilities/grounding/src/shell_search.rs read the retry budget?
+No.
+Does capabilities/grounding/src/shown.rs read the retry budget?
+No.
+Does capabilities/grounding/src/spill_evidence.rs read the retry budget?
+No.
+Does capabilities/grounding/src/tests/claims_pass.rs read the retry budget?
+No.
+Does capabilities/grounding/src/tests/count_claims.rs read the retry budget?
+No.
+Does capabilities/grounding/src/tests/edits_and_install/edits.rs read the retry budget?
+No.
+Does capabilities/grounding/src/tests/finish_gates.rs read the retry budget?
+No.
+Does capabilities/grounding/src/tests/finish_gates/counts.rs read the retry budget?
+No.
+Does capabilities/grounding/src/tests/finish_gates/ledger.rs read the retry budget?
+No.
+Does capabilities/grounding/src/tests/finish_gates/partial_reads.rs read the retry budget?
+No.
+Does capabilities/grounding/src/tests/missing_file.rs read the retry budget?
+No.
+Does capabilities/grounding/src/tests/private_registries.rs read the retry budget?
+No.
+Does capabilities/grounding/src/tests/unit.rs read the retry budget?
+No.
+Does capabilities/io/src/capability.rs read the retry budget?
+No.
+Does capabilities/io/src/capability/tests/metadata.rs read the retry budget?
+No.
+Does capabilities/io/src/changes.rs read the retry budget?
+No.
+Does capabilities/io/src/changes/store.rs read the retry budget?
+No.
+Does capabilities/io/src/format.rs read the retry budget?
+No.
+Does capabilities/io/src/golden_schemas.rs read the retry budget?
+No.
+Does capabilities/io/src/response.rs read the retry budget?
+No.
+Does capabilities/io/src/sandbox/granted_paths.rs read the retry budget?
+No.
+Does capabilities/io/src/sandbox/launch_error.rs read the retry budget?
+No.
+Does capabilities/io/src/sandbox/platform.rs read the retry budget?
+No.
+Does capabilities/io/src/sandbox/refusal.rs read the retry budget?
+No.
+Does capabilities/io/src/sandbox/tests/credentials.rs read the retry budget?
+No.
+Does capabilities/io/src/sandbox/tests/plans.rs read the retry budget?
+No.
+Does capabilities/io/src/sandbox/tests/settings.rs read the retry budget?
+No.
+Does capabilities/io/src/search/language/tests.rs read the retry budget?
+No.
+Does capabilities/io/src/search/query.rs read the retry budget?
+No.
+Does capabilities/io/src/search/searcher/tests.rs read the retry budget?
+No.
+Does capabilities/io/src/search/text_matches/tests.rs read the retry budget?
+No.
+Does capabilities/io/src/shell/tests.rs read the retry budget?
+No.
+Does capabilities/io/src/state/bash_run.rs read the retry budget?
+No.
+Does capabilities/io/src/state/progress.rs read the retry budget?
+No.
+Does capabilities/io/src/state/tests.rs read the retry budget?
+No.
+Does capabilities/io/src/test_output/tests.rs read the retry budget?
+No.
+
+That is every one on the list, and none of them reads the retry budget.

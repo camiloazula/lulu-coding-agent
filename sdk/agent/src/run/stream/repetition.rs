@@ -93,7 +93,7 @@
 //!
 //! The words of a reply's prose lines (not fenced, not in a call, not a
 //! table row) are also read by a stale meter ([`StaleMeter`], reply policy),
-//! which never cuts: what its three bars counted at most, and where, is in the
+//! which never cuts: what its four bars counted at most, and where, is in the
 //! request's report, so that a loop of the kind no rule here reads can be seen
 //! in the record.
 //!

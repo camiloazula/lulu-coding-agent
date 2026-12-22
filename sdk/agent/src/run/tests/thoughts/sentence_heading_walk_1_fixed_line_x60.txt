@@ -1,0 +1,126 @@
+The person wants the retry budget to be configurable per provider, and I should find out how settings reach a request before proposing where the new key lives. Configuration is described in docs/configuration.md: there is a global document, a project document and environment variables, and a capability owns its own defaults. Providers are declared under a providers table, each with a protocol, a base address and optional headers. The HTTP layer is in sdk/providers, and sdk/keyed-http holds the client that adds the key. Retries today look hard coded: I saw a constant in the transport module when I searched for backoff, and a second one in the streaming path that decides how many times a broken stream is asked again.
+
+Those are two different budgets, one for connection errors and one for streams that end early, and the person may mean either. The safest reading is the first, since the message mentions rate limits. So the plan is to look at how an existing per-provider setting, the request timeout, travels from the config document to the client, and to copy that path. I will check the config crate for the provider struct, then the place where a provider is built from it, then the tests that pin the defaults, and I will write down each file as I go so that the change list is complete.
+
+Now let me look at capabilities/code/src/capability.rs.
+No retry budget here.
+Now let me look at capabilities/code/src/lib.rs.
+No retry budget here.
+Now let me look at capabilities/code/src/tools.rs.
+No retry budget here.
+Now let me look at capabilities/code/src/tools/detect_languages.rs.
+No retry budget here.
+Now let me look at capabilities/compaction/src/capability.rs.
+No retry budget here.
+Now let me look at capabilities/compaction/src/compact/tests.rs.
+No retry budget here.
+Now let me look at capabilities/compaction/src/compactor/tests.rs.
+No retry budget here.
+Now let me look at capabilities/compaction/src/maintainer.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/capability.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/capability/tool_hooks.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/citations.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/claims.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/cut_claims.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/install.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/ledger/claimed.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/ledger/runs.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/lib.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/limits/tests.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/prose.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/registry.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/rules.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/rules/partial_read.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/rules/unread_spill.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/shell_looked.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/shell_search.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/shown.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/spill_evidence.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/tests/claims_pass.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/tests/count_claims.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/tests/edits_and_install/edits.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/tests/finish_gates.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/tests/finish_gates/counts.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/tests/finish_gates/ledger.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/tests/finish_gates/partial_reads.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/tests/missing_file.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/tests/private_registries.rs.
+No retry budget here.
+Now let me look at capabilities/grounding/src/tests/unit.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/capability.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/capability/tests/metadata.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/changes.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/changes/store.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/format.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/golden_schemas.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/response.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/sandbox/granted_paths.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/sandbox/launch_error.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/sandbox/platform.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/sandbox/refusal.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/sandbox/tests/credentials.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/sandbox/tests/plans.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/sandbox/tests/settings.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/search/language/tests.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/search/query.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/search/searcher/tests.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/search/text_matches/tests.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/shell/tests.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/state/bash_run.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/state/progress.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/state/tests.rs.
+No retry budget here.
+Now let me look at capabilities/io/src/test_output/tests.rs.
+No retry budget here.
+
+That is every one on the list, and none of them reads the retry budget.

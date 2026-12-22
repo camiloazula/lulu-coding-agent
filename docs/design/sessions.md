@@ -553,9 +553,10 @@ text, changes to the settings, and what could not be placed.
   and for each of the two streams whether its watch went off and where (a
   tool call written as text, in a fence or not, or a call the model began),
   whether it ended inside an open fence, the line said most often, the
-  longest run of whitespace and what its stale meter's three bars counted at
+  longest run of whitespace and what its stale meter's four bars counted at
   most, and where (the streak, cut at 100 words, the tally, cut at 300 words,
-  and the chorus, cut at 35 lines, in the thinking; the reply's only records);
+  the chorus, cut at 35 lines, and the template bar, cut at 40 lines, in the
+  thinking; the reply's only records);
   and, when a watch cut a loop, the rule that found
   it, where it began, its period and copies, and its first 200 characters.
   It describes only: it changes nothing a watch does. A report that does not

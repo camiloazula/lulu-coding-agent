@@ -14,6 +14,7 @@ mod limits;
 mod replay;
 mod shapes;
 mod spares;
+mod template;
 
 /// The pieces a thought is fed in, in characters, and the whole of it.
 pub(super) const PIECES: [usize; 5] = [1, 3, 7, 61, 64];
@@ -84,13 +85,13 @@ pub(super) fn cut_of(text: &str) -> Option<(Cut, usize)> {
     by_char
 }
 
-/// What the meter counted on its three bars in a thought, read to its end
+/// What the meter counted on its four bars in a thought, read to its end
 /// whatever the watch decides.
 pub(super) fn peak_of(text: &str) -> StalePeak {
     peak_under(StalePolicy::THINKING, text)
 }
 
-/// What `policy`'s meter counted on its three bars in `text`.
+/// What `policy`'s meter counted on its four bars in `text`.
 pub(super) fn peak_under(policy: StalePolicy, text: &str) -> StalePeak {
     let mut meter = StaleMeter::new(policy);
     for piece in pieces(text, 61) {

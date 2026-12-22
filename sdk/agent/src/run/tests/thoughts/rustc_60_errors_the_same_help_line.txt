@@ -1,0 +1,129 @@
+The grounding check rejected my answer again, so I need to work out where its count comes from before I reply. The user asked how many plugins ship in this workspace and which of them register tools. I ran a search over the workspace manifest and over the plugins folder, and I reported five: lulu-brave, lulu-github, lulu-linear, lulu-sentry and lulu-notion. The check says the claim of 5 for `plugins` does not match, because a search found 11 hits. Those two numbers measure different things, I think. My count came from the `[workspace.members]` table in Cargo.toml, where each plugin crate is listed once. The 11 probably came from the earlier grep for the word plugins across docs/plugins.md, capabilities/plugins/src/capability.rs and the README, which counts matching files or lines, not crates.
+
+If that is right, the answer is fine and I only have to show the evidence the check wants: the manifest lines themselves. First I should read the manifest again and quote the member lines, then compare them with the directory listing of the plugins folder. If both agree on five, I will cite both in the answer. If the listing shows more folders than the manifest has members, some of them are not crates, examples perhaps, and I will say so plainly instead of changing the number.
+
+
+The build printed these, and I want to see whether they are one mistake or many:
+
+error[E0599]: no method named `eyes` found for struct `prefix` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `items` found for struct `matches` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `release` found for struct `vision` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `wait` found for struct `loaded` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `questions` found for struct `pins` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `stalls` found for struct `pairing` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `contract` found for struct `preset` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `support` found for struct `litellm` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `views` found for struct `exact` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `presentation` found for struct `heading` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `shed` found for struct `colours` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `medium` found for struct `midstream` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `recovery` found for struct `menu` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `suites` found for struct `state` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `alike` found for struct `asides` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `updates` found for struct `none` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `last` found for struct `parsing` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `instruction` found for struct `boot` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `start` found for struct `stable` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `recorder` found for struct `stdio` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `detect` found for struct `sampling` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `fetch` found for struct `phases` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `wakes` found for struct `bytes` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `groups` found for struct `unlisted` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `projects` found for struct `recording` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `accepted` found for struct `side` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `create` found for struct `slim` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `book` found for struct `hint` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `usage` found for struct `draw` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `analyze` found for struct `edge` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `unit` found for struct `fixtures` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `feedback` found for struct `notice` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `empty` found for struct `archive` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `record` found for struct `supplements` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `foundations` found for struct `settle` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `fenced` found for struct `matrix` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `claims` found for struct `icons` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `grants` found for struct `missing` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `crowded` found for struct `spans` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `case` found for struct `thread` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `screenshots` found for struct `hunks` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `endpoints` found for struct `failure` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `language` found for struct `stanzas` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `collapse` found for struct `programs` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `sweep` found for struct `endless` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `kind` found for struct `platform` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `copies` found for struct `auto` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `skipped` found for struct `timings` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `fetches` found for struct `generation` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `display` found for struct `gaps` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `after` found for struct `anthropic` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `leak` found for struct `waiting` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `unended` found for struct `remark` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `layout` found for struct `holes` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `chinese` found for struct `bounds` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `toast` found for struct `maintainer` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `pass` found for struct `policy` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `tokens` found for struct `places` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `typed` found for struct `choices` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+error[E0599]: no method named `services` found for struct `cursor` in the current scope
+  = help: items from traits can only be used if the trait is in scope
+
+So it is one mistake: the trait is not imported where these are called.

@@ -5,6 +5,7 @@
 use super::bar::counting_incident;
 use super::chorus::chorus_loops;
 use super::shapes::{floods, loops, unbroken_runs, LEAD_GROUNDING};
+use super::template::template_loops;
 use super::*;
 
 /// The lead of a thought that begins to loop, and the fixtures of
@@ -40,9 +41,10 @@ fn every_shape_the_exact_rule_missed_is_cut() {
 
 /// Each bar names itself: the loops of long lines that name a new thing in
 /// each copy, or whose phrasing takes turns, are the tally's; the short block
-/// with a thing or two that is new in each copy is the chorus's; the ones that
-/// say a block again, with a counter, a line break or a word that moves, are
-/// the streak's.
+/// with a thing or two that is new in each copy is the chorus's; the copies of
+/// one fixed line and one template line, and the counter with a new name and
+/// blank lines that move, are the template bar's; the ones that say a block
+/// again, with a counter, a line break or a word that moves, are the streak's.
 #[test]
 fn a_cut_names_the_bar_that_reached_it() {
     let rule_of = |name: &str| {
@@ -55,14 +57,13 @@ fn a_cut_names_the_bar_that_reached_it() {
     };
     for name in [
         "3 long lines + a new name each copy",
-        "counter + new name + blank jitter",
         "a paraphrase spiral",
         "Chinese paraphrase spiral",
     ] {
         assert_eq!(rule_of(name), RepeatRule::StaleTally, "{name}");
     }
     let chorus = chorus_loops();
-    assert_eq!(chorus.len(), 11);
+    assert_eq!(chorus.len(), 10);
     for name in [
         "3 short lines + a new name each copy",
         "a new name every 2nd copy",
@@ -74,6 +75,14 @@ fn a_cut_names_the_bar_that_reached_it() {
     .chain(chorus.iter().map(|shape| shape.name.as_str()))
     {
         assert_eq!(rule_of(name), RepeatRule::StaleChorus, "{name}");
+    }
+    let template = template_loops();
+    assert_eq!(template.len(), 5);
+    for name in ["counter + new name + blank jitter"]
+        .into_iter()
+        .chain(template.iter().map(|shape| shape.name.as_str()))
+    {
+        assert_eq!(rule_of(name), RepeatRule::StaleTemplate, "{name}");
     }
     for name in [
         "a counter on the first line",

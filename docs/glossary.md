@@ -80,6 +80,10 @@ Also used for: `RunEvent` (`sdk/agent/src/run/event.rs`); `StreamEvent`
 "What a turn did is kept beside the transcript"); a plugin hook point, as in
 `HookMode`.
 
+**fixed line**: a line a text had already said three times, which the chorus
+and the template bar count: `StaleMeter`
+(`sdk/agent/src/run/stream/stale_meter.rs`).
+
 **fixture**: what a test is set up with, named, beside the tests that share
 it: a value, a folder, or a long scenario's type with a method for each part,
 `TwoWorkspaces` (`clients/app/tests/screenshots/sessions/two_workspaces.rs`).
@@ -110,6 +114,11 @@ file, secrets or url (`capabilities/permission/src/policy/summary.rs`).
 Also used for: a structural fix in the harness for a weak model
 (`docs/design/weak-model-guards.md`); a drop guard, `HookStatusGuard`
 (`sdk/capabilities-core/src/hooks/hook_status.rs`).
+
+**hole**: a place in a template that what varies fills: in a skeleton, a run
+of spaced words said fewer than three times, and numbers, `Skeleton`
+(`sdk/agent/src/run/stream/stale_meter/template.rs`); in a tool's label, a `{key}` filled
+from the call's arguments, `ToolTarget` (`sdk/model/src/tool_display.rs`).
 
 **hook**: a point where a capability acts on the run (`before_turn`,
 `before_tool`, `after_tool`): a method of a hook trait the capability names
@@ -225,6 +234,10 @@ Also used for: the app's popover, `PopoverSheet`
 (`clients/app/src/session_data/popover_rows.rs`); the app's Settings or Help
 page, `ShownSheet` (`clients/app/src/views/shell/sheet.rs`).
 
+**skeleton**: what is left of a line when its holes are blank: its other
+spaced words, in their order, `Skeleton`
+(`sdk/agent/src/run/stream/stale_meter/template.rs`).
+
 **skill**: a guide in `skills/<name>/SKILL.md` the model loads with
 `use_skill`: `Skill`
 (`capabilities/skills/src/skill.rs`), `SkillMd`
@@ -233,12 +246,19 @@ page, `ShownSheet` (`clients/app/src/views/shell/sheet.rs`).
 **slot**: a mutually exclusive place in the capability set:
 `CapabilityKind::Slot` (`sdk/capabilities-core/src/capability.rs`).
 
+**spaced word**: the characters of a line that whitespace sets apart, without
+the marks around them (a path or a hyphenated name is one), or one character of
+a script written without spaces: `SpacedWord`
+(`sdk/agent/src/run/stream/stale_meter/template.rs`).
+
 **stale meter**: the reader of a stream's words that says when it has
-stopped saying anything new, on three bars: a streak (a hundred words in a row
+stopped saying anything new, on four bars: a streak (a hundred words in a row
 that close a gram of four words said four times already), a tally (a gram
-already said three times raises it and any other gram lowers it) and a chorus
+already said three times raises it and any other gram lowers it), a chorus
 (a line of three words or more already said three times raises it, and a line
-never said before, of any length, lowers it): `StaleMeter`
+never said before, of any length, lowers it) and a template bar (a template line
+after a fixed line raises it, and a new line that is no template line lowers
+it): `StaleMeter`
 (`sdk/agent/src/run/stream/stale_meter.rs`). A thought's meter cuts at any bar;
 a reply's only records.
 
@@ -250,6 +270,10 @@ Also used for: `EffortStep`, a level of effort.
 selector runs: `Suite` (`clients/app/tests/screenshots/suites.rs`).
 Also used for: the bad-model suite, the tests that pin the weak-model guards
 (`docs/design/weak-model-guards.md`, its opening paragraph).
+
+**template line**: a line said fewer than three times whose skeleton the text
+had already said three times, which the template bar counts: `StaleMeter`
+(`sdk/agent/src/run/stream/stale_meter.rs`).
 
 **thought watch**: what reads a stream's thinking for a loop: the exact rule
 (the reply's watch too, `RepeatWatch`), the stale meter and the wordless run:

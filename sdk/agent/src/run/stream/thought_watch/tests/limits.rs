@@ -200,10 +200,11 @@ fn spelled(mut number: usize) -> String {
 
 /// A block of fixed lines with one line that is new in every copy is cut by
 /// the chorus when the fixed lines outnumber the new ones: three fixed lines
-/// and one new, or two and one. One fixed line and one new take each other
-/// off, and a name that never comes round keeps the loop from being read.
+/// and one new, or two and one. Where they do not, one and one or two and
+/// two, they take each other off on the chorus, and the new lines, which are
+/// template lines, are the template bar's.
 #[test]
-fn a_block_is_read_by_the_chorus_only_where_its_fixed_lines_outnumber_the_new_ones() {
+fn a_block_is_read_by_the_chorus_where_its_fixed_lines_outnumber_the_new_ones() {
     let loop_of = |fixed: &[&str], new: &str| {
         let mut text = LEAD_GROUNDING.to_string();
         for number in 0..400 {
@@ -226,8 +227,9 @@ fn a_block_is_read_by_the_chorus_only_where_its_fixed_lines_outnumber_the_new_on
         assert!(fed < 8_000, "{lines} fixed lines: cut after {fed}");
     }
     let text = loop_of(&fixed[..1], new);
-    assert!(text.len() > 16_000);
-    assert_eq!(rule_of(&text), None, "one fixed line and one new");
+    let (cut, fed) = cut_of(&text).expect("one fixed line and one new");
+    assert_eq!(cut.rule, RepeatRule::StaleTemplate);
+    assert!(fed - LEAD_GROUNDING.len() < 2_800, "cut after {fed}");
     assert_eq!(peak_of(&text).chorus, 1);
     // Two new lines in a copy outweigh two fixed ones.
     let mut text = LEAD_GROUNDING.to_string();
@@ -241,7 +243,69 @@ fn a_block_is_read_by_the_chorus_only_where_its_fixed_lines_outnumber_the_new_on
             spelled(number)
         );
     }
-    assert_eq!(rule_of(&text), None, "two fixed lines and two new");
+    let (cut, fed) = cut_of(&text).expect("two fixed lines and two new");
+    assert_eq!(cut.rule, RepeatRule::StaleTemplate);
+    assert!(fed - LEAD_GROUNDING.len() < 4_600, "cut after {fed}");
+}
+
+/// The thought that walks `rows` of `headings`, the same remark under each,
+/// and the byte at which each row begins.
+fn headed(rows: usize, heading: impl Fn(&str) -> String, names: &[String]) -> (String, Vec<usize>) {
+    let mut text = LEAD_CONFIG.to_string();
+    let mut starts = Vec::new();
+    for name in &names[..rows] {
+        starts.push(text.len());
+        let _ = writeln!(text, "{}\nNo retry budget here.", heading(name));
+    }
+    (text, starts)
+}
+
+/// A walk whose heading is a sentence that names a new thing, with one fixed
+/// line under it, is by its words the loop of one fixed line and one template
+/// line: the 37 crates are not cut, sixty files are, between the 46th row and
+/// the 48th.
+#[test]
+fn a_walk_with_a_sentence_for_a_heading_and_a_fixed_line_is_cut_past_about_forty_six_rows() {
+    let names: Vec<String> = (0..60).map(spelled).collect();
+    let sentence = |name: &str| format!("Now let me look at {name}.");
+    assert_eq!(rule_of(&headed(37, sentence, &names).0), None);
+    let (text, starts) = headed(60, sentence, &names);
+    let (cut, fed) = cut_of(&text).expect("sixty rows");
+    assert_eq!(cut.rule, RepeatRule::StaleTemplate);
+    let row = starts.iter().filter(|start| **start < fed).count();
+    assert!((46..=48).contains(&row), "cut in row {row}");
+}
+
+/// A heading that is a name or a path, with a word or two around it, has no
+/// skeleton: such a walk with one fixed line under each heading is never cut.
+#[test]
+fn a_walk_with_a_name_for_a_heading_and_a_fixed_line_is_never_cut() {
+    let names: Vec<String> = (0..200).map(spelled).collect();
+    for (form, heading) in [
+        ("### name", "### {}"),
+        ("name:", "{}:"),
+        ("a path", "### sdk/agent/src/run/{}.rs"),
+        ("File: name", "File: {}"),
+        ("Checking name now.", "Checking {} now."),
+    ] {
+        let (text, _) = headed(200, |name| heading.replace("{}", name), &names);
+        assert_eq!(rule_of(&text), None, "{form}");
+        assert_eq!(peak_of(&text).template, 0, "{form}");
+    }
+}
+
+/// A changing line with fewer than three words said before has no skeleton,
+/// so `Maybe lulu-X.` under a fixed line, a new X in each copy, is not read:
+/// the length limit ends it.
+#[test]
+fn a_changing_line_of_one_known_word_is_not_read() {
+    let mut text = LEAD_GROUNDING.to_string();
+    for number in 0..400 {
+        let _ = writeln!(text, "Wait, the check says 11.\nMaybe {}.", spelled(number));
+    }
+    assert!(text.len() > 16_000);
+    assert_eq!(rule_of(&text), None);
+    assert_eq!(peak_of(&text).template, 0);
 }
 
 /// A walk with a fixed line or two under each heading is a block coming

@@ -1050,7 +1050,7 @@ character of the raw thought:
    `Attempt 6`, the lines of a list numbered 1 to 60, the rows of a loop with a
    counter in it). Each four words in a row, a gram, is hashed and counted (no
    more than 65,536 different grams are kept, and past that the counts start
-   again). Three bars read the text, and any of them cuts:
+   again). Four bars read the text, and any of them cuts:
    - **the streak**: 100 words in a row, each closing a gram the thought had said
      four times already. Nothing new may stand in it, so it is the same lines
      again, whatever the line breaks, the blank lines and a counter do. A walk
@@ -1073,9 +1073,28 @@ character of the raw thought:
      guessed number), where the new words are too few for the tally and the
      fixed lines never stand together for the streak. It needs the fixed lines to
      outnumber the new ones: three fixed lines and one new add two a copy, two and
-     one add one, and one fixed line and one new take each other off, so that is
-     not read (below): a walk with one fixed line under each heading (a crate
-     name, a file name) is not cut, whatever the length of the heading.
+     one add one, and one fixed line and one new take each other off, so the
+     chorus does not read that: a walk with one fixed line under each heading is
+     never cut by it, whatever the length of the heading.
+   - **the template**: the copy of one fixed line and one line that is new only
+     where a name stands, which the chorus cannot read. A line is cut at its
+     whitespace into spaced words (a path, a hyphenated name and `a.b(c)` are one
+     each, the marks around one are dropped, case is folded, and each character
+     of a script written without spaces is one of its own, half a word). A spaced
+     word the thought had said fewer than three times, and any number, is a
+     **hole**, and holes in a row are one. The spaced words left, in their order,
+     with the holes blank, are the line's **skeleton**, and a line has one only
+     with three words or more left and one or two holes: a heading that is a
+     name or a path has none. A line said fewer than three times whose skeleton
+     the thought had said three times already is a **template line**: the
+     sentence said before, with a new name, path, number or phrase in it. A
+     template line adds one to the score when a **fixed line**, any line the
+     thought had said three times already, a short one too, was said since the
+     last template line; a line never said that is no template line takes one
+     off; never under nothing, and at 40 it cuts. A list of rows that are all
+     template lines, with no fixed line among them, never adds to it. No more
+     than 32,768 different spaced words and 16,384 skeletons are kept, and past
+     that the counts start again.
 
    A word is judged when the character that ends it arrives, and a line when its
    newline does, so the verdict and where it cuts do not depend on how the stream
@@ -1102,7 +1121,7 @@ after a tool call has begun; a thought that loops there is as costly, and the
 stop drops the half-reply as the limit's does. The bar the thresholds are held to is in
 `run/stream/thought_watch/tests/` (`bar.rs`, `spares.rs`, `limits.rs`), over a
 corpus kept in files (`run/tests/thoughts/`, its README, and `expected.tsv`
-with what each file does). Of its 96 files, 72 are thoughts that are not loops
+with what each file does). Of its 105 files, 76 are thoughts that are not loops
 (a trace, a log,
 a diff and a table of cases, deep paths, numbered files, grep output, a walk
 with a template or the same verdict or one fixed line under each heading,
@@ -1110,15 +1129,21 @@ with a template or the same verdict or one fixed line under each heading,
 quoted result, draft, plan, block of code or glossary said again with a remark
 between, text in Chinese, Japanese and Korean, and thoughts written by hand),
 and none is cut: the streak stays at 60 words of its 100, the tally at 150 of its
-300 and the chorus at 20 lines of its 35 (five rows come inside the line and
-are only held to not being cut: the same 24-word verdict about 20 files, the
-tags `v1.N.0` thirty times, and three outputs that the chorus reads at 22, 23
-and 25: `cargo test --workspace` of 37 crates, half of them without tests, `jest`
-over 25 files, and 20 drafted tests in a fence); the 58 real thoughts of the engine fixtures are
-not cut either, the worst at 6 on the streak and 8 on the tally. Every one of 74
+300, the chorus at 20 lines of its 35 and the template bar at 20 lines of its 40
+(eight rows come inside the line and are only held to not being cut: the same
+24-word verdict about 20 files, the tags `v1.N.0` thirty times, three outputs that
+the chorus reads at 22, 23 and 25: `cargo test --workspace` of 37 crates, half of
+them without tests, `jest` over 25 files, and 20 drafted tests in a fence; and
+three that the template bar reads at 31 to 34: 40 server-sent events that differ
+by one word, a question about each of 37 crates answered `No.`, and a sentence
+about each of them over one fixed line); the 58 real thoughts of the engine
+fixtures are not cut either, the worst at 6 on the streak, 8 on the tally and
+nothing on the other two bars. Every one of 78
 loops is cut, in any size of piece: within 2.5 KB of its start where the streak
 reads it, within 3.2 KB where the chorus or the tally reads a short block that
-says a thing or two that is new in each copy, within 8.5 KB where the tally reads
+says a thing or two that is new in each copy, within 4.6 KB where the template
+bar reads a copy of one fixed line and one template line (in the 46th copy, 2.8
+to 4.4 KB in), within 8.5 KB where the tally reads
 one that says more (a paraphrase spiral, which picks one of five phrasings of
 each of three ideas, within 9.5 KB), a flood of nothing at its 2 KB, one of
 letters or digits of three or four bytes at 3.6 KB and one unit of 37 letters at
@@ -1126,7 +1151,8 @@ letters or digits of three or four bytes at 3.6 KB and one unit of 37 letters at
 and the restarted list of the Nemotron recording 11 KB after its third pass. The
 repository's own markdown and Rust, run through the watch by hand
 (`just thought-watch`), is not cut: at the last run the worst file was at 47
-words of the streak, 122 of the tally and 17 lines of the chorus.
+words of the streak, 122 of the tally, 17 lines of the chorus and 9 of the
+template bar.
 The limits are these.
 
 - A thought is cut, not being a loop: the same 300 words or more said a fourth
@@ -1162,15 +1188,29 @@ The limits are these.
   six items restated 14 times with two remarks between; a function of 30
   lines redrafted six times with two lines changed each time; the same three
   lines of code quoted 15 times with a fixed lead-in.
+- A thought is cut, not being a loop, because the template bar reads one fixed
+  line and one sentence with a new name in it as a loop, which by its words it
+  is, and this is an accepted cost too: a walk whose heading is a sentence
+  (`Now let me look at X.`) with one fixed line under it, cut between the 46th
+  row and the 48th (the 37 crates of this workspace are not, at 31 of 40); a
+  question about each of many files answered `No.` (cut at the 47th); 60
+  compile errors of one kind with the same help line (at the 46th); an access
+  log with the same health check between requests (at the 47th); 60
+  server-sent events of Anthropic's shape that differ by one word (at the 47th;
+  40 are not cut, at 34 of 40). A heading that is a name or a path, with a word
+  or two around it (`### name`, `name:`, `Checking name now.`), has no
+  skeleton, and such a walk with one fixed line under it is never cut, up to
+  200 rows.
 - A loop is not read: an endless list in which every short line names a new
   thing, and any text of which more than one gram in four is new at every copy
   (a free paraphrase), because nothing in it is said again; a copy of one fixed
-  line and one line that is new each time (`The check says 11 but I see 5.`,
-  then `Maybe lulu-X is the sixth one.` with a new X), which the chorus adds one
-  to and takes one from and reads only once a name comes round (after 174 names,
-  35 copies later: 14 KB); random digits, in groups or with no space never, and
-  one at a time with a space only past 60 KB. Those are stopped by the length
-  limit.
+  line and one new one that the template bar has no skeleton for, the changing
+  line having fewer than three words said before (`Maybe lulu-X.`) or holding
+  only words said before, in a new order or choice; the same with no line said
+  exactly again (a counter in each), or with a whole new sentence in each copy;
+  a list that goes on in one line; random digits, in groups or with no space
+  never, and one at a time with a space only past 60 KB. Those are stopped by
+  the length limit.
 
 The
 recovery is the thinking cut-off's: the half-reply is thrown away, the next
@@ -1189,9 +1229,9 @@ tool files I haven't seen...", separated by blank lines) and nothing would end
 it were the watch armed only where a limit is. The report of the request
 ([sessions](sessions.md#what-a-turn-did-is-kept-beside-the-transcript)) names
 the layer that cut (`paragraph`, `short_block`, `unended_line`, `blank_run`,
-`stale_streak`, `stale_tally`, `stale_chorus`, `wordless`) and the most each
+`stale_streak`, `stale_tally`, `stale_chorus`, `stale_template`, `wordless`) and the most each
 bar of the meter counted, and where (`StalePeak`: the streak and the tally in
-words, the chorus in lines, whether or not one was reached, so a report of a
+words, the chorus and the template bar in lines, whether or not one was reached, so a report of a
 thought that was not cut says how near it came). `just thought-watch`, with `THOUGHT_WATCH_RECORD` naming a session's
 trace record, replays both meter policies over the whole thoughts it holds, and
 over the repository's own markdown and Rust
@@ -1391,10 +1431,10 @@ worse than a blind one, so each
 shape has a test that its look-alike is left alone.
 
 The reply has a second reader that never cuts. The stale meter of a thought
-(above), with the reply's policy (the same three bars, numbers kept as they are,
-no count folded: a rota of 120 days peaks at 8 on the streak, 8 on the tally and 0 on the chorus), reads the words and
+(above), with the reply's policy (the same four bars, numbers kept as they are,
+no count folded: a rota of 120 days peaks at 8 on the streak, 8 on the tally and 0 on the chorus and the template bar), reads the words and
 the lines of the finished prose lines: not those in a fence, in a tool call
-written as text or in a table row. What its three bars counted at most, and
+written as text or in a table row. What its four bars counted at most, and
 where, is in the
 request's report (`WatchView.stale`), so that a loop of the kind no rule above
 reads can be seen in the record, and the cost of one that would have been cut
@@ -1465,7 +1505,7 @@ fenced block stands that block down): the call is the point of that reply, and i
 not undo the cut of that loop. What the cut stream spent is counted as for the
 thinking cut-off, text and thinking together. What the two watches saw of each
 request (whether one went off and where, the line said most, what the stale meter's
-three bars counted at most and where, the rule that cut a loop and its first 200 characters) is sent with the request's end and kept
+four bars counted at most and where, the rule that cut a loop and its first 200 characters) is sent with the request's end and kept
 in the trace record, beside the whole thought of a request that ended badly
 ([sessions](sessions.md#what-a-turn-did-is-kept-beside-the-transcript)).
 
