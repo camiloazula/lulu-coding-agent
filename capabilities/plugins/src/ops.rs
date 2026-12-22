@@ -26,6 +26,7 @@ use crate::plugin::{Discovered, Found, Scope};
 use crate::skill_roots::session_skill_roots_in;
 use crate::status::{state_of, PluginState};
 use crate::trust::{content_hash, hash_pinned};
+use capabilities_core::workspace_fs::slash_spelled;
 use capabilities_core::PluginSkillRoot;
 
 /// What `/plugins` was asked.
@@ -334,15 +335,15 @@ pub fn folder_label(dir: &Path, scope: Scope) -> String {
     if scope == Scope::Project {
         if let Some(workspace) = folder.parent().and_then(Path::parent) {
             if let Ok(relative) = folder.strip_prefix(workspace) {
-                return relative.display().to_string();
+                return slash_spelled(relative);
             }
         }
     }
     match std::env::home_dir()
         .and_then(|home| folder.strip_prefix(home).ok().map(Path::to_path_buf))
     {
-        Some(rest) => Path::new("~").join(rest).display().to_string(),
-        None => folder.display().to_string(),
+        Some(rest) => slash_spelled(&Path::new("~").join(rest)),
+        None => slash_spelled(folder),
     }
 }
 
