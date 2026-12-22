@@ -1,4 +1,4 @@
-//! Notifications (`app.md` §6, §13): a question waiting, or a turn finished,
+//! Notifications: a question waiting, or a turn finished,
 //! in a session that is not in front.
 //!
 //! What is said ([`Notification`]) is separate from where it is shown. With the

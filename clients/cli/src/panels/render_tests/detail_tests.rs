@@ -1,4 +1,4 @@
-//! The detail view (design spec §9.15) as the `detail` mockup draws it, in
+//! The detail view as the `detail` mockup draws it, in
 //! dark and light: the step's row with its place among the steps, the rules,
 //! the whole diff, the keys and the status line; its search and its notice.
 
@@ -179,7 +179,7 @@ fn the_detail_view_matches_the_detail_mockup() {
         assert_eq!(cursor, None, "{mode:?}");
 
         // Its colours: the counter and the rules in `hint`, the signs and
-        // tints of §9.7, the key words of §9.2.
+        // tints of a diff, the key words as key hints draw them.
         let hint = Some(theme.hint);
         assert_eq!(cells(&buffer, 0, "step 3 of 7")[0].fg, theme.hint);
         assert_eq!(cells(&buffer, 1, "──")[0].fg, theme.hint);
@@ -237,7 +237,7 @@ fn the_search_field_and_its_matches() {
     assert!(row_at(&buffer, HEIGHT - 3).ends_with("no matches"));
 }
 
-/// The reasoning opens here (§9.5): its row with `▾`, and the text.
+/// The reasoning opens here: its row with `▾`, and the text.
 #[test]
 fn a_thought_shows_its_reasoning() {
     let mut app = detail_app();
@@ -284,7 +284,7 @@ fn a_narrow_screen_keeps_the_counter_and_the_way_out() {
     assert!(rows[15].starts_with("  ‖ Manual"), "{rows:#?}");
 }
 
-/// The title row is the step's own row (§9.15), so it reads as the step
+/// The title row is the step's own row, so it reads as the step
 /// does: the tool's verb and target, never its id.
 #[test]
 fn the_title_row_names_the_step_in_words() {

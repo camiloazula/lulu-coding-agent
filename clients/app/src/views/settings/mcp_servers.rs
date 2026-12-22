@@ -1,4 +1,4 @@
-//! Settings › MCP servers (`app.md` §10, `tui.md` §9.12, §10): the servers
+//! Settings › MCP servers: the servers
 //! behind what the agent can do. The MCP form's fields and words are
 //! `agent::mcp_config`'s.
 

@@ -1,4 +1,4 @@
-//! Settings › Security (§10 `/security`, `/sandbox`): the sandbox's switches,
+//! Settings › Security (`/security`, `/sandbox`): the sandbox's switches,
 //! the permission mode, and what the guards, the protected places and the key
 //! store are. The rows and their words are the SDK's
 //! (`agent::commands::security`), the same the app's Security section and an

@@ -1,4 +1,4 @@
-//! A key drawn as the design draws one (`app.md` §4): bordered in `line`,
+//! A key drawn as the design draws one: bordered in `line`,
 //! 3 px radius, `Meta` and medium. The palette puts it beside a command's name
 //! and Help puts it first on a row.
 

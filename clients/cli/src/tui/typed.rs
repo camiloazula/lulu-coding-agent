@@ -1,6 +1,6 @@
-//! Typed text, drawn the same wherever it is shown (design spec §9.1): the
-//! input, your message in scrollback (§9.4), the queued row (§7) and the
-//! aside card's question (§9.17). What each char is — a known `/command`, a
+//! Typed text, drawn the same wherever it is shown: the
+//! input, your message in scrollback, the queued row and the
+//! aside card's question. What each char is — a known `/command`, a
 //! `!cmd`, an `@path`, an `[Image #N]` or `[Pasted text #N · …]` chip — is
 //! `agent::typed`'s, the same in every frontend; this gives each its colour:
 //! a command `accent` bold, a `!cmd` `err` (the `!` and the command word

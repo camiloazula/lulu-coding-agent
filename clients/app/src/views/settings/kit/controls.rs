@@ -302,7 +302,7 @@ pub fn choice(
 pub const PICTURE_SIZE: (f32, f32) = (88., 56.);
 /// A picture button: `art` in a 6 px radius box on a `line` border, inside a
 /// 2 px ring that is `text` when `chosen` and clear when not (the accent never
-/// borders a box, §4). No word under it: `label` is its tooltip and its
+/// borders a box). No word under it: `label` is its tooltip and its
 /// accessibility label, and it says whether it is chosen. A choice of the
 /// row it sits in, which is what the search finds, so it does not
 /// [`reach`].

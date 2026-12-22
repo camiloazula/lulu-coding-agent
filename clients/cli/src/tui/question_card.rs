@@ -1,4 +1,4 @@
-//! The question card (design spec §9.11): an approval or a confirmation,
+//! The question card: an approval or a confirmation,
 //! drawn above the input in a rounded `warn` border.
 //!
 //! ```text
@@ -54,7 +54,7 @@ pub(crate) fn height(app: &App) -> u16 {
     u16::try_from(rows + 2).unwrap_or(u16::MAX)
 }
 
-/// The rows the question keeps on a short screen (§7): the card's borders,
+/// The rows the question keeps on a short screen: the card's borders,
 /// its title and its choices (an approval), or its question and keys (a
 /// confirmation). Zero with no question open.
 pub(crate) fn least_height(app: &App) -> u16 {
@@ -248,7 +248,7 @@ fn preview_lines(prompt: &ApprovalPrompt, width: usize) -> Vec<Line<'static>> {
                     Style::default().fg(theme.hint),
                 )]));
             }
-            // The folder is shortened from the left, as every path is (§8).
+            // The folder is shortened from the left, as every path is.
             let budget = width.saturating_sub(display_width(INDENT) + display_width("in "));
             rows.push(indented(vec![Span::styled(
                 format!("in {}", crate::format::path(dir, None, budget)),

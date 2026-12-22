@@ -1,4 +1,4 @@
-//! The palette's match (tui.md §9.13, app.md §9.13), one for every frontend:
+//! The palette's match, one for every frontend:
 //! where a query is found in a text, how well, and which characters it
 //! matched, so the typed part can be drawn bold. Letters compare without
 //! case.

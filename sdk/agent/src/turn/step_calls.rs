@@ -4,7 +4,7 @@
 //! its start to its end. (What a step says, its words and the folds it is
 //! drawn in, is `steps.rs`'s.)
 //!
-//! Folding reads and searches (design spec §9.6): [`super::FOLD_AT`] or more
+//! Folding reads and searches: [`super::FOLD_AT`] or more
 //! in a row are one [`Block::Steps`].
 //!
 //! A consumer that cannot redraw what it printed does not take a settled read
@@ -41,7 +41,7 @@ pub(super) struct StepCalls {
     pub(super) models_own: HashMap<String, (ToolLabel, Value)>,
 }
 
-/// A tool call as its `ToolStart` named it (design spec §9.6).
+/// A tool call as its `ToolStart` named it.
 #[derive(Debug, Clone)]
 pub struct Started {
     pub name: String,

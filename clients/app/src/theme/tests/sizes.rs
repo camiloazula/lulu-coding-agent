@@ -26,7 +26,7 @@ fn the_scale_is_the_spec_values() {
 /// `TextRole::ALL`'s (size, line) at one text size, then the row and control.
 type Cells = ([(f32, f32); 6], f32, f32);
 
-/// `app.md` §4's table of the scale, by text size (`Body` in pixels):
+/// The table of the type scale, by text size (`Body` in pixels):
 /// Title, Heading, Filter, Body, Ui and Meta as size and line, then the
 /// row and the control.
 const TABLE: [(u32, Cells); 5] = [

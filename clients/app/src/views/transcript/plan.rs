@@ -1,4 +1,4 @@
-//! What the list shows, row by row (`app.md` §9.4, §15): a turn is your
+//! What the list shows, row by row: a turn is your
 //! message, its work, its answer and its footer, each a row of its own (a
 //! step is one too), so that a session of two thousand steps is two thousand
 //! cheap rows and the list draws the few in view. The work of a finished turn
@@ -73,7 +73,7 @@ pub(super) struct PlanRow {
     /// The space above it, in pixels.
     pub gap: f32,
     /// It is part of a finished turn's work, opened in place: drawn behind a
-    /// 1 px rule (§15).
+    /// 1 px rule.
     pub inside: bool,
 }
 

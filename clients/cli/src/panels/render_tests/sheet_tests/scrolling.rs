@@ -3,7 +3,7 @@
 use super::*;
 
 /// Drawn shorter and shorter, a sheet gives up its spacing before any row
-/// of its list (§7): while a blank row or the rule is left, the list shows
+/// of its list: while a blank row or the rule is left, the list shows
 /// five rows; the rule outlasts every blank row; and a list that scrolls
 /// never starts on a blank row.
 #[test]
@@ -100,7 +100,7 @@ fn a_long_list_scrolls_with_the_focused_row_on_screen() {
     }
 }
 
-/// A scrolled list says so (§9.12): `… N above` on its first row and
+/// A scrolled list says so: `… N above` on its first row and
 /// `… N more` on its last, in `hint`, each counting rows; a twelve-row page
 /// holds ten rows between both cues, eleven beside the one an end of the
 /// list needs. Short of rows the cues go first: a three-row list shows

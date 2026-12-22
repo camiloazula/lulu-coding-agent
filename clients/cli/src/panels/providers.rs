@@ -1,4 +1,4 @@
-//! The Providers page of the settings sheet (§9.12, `/provider`): the
+//! The Providers page of the settings sheet (`/provider`): the
 //! providers lulu talks to, as the Model tab picks from them.
 //!
 //! One link row per configured provider (its name, its protocol and base

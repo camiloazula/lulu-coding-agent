@@ -117,7 +117,7 @@ pub(crate) fn a_row_the_page_no_longer_draws_is_not_marked(mut cx: HeadlessAppCo
 }
 
 /// `↑ ↓` over the results scroll the list to the marked row, down and back
-/// up, as the file dialog's list follows its focus (§9.14).
+/// up, as the file dialog's list follows its focus.
 pub(crate) fn the_results_list_follows_the_marked_row(mut cx: HeadlessAppContext) {
     cx.update(lulu_app::keymap::bind);
     let dir = tempfile::tempdir().unwrap();

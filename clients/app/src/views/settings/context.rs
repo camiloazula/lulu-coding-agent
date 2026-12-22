@@ -1,4 +1,4 @@
-//! Settings › Context (`app.md` §10): what the session in front sends and
+//! Settings › Context: what the session in front sends and
 //! what it may send. Three blocks.
 //!
 //! **This session** (only while one is in front) reads what the context

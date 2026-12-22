@@ -484,7 +484,7 @@ pub(crate) fn timed_out(
 }
 
 /// The result of a command the sandbox could not be applied to: it did not
-/// run (fail-safe, `docs/design/sandbox.md`). The model reads this, not the
+/// run (fail-safe). The model reads this, not the
 /// user, so it names what the model can still do and nothing it cannot: a
 /// weak model told about `/sandbox off` typed it as a shell line until the
 /// loop guard ended the turn. Turning the sandbox off, or running an

@@ -145,7 +145,7 @@ fn shift_tab_belongs_to_the_input_alone() {
     }
 }
 
-/// `ctrl+o` opens the detail view (§6.1) where `ctrl+r` used to unfold
+/// `ctrl+o` opens the detail view where `ctrl+r` used to unfold
 /// reasoning: the input while there is a step to open, shown on its row
 /// as `ctrl+o expand`, and the file picker. With no step the input leaves
 /// it unbound. `ctrl+r` no longer unfolds anything: only a secret field's
@@ -239,7 +239,7 @@ fn ctrl_o_expand_sits_before_the_history_and_the_mode() {
     }
 }
 
-/// The narrow-width rule is unchanged (§7): a row too wide keeps its last
+/// The narrow-width rule is unchanged: a row too wide keeps its last
 /// key, then its first, then the others that fit, in order. On a terminal
 /// `columns` wide the row has `columns - 4` cells (the content column), so
 /// `ctrl+o expand` shows on the empty input from 108 columns (the full
@@ -287,7 +287,7 @@ fn a_narrow_input_row_keeps_its_ends_and_ctrl_o_expand_where_it_fits() {
 }
 
 #[test]
-fn the_rows_read_as_the_spec_writes_them() {
+fn the_rows_read_as_written() {
     assert_eq!(
         text(&Keymap::file_picker().hint_line(200)),
         "↑↓ move  ·  tab insert  ·  enter insert and keep typing  ·  ctrl+c clear  ·  \
@@ -350,7 +350,7 @@ fn the_rows_read_as_the_spec_writes_them() {
     );
 }
 
-/// After a turn ended on a problem (§9.10), `enter` on the empty input is
+/// After a turn ended on a problem, `enter` on the empty input is
 /// that problem's key, first on the row; typed text, a running turn or the
 /// command list take `enter` back.
 #[test]
@@ -420,7 +420,7 @@ fn a_narrow_row_keeps_the_way_out_and_the_first_key() {
     assert!(crate::ui_text::line_width(&keymap.hint_line(4)) <= 4);
 }
 
-/// `ctrl+l` is bound to `ctrl+l` alone (§6.1): its label is that key, and
+/// `ctrl+l` is bound to `ctrl+l` alone: its label is that key, and
 /// `cmd+k` and `meta+k` do nothing anywhere.
 #[test]
 fn clear_the_screen_is_ctrl_l_alone() {

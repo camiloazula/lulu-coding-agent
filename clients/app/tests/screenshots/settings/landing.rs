@@ -53,7 +53,7 @@ fn has_keyboard(
     .unwrap()
 }
 
-/// The search finds every row a page draws (`app.md` §10), and `enter` takes
+/// The search finds every row a page draws, and `enter` takes
 /// the sheet to it: a switch row scrolled into view and marked, a text box
 /// given the keyboard, a provider's form, a capability and its settings.
 pub(crate) fn search_finds_every_setting_and_enter_goes_to_it(mut cx: HeadlessAppContext) {

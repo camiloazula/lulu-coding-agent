@@ -1,4 +1,4 @@
-//! The menu bar (`docs/design/app.md` §6): the app's own items and the key
+//! The menu bar: the app's own items and the key
 //! of each one, which the system shows beside the item because the item asks
 //! for the same [`Act`] the key does ([`crate::keymap`]). The commands are
 //! listed by the palette and Help, not by a menu of their own.

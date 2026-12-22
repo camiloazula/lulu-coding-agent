@@ -60,9 +60,8 @@ impl TurnView<'_> {
     /// work, each text block apart by a blank line. Narration before a step
     /// is not the answer, and a thought after the last step is no text. A
     /// turn that stopped short ([`Block::Incomplete`]) has none: what it
-    /// wrote last was the model saying what it would do, its narration
-    /// (frontends spec). A turn that failed, was stopped or lost its agent
-    /// keeps what it had written after its last step: the start of an
+    /// wrote last was the model saying what it would do: narration,
+    /// not an answer. A turn that failed, was stopped or lost its agent keeps what it had written after its last step: the start of an
     /// answer, as the person read it stream.
     #[must_use]
     pub fn answer(&self) -> String {
@@ -80,8 +79,8 @@ impl TurnView<'_> {
     }
 
     /// The turn's work: everything between your message and its answer, the
-    /// thoughts, steps and narration, a thought after the last step included
-    /// (design spec §15, Folding). Empty for a turn that ran no step: its
+    /// thoughts, steps and narration, a thought after the last step included.
+    /// Empty for a turn that ran no step: its
     /// thoughts and text are what it says, not work.
     #[must_use]
     pub fn work_blocks(&self) -> &[&Block] {
@@ -102,9 +101,9 @@ impl TurnView<'_> {
     }
 }
 
-/// A turn's work folds to one row only if it is this many rows or more
-/// (design spec §15, Folding): fewer are left as they are, since a row that
-/// stands for one or two rows hides nothing worth its click.
+/// A turn's work folds to one row only if it is this many rows or more:
+/// fewer are left as they are, since a row that stands for one or two rows
+/// hides nothing worth its click.
 pub const WORK_FOLDS_AT: usize = 3;
 
 /// Where a turn stands, for the fold of its work.
@@ -118,15 +117,14 @@ pub struct Standing {
     pub last: bool,
 }
 
-/// Whether a turn's work folds to one row (design spec §15, Folding): the
-/// turn is `done`, and its work is [`WORK_FOLDS_AT`] rows or more as the
-/// frontend draws it (`rows`: each frontend counts its own, since how many
-/// rows a block takes is how it draws). A turn still running (a question or
-/// an approval it waits on is part of that) is drawn open, and so is the
-/// `last` turn while it ended in a `problem` (a stop, an early end, a
-/// failure, the agent gone): what went wrong is read from its steps. Once
-/// another turn begins, a turn that ended in a problem folds like any
-/// other, and keeps its problem block in view.
+/// Whether a turn's work folds to one row: the turn is `done`, and its work is
+/// [`WORK_FOLDS_AT`] rows or more as the frontend draws it (`rows`: each
+/// frontend counts its own, since how many rows a block takes is how it draws).
+/// A turn still running (a question or an approval it waits on is part of that)
+/// is drawn open, and so is the `last` turn while it ended in a `problem` (a
+/// stop, an early end, a failure, the agent gone): what went wrong is read from
+/// its steps. Once another turn begins, a turn that ended in a problem folds
+/// like any other, and keeps its problem block in view.
 #[must_use]
 pub const fn folds_work(standing: Standing, rows: usize) -> bool {
     let Standing {
@@ -291,7 +289,7 @@ pub(super) fn view<'a>(marked: MarkedBlocks<'a>) -> TurnView<'a> {
     }
 }
 
-/// The title of the problem a turn ended on (§9.10).
+/// The title of the problem a turn ended on.
 pub(super) fn problem_title(block: &Block) -> String {
     match block {
         Block::Incomplete { ending } => TurnProblem::incomplete(ending).title().to_string(),

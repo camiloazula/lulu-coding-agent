@@ -1,4 +1,4 @@
-//! What the Settings sheet's search finds (`app.md` §10), and the palette's
+//! What the Settings sheet's search finds, and the palette's
 //! Settings group with it: an index of every row a page draws, each with its
 //! section, its name (the label the page shows), its description or note
 //! where it has one, and where `enter` goes to find it on the page.

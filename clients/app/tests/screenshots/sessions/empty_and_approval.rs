@@ -4,7 +4,7 @@ use super::*;
 
 // -- the Empty session board ----------------------------------------------------
 
-/// The Empty session board (§9.16, §11): two workspaces in the sidebar, one
+/// The Empty session board: two workspaces in the sidebar, one
 /// session running and one waiting in the other; the welcome, the composer in
 /// the middle of the column with its tray, the setup row over it and two
 /// chips under it; the keys that reach the chips; and the composer at the
@@ -344,7 +344,7 @@ fn save_session(
 
 // -- the Approval board ---------------------------------------------------------
 
-/// The Approval board (§9.11, §11): this session's question as a card, the
+/// The Approval board: this session's question as a card, the
 /// sidebar marking it and another workspace's session as waiting, and that
 /// session's question announced with Allow once / Deny / Open session.
 pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {

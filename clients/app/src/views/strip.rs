@@ -1,4 +1,4 @@
-//! The strip over the centre column (`app.md` §7): 34 px, the height of the
+//! The strip over the centre column: 34 px, the height of the
 //! sidebar's title row, so the two read as one bar across the window, with a
 //! `line` rule along its bottom edge. It says where you are and acts on it:
 //! at the left, after the window controls, the sidebar's toggle while the
@@ -37,7 +37,7 @@ use agent::commands::Builtin;
 const AFTER_CONTROLS: f32 = 80.;
 
 /// Under this column width the strip leaves out the folder and the branch, so
-/// the session's title keeps its words (§7): a narrow window, or a pane
+/// the session's title keeps its words: a narrow window, or a pane
 /// beside the session.
 const ROOMY: f32 = 640.;
 
@@ -392,7 +392,7 @@ fn expand_button(
     corner_button(id, chrome.icon(), label, label.to_string(), tokens, press).into_any_element()
 }
 
-/// The view switch (§7, §16): Chat and Trace, two icon buttons of the size of
+/// The view switch: Chat and Trace, two icon buttons of the size of
 /// the strip's others, side by side. The one in use is on `raised` with its
 /// icon in `accent`; the other is `hint`, `text` under the pointer. Each
 /// names itself in its tooltip and its label, never its key.
@@ -431,7 +431,7 @@ fn view_switch(
         .into_any_element()
 }
 
-/// The window's doors in its corner (§7): Settings and Help, the buttons of
+/// The window's doors in its corner: Settings and Help, the buttons of
 /// the panel toggles, `hint` with a tooltip that names what it does; a press
 /// asks for what the key, the menu bar and the palette ask for. They are
 /// drawn in every state the strip is. Open workspace is the sidebar's, beside

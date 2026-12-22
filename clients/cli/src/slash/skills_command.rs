@@ -1,4 +1,4 @@
-//! `/skills` (§10): the Skills sheet, its filter holding what follows the
+//! `/skills`: the Skills sheet, its filter holding what follows the
 //! verb, or one of the forms that manage a skill without it: `new <name>
 //! [--project]`, `remove <name>` (it asks first), `trust`, `untrust`, `on`
 //! and `off <name>`. What each does and says is the skills capability's
@@ -37,7 +37,7 @@ fn roots(app: &App) -> Vec<PluginSkillRoot> {
     )
 }
 
-/// `/skills [text]`: the Skills sheet, its filter holding `text` (§10), so
+/// `/skills [text]`: the Skills sheet, its filter holding `text`, so
 /// `/skills reload` lands on Reload and a skill's name on its row.
 pub(crate) fn open(app: &mut App, text: &str) {
     let sheet = panels::SkillsSheet::new(
@@ -64,7 +64,7 @@ pub(crate) async fn remove(app: &mut App, senders: &LoopSenders, removal: &Remov
 }
 
 /// Do what the skills capability says comes next: open the sheet, save and
-/// reload, ask before a removal (a destructive action always asks, §9.11),
+/// reload, ask before a removal (a destructive action always asks),
 /// or say why nothing was done.
 async fn follow(app: &mut App, senders: &LoopSenders, step: SkillFormNext) {
     match step {

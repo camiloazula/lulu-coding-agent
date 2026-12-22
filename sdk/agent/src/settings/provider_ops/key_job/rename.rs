@@ -1,4 +1,4 @@
-//! A rename's keyring steps and what the loop does between them (§9.12).
+//! A rename's keyring steps and what the loop does between them.
 //!
 //! Renaming a provider that has a saved key moves everything that names it, or
 //! none: the keyring entry is copied under the new name and read back (a

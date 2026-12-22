@@ -191,7 +191,7 @@ fn key_phrases() -> Vec<String> {
     phrases
 }
 
-/// A diff's fold row, `… 21 more lines  ctrl+o expand` (§9.7): content that
+/// A diff's fold row, `… 21 more lines  ctrl+o expand`: content that
 /// opens that diff where it stands, not the chrome's key.
 fn is_fold_row(row: &str) -> bool {
     row.trim()
@@ -202,7 +202,7 @@ fn is_fold_row(row: &str) -> bool {
 
 /// How many times each key phrase is drawn in `rows`, a fold row left out.
 /// A sheet's way out (`esc close`, `esc back`) is drawn on its title row and
-/// again on its keys row (§9.12), by design, so it is not counted.
+/// again on its keys row, by design, so it is not counted.
 fn key_counts(rows: &[String]) -> Vec<(String, usize)> {
     key_phrases()
         .into_iter()

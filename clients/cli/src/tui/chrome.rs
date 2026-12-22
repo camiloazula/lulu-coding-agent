@@ -6,7 +6,7 @@ use super::{
 };
 use crate::app::App;
 
-/// The width tiers of spec §7: what a row keeps as the terminal narrows.
+/// The width tiers: what a row keeps as the terminal narrows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WidthTier {
     /// 100 columns or more: everything.
@@ -52,20 +52,20 @@ pub(crate) enum Section {
     /// One blank row between Working and the next lower rendered item. Omitted
     /// when Question already supplies its leading separator.
     WorkingTailSep,
-    /// The question card (§9.11): an approval or a confirmation (blank ·
+    /// The question card: an approval or a confirmation (blank ·
     /// card · an approval's keys row · blank).
     Question,
     /// One blank row above the shell card when nothing else supplies it, as
     /// for the aside card.
     ShellSep,
-    /// The shell card (§9.18): the `!cmd` runs asking to be saved or left
+    /// The shell card: the `!cmd` runs asking to be saved or left
     /// out, with its keys row under it.
     Shell,
     /// One blank row above the aside card when nothing else supplies it: no
     /// live line over it, and scrollback does not end in a blank; and always
     /// under a shell card.
     AsideSep,
-    /// The aside card (§9.17): a side question and its answer, with its keys
+    /// The aside card: a side question and its answer, with its keys
     /// row under it.
     Aside,
     /// Queued user messages parked while a turn is in flight.
@@ -73,7 +73,7 @@ pub(crate) enum Section {
     /// Deduplicated blank row between the last rendered turn item and the
     /// input's top border.
     InputMargin,
-    /// The input box's top border (§9.1).
+    /// The input box's top border.
     SepTop,
     /// The input box's text rows (1 to [`INPUT_MAX_ROWS`]).
     Input,
@@ -81,7 +81,7 @@ pub(crate) enum Section {
     /// and in its border style: `├──┤`. 1 row; gives its row up with the
     /// blank rows.
     Rule,
-    /// The status row (§9.3), inside the input box under the rule; an open
+    /// The status row, inside the input box under the rule; an open
     /// sheet, palette or file picker takes its place.
     Status,
     /// The input box's bottom border.
@@ -147,7 +147,7 @@ impl ChromeLayout {
     }
 
     /// The sections that give up rows once the live block has given up all
-    /// of its own, in order, each with the rows it keeps (§7). An open
+    /// of its own, in order, each with the rows it keeps. An open
     /// sheet, palette or file picker capped at its share of the screen gives
     /// up rows first, down to what it needs to be used (its filter, a row of
     /// its list, its keys); on a short screen it keeps all of them
@@ -276,7 +276,7 @@ pub(crate) fn compute_chrome(
     let working_sep: u16 = u16::from(
         app.turn.is_streaming && (active_rows > 0 || !app.conversation.last_pushed_was_blank),
     );
-    // The question card (§9.11), just above the input chrome while an
+    // The question card, just above the input chrome while an
     // approval or a confirmation waits: a blank row, the card, an approval's
     // keys row, a blank row.
     let question_h = question_card::height(app);
@@ -295,7 +295,7 @@ pub(crate) fn compute_chrome(
     // The aside card sits above the input with a blank row between them. Its
     // own blank above comes from the live line's tail separator while a turn
     // runs, from the question's trailing blank, or from scrollback's.
-    // The shell card (§9.18) sits above the aside card, set off the same way;
+    // The shell card sits above the aside card, set off the same way;
     // under it the aside card always needs its own blank.
     let shell_rows = shell_card::height(app);
     let card_sep = |rows: u16| {
@@ -323,7 +323,7 @@ pub(crate) fn compute_chrome(
     let panel_h = inside_box(app.panel.height(app.screen_rows));
     let palette_h = inside_box(palette_height(app));
     let fp_h = inside_box(fp_h);
-    // The rule and the status row sit inside the input box (§7). An open
+    // The rule and the status row sit inside the input box. An open
     // sheet, palette or file picker takes the status row's place, under the
     // rule and inside the box: its top border is the rule, its bottom
     // border the box's.

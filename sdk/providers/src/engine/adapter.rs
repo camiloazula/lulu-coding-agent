@@ -1,5 +1,5 @@
 //! Engine adapters: what lulu knows about a server beyond the generic
-//! reading (`docs/design/engines.md`, "`model::Engine` and the adapters").
+//! reading.
 //!
 //! An adapter reads a model's limits from the engine's own endpoint, where
 //! the enforced window lives, and names the endpoint that counts a whole
@@ -333,7 +333,7 @@ fn window(tokens: Option<&Value>, source: LimitSource) -> Option<ModelLimits> {
 /// The limits `engine` reports for `model`, read from its own endpoint, if
 /// it has an adapter and the endpoint answers. `local` says whether the
 /// server is on a loopback or private network: a public one is asked for
-/// nothing beyond its model list (`docs/design/engines.md`, "Detection"),
+/// nothing beyond its model list,
 /// except by the clouds and gateways whose limits live in their public API.
 pub(crate) async fn limits(
     engine: Engine,

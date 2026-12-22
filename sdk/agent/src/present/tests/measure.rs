@@ -45,7 +45,7 @@ fn token_counts_read_as_units_then_thousands_then_millions() {
     }
 }
 
-/// The footer is the time, then the tokens in and out (§8).
+/// The footer is the time, then the tokens in and out.
 #[test]
 fn the_footer_reads_time_then_tokens_in_and_out() {
     assert_eq!(footer(5_400, 1_850, 312), "5.4s · 1.8k in · 312 out");

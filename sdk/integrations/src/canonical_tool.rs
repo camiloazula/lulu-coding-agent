@@ -2,8 +2,7 @@
 //!
 //! The model sees `web_search(query, max_results)` with one description, one
 //! schema and one set of flags whichever plugin's MCP server serves
-//! it (`docs/design/plugins.md`, "Canonical
-//! tools"). The contract is written here once, and the MCP capability publishes a
+//! it. The contract is written here once, and the MCP capability publishes a
 //! plugin's alias from it, so two plugins' aliases cannot drift.
 //!
 //! The names are a closed list ([`CanonicalTool`]): a plugin cannot make up

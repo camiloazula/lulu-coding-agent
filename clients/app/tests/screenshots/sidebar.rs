@@ -1,4 +1,4 @@
-//! The sidebar (`app.md` §7), headless: its boards (docked, and floating over
+//! The sidebar, headless: its boards (docked, and floating over
 //! a narrow window), the window's tick stepping in a background
 //! session with nothing else redrawing, Needs you and the fold, the drag that arranges
 //! workspaces and what the window keeps of it, the branch of a worktree, and
@@ -595,7 +595,7 @@ fn titles_from(cx: &mut HeadlessAppContext, rig: &Rig, from: usize) -> Vec<Strin
     drawn
 }
 
-// -- archive (`app.md` §7, §13) ---------------------------------------------
+// -- archive ---------------------------------------------
 
 /// Whether the memory capability has `id` archived; `None` when it has no
 /// such session.

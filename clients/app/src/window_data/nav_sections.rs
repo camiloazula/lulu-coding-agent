@@ -1,4 +1,4 @@
-//! The sections of the Settings sheet (`app.md` §10): fifteen, in four
+//! The sections of the Settings sheet: fifteen, in four
 //! groups, and the slash commands that open them. The one list the window's
 //! navigation, the palette's Settings rows and the command dispatcher read.
 
@@ -117,7 +117,7 @@ impl NavSection {
         Self::ALL.into_iter().find(|section| section.name() == name)
     }
 
-    /// The section a slash command opens (`app.md` §10): `/settings` opens the
+    /// The section a slash command opens: `/settings` opens the
     /// one last shown, so it names none. `/model`, `/mode`, `/effort`,
     /// `/thinking` and `/profile` open the tray's popovers instead.
     #[must_use]

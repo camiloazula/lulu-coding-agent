@@ -1,4 +1,4 @@
-//! The Steps tab (`app.md` §14, tui.md §9.15): the step's row and where it
+//! The Steps tab: the step's row and where it
 //! is in the walk (`7 of 27 · turn 2`, `walk`) on a rule, its whole content
 //! below. What a step opens and how it is searched is `agent::turn::detail`'s,
 //! the TUI's own rules; this draws it.

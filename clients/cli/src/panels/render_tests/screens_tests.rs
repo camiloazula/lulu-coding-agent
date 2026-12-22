@@ -1,4 +1,4 @@
-//! The golden screens (design spec §11): every screen of the
+//! The golden screens: every screen of the
 //! design drawn whole, at its size, in dark and light, and compared row for
 //! row with its golden text in `screens/<name>.txt`.
 //!
@@ -48,14 +48,14 @@ const FULL: Size = Size::new(120, 32);
 /// The narrow mockup's.
 const NARROW: Size = Size::new(80, 24);
 /// The sheet mockups' (model, settings, form) in a terminal's rhythm: each
-/// half-row gap of a mockup is a whole row here (§9.12), so their screens
+/// half-row gap of a mockup is a whole row here, so their screens
 /// are 8 rows taller for a sheet's 60% to hold what the mockup shows.
 const TALL: Size = Size::new(120, 40);
 /// The states mockup: the problem states and notices, which want two rows
 /// more than the mockups of one screen: a call lulu held back is one of them.
 const STATES: Size = Size::new(120, 34);
 
-/// A screen of the design, named as its mockup was (design spec §11).
+/// A screen of the design, named as its mockup was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Screen {
     Welcome,
@@ -67,9 +67,9 @@ enum Screen {
     Diffs,
     Approval,
     Aside,
-    /// A `!cmd` run that ended during a turn, asking to be saved (§9.18).
+    /// A `!cmd` run that ended during a turn, asking to be saved.
     Shell,
-    /// Typed text in its colours (§9.1): your message with a path and two
+    /// Typed text in its colours: your message with a path and two
     /// chips, an aside asked with a chip, a `!cmd` in the input.
     Typed,
     Palette,

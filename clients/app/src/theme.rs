@@ -1,4 +1,4 @@
-//! The design's tokens (`docs/design/app.md` §4), dark and light, applied to
+//! The design's tokens, dark and light, applied to
 //! gpui-kit's theme so library widgets match, and kept as a global for the
 //! views the app draws itself.
 //!
@@ -167,8 +167,8 @@ impl fmt::Display for Hex {
     }
 }
 
-/// The nineteen colours a preset gives for one mode, the rows of `app.md` §4's
-/// table that a palette holds (`mode_bypass` is its own role, though a preset
+/// The nineteen colours a preset gives for one mode, the rows of the
+/// table of colours that a palette holds (`mode_bypass` is its own role, though a preset
 /// gives it `err`'s value). The rest of a set, its tints, follows from these
 /// by one rule ([`Tokens::made`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -194,7 +194,7 @@ pub struct ModeColours {
     pub chip_paste: Hex,
 }
 
-/// The design's colour tokens for one mode (`app.md` §4).
+/// The design's colour tokens for one mode.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Tokens {
     /// The window and the transcript.
@@ -261,13 +261,13 @@ pub struct Tokens {
     pub size: TextSize,
 }
 
-/// `color` at `share` of its opacity: `app.md` §4's "white 8%", "accent 16%".
+/// `color` at `share` of its opacity, as in "white 8%" or "accent 16%".
 fn at(color: Hsla, share: f32) -> Hsla {
     color.opacity(share)
 }
 
-/// How strong a ghost is: a part drawn quiet until it is needed (`app.md`
-/// §16, the timeline under two turns).
+/// How strong a ghost is: a part drawn quiet until it is needed (the
+/// timeline under two turns).
 pub const GHOST: f32 = 0.45;
 
 /// `element` as a ghost: at [`GHOST`], whole again under the pointer.
@@ -366,7 +366,7 @@ impl Tokens {
 
     /// The set a preset's `palette` gives in one mode, at the default text
     /// size ([`AppearanceLook`] sets the size it holds), with the tints every
-    /// preset has by the same rule (§4): `raised` is white 8% (dark) or black
+    /// preset has by the same rule: `raised` is white 8% (dark) or black
     /// 6%, `accent_soft` the accent at 16% or 12%, the diff and sign tints
     /// `ok` and `err` at 12% and 32% or 10% and 28%, the scrim black 35% or
     /// 20% and the shadow black 45% or 18%.
@@ -412,7 +412,7 @@ impl Tokens {
         }
     }
 
-    /// The shadow under a popover (§4): the darkest ground at 45 %, in the
+    /// The shadow under a popover: the darkest ground at 45 %, in the
     /// light theme the text colour at 18 %.
     pub fn shadow(&self) -> Hsla {
         if self.dark {
@@ -427,11 +427,11 @@ impl Tokens {
         at(self.bg, 0.)
     }
 
-    /// The band of the running line over the content while a turn runs
-    /// (`app.md` §7), as the four two-stop pieces it is painted with, left to
-    /// right: `accent` rising from nothing, to `glint` at its heart, back to
-    /// `accent`, and falling to nothing again. Where each piece starts and
-    /// ends is the line's geometry (`views::run_line`).
+    /// The band of the running line over the content while a turn runs, as the
+    /// four two-stop pieces it is painted with, left to right: `accent` rising
+    /// from nothing, to `glint` at its heart, back to `accent`, and falling to
+    /// nothing again. Where each piece starts and ends is the line's geometry
+    /// (`views::run_line`).
     pub fn running_band(&self) -> [Background; 4] {
         let none = at(self.accent, 0.);
         let piece = |from: Hsla, to: Hsla| {
@@ -465,7 +465,7 @@ impl Tokens {
     }
 }
 
-/// What a token is for (`app.md` §4's Role column): a view, an icon or a test
+/// What a token is for: a view, an icon or a test
 /// names the role, and the theme in force gives it its colour, so the same
 /// role is the same thing in dark and light. Two roles may share a value (the
 /// `bypass` mode and `err` are both red) and stay two roles.
@@ -495,7 +495,7 @@ pub enum Role {
 }
 
 impl Role {
-    /// Every role, in §4's order.
+    /// Every role, in the order of the table of colours.
     pub const ALL: [Self; 21] = [
         Self::Bg,
         Self::Sunk,
@@ -558,7 +558,7 @@ pub fn tokens(cx: &App) -> &Tokens {
     cx.global::<Tokens>()
 }
 
-/// The spacing scale (`app.md` §4): the vertical rhythm of the window on a
+/// The spacing scale: the vertical rhythm of the window on a
 /// 4 px grid. A row the pointer picks is one height everywhere, a control
 /// another, and the space between sections, between a heading and its rows,
 /// and inside a panel's edge is one of five steps. Inside a row, the gap

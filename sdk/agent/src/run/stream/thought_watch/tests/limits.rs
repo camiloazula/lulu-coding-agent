@@ -1,6 +1,5 @@
 //! What the thought watch does not cut, and what it cuts that is not a loop:
-//! the limits `docs/design/engines.md` states, each held at its edge, with
-//! the text of the corpus (`run/tests/thoughts/`) as the source of the words.
+//! each limit held at its edge, with the text of the corpus (`run/tests/thoughts/`) as the source of the words.
 
 use std::fmt::Write as _;
 

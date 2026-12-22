@@ -1,4 +1,4 @@
-//! The review pane (`app.md` §7, §14): 480 px on the right, `sunk`, four tabs
+//! The review pane: 480 px on the right, `sunk`, four tabs
 //! (three with their counts), a close button, and under the Steps tab a toolbar of
 //! buttons (previous, next, search, copy). Under 1280 px
 //! it replaces the transcript. It opens with `⇧⌘O`, with `/expand`, or with a
@@ -17,7 +17,7 @@
 //! trace's facts over it, or a page of its own for a node that is no step
 //! (`page`).
 //!
-//! **Terminal** is the person's own shell (`terminal`, `app.md` §14, The Terminal tab): a
+//! **Terminal** is the person's own shell (`terminal`): a
 //! PTY under Alacritty's emulator, drawn by the window in the theme's palette.
 //! It starts the first time the tab draws, in the session's folder, and is the
 //! person's alone: nothing in it reaches the agent or the model.
@@ -77,7 +77,7 @@ use crate::keymap::{self, KeyName, PaneKey};
 use crate::pictures::Picture;
 use crate::theme::{tokens, TextRole, TextSize, Tokens};
 
-/// The pane's width beside the transcript (§7), until the person drags its
+/// The pane's width beside the transcript, until the person drags its
 /// edge; the width they leave it at is kept between launches.
 pub const WIDTH: f32 = 480.;
 /// The least and the most the pane may be dragged to, and the room the
@@ -398,7 +398,7 @@ impl SessionView {
     /// Have the Terminal tab show `bytes` as a shell's output, from its next
     /// draw, in place of a shell: the emulator fed them at the size its grid
     /// fits, with no pty and no process, so a scripted window (the Terminal
-    /// board of §11) draws the same on every run. The app never calls it: its
+    /// board) draws the same on every run. The app never calls it: its
     /// tab starts the person's shell as it first draws.
     pub fn feed_terminal(&mut self, bytes: &[u8], cx: &mut Context<Self>) {
         self.ensure_terminal(cx);

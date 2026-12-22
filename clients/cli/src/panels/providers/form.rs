@@ -1,4 +1,4 @@
-//! The provider form (§9.12, Settings › Providers): one provider's fields,
+//! The provider form (Settings › Providers): one provider's fields,
 //! for a new provider (held until `Create provider`) or an existing one (each
 //! field saved on `enter`), with the protocol and engine pickers under it.
 //!

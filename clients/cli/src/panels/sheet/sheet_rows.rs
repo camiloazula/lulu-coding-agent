@@ -1,11 +1,11 @@
-//! Drawing a [`Sheet`] (§9.12): a rounded box on the terminal's own
+//! Drawing a [`Sheet`]: a rounded box on the terminal's own
 //! background, its border `hint` while it has the keyboard and `line`
 //! otherwise ([`crate::theme::Theme::border`]), one column of padding, then
 //! top to bottom the title row, the tabs, the filter with a rule under it,
 //! the list (a blank row between its groups; `… N above` and `… N more`
 //! when it scrolls), the detail line and the hint row, one blank row
 //! between each part and the next. A short sheet gives up its blank rows
-//! and the rule before any row of its list (§7).
+//! and the rule before any row of its list.
 
 use ratatui::{
     layout::Rect,
@@ -35,7 +35,7 @@ const FILTER: &str = "filter ";
 const RULE: &str = "─";
 /// One typed character of a secret, in its field.
 const MASK: &str = "•";
-/// The parts of a sheet, top to bottom (§9.12's rhythm): the title row, the
+/// The parts of a sheet, top to bottom (the sheet's rhythm): the title row, the
 /// tabs, the filter with its rule right under it, the list, the detail line
 /// and the hint row, one blank row between each and the next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,7 +65,7 @@ pub(super) enum Above {
 
 impl Part {
     /// What a short sheet gives up first, in order, before any row of its
-    /// list (§7): the blank rows, then the rule. (The blank rows between
+    /// list: the blank rows, then the rule. (The blank rows between
     /// the list's groups go before all of these.)
     const SPACING: [Part; 6] = [
         Part::Gap(Above::Detail),
@@ -84,7 +84,7 @@ impl Part {
     const SHED_ASKING: [Part; 4] = [Part::Tabs, Part::Title, Part::Filter, Part::Detail];
 
     /// Every part `sheet` has, top to bottom, one row each (the list's
-    /// is its place): §9.12's rhythm, with a blank row between each block
+    /// is its place): the sheet's rhythm, with a blank row between each block
     /// and the next, the rule right under the filter.
     pub(super) fn of(sheet: &Sheet) -> Vec<Part> {
         let mut parts = if sheet.heading.untitled {
@@ -265,7 +265,7 @@ impl Drawing<'_> {
 
     /// The rows the filter keeps, under their group headings (a blank row
     /// between groups while it has `gaps`), scrolled so the focused row is
-    /// on screen. A scrolled list says so (design spec §9.12): `… N above`
+    /// on screen. A scrolled list says so: `… N above`
     /// on its first row and `… N more` on its last, in `hint`.
     fn list(&self, frame: &mut Frame, rect: Rect, gaps: bool) {
         let theme = theme();
@@ -477,7 +477,7 @@ impl Drawing<'_> {
                     Style::default().fg(theme.warn).add_modifier(Modifier::BOLD),
                 ),
             ];
-            // A question of its own names the row too (§9.11's card:
+            // A question of its own names the row too (the confirmation card:
             // `⊘ Delete session 3fa2c1?  Turns end early`).
             // A row that says what stays true after the action says that instead.
             if !row.question.consequence.is_empty() {

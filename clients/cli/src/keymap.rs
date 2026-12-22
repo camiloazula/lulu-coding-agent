@@ -1,7 +1,7 @@
-//! The keymap (design spec §6): every key the TUI answers to, bound to a
+//! The keymap: every key the TUI answers to, bound to a
 //! semantic [`Action`] in a [`Context`], and the one renderer that turns a
-//! context's bindings into its hint row (§9.2) and [`Keymap::slot`] picks
-//! the one key the status row offers (§9.3). Key handlers resolve keys
+//! context's bindings into its hint row and [`Keymap::slot`] picks
+//! the one key the status row offers. Key handlers resolve keys
 //! through a [`Keymap`] and hints are drawn from the same value, so a hint
 //! never shows a key its screen ignores; every key the input accepts is on
 //! the keys sheet (`panels/keys.rs`), and a sheet, the file picker, a
@@ -10,7 +10,7 @@
 //! Two kinds of key are accepted without a hint: typing into a text field
 //! ([`Typing`]), and the app keys screens share (quit, stop, clear the
 //! screen, the palette; the detail view in the file picker), which the
-//! spec's own hint rows leave out; the keys sheet lists them. The input shows
+//! hint rows leave out; the keys sheet lists them. The input shows
 //! `ctrl+o expand` instead, while there is a step to open.
 
 use crossterm::event::KeyEvent;
@@ -30,25 +30,24 @@ pub(crate) use key::{
 };
 
 const MOVE_KEYS: &[Key] = &[Key::UP, Key::DOWN];
-/// `ctrl+c` on an input with text: clear it (§6.1). On an empty input it is
+/// `ctrl+c` on an input with text: clear it. On an empty input it is
 /// the app key, [`INTERRUPT`].
 const CLEAR_KEYS: &[Key] = &[Key::ctrl('c')];
-/// The same, where `esc` clears too: an idle input (§6.2's last step).
+/// The same, where `esc` clears too: an idle input (the esc ladder's last step).
 const CLEAR_KEYS_WITH_ESC: &[Key] = &[Key::ESC_TWICE, Key::ctrl('c')];
 const QUIT: Binding = Binding::new(&[Key::ctrl('q')], Action::Quit);
 const INTERRUPT: Binding = Binding::new(&[Key::ctrl('c')], Action::Interrupt);
-/// `ctrl+k`, the palette, from the input (§6.1, §9.13) and the file picker
+/// `ctrl+k`, the palette, from the input and the file picker
 /// it opens over.
 const PALETTE: Binding = Binding::new(const { &[Key::ctrl('k')] }, Action::Palette);
-/// `ctrl+o expand`, the detail view of the last step (§6.1, §9.15): in the
+/// `ctrl+o expand`, the detail view of the last step: in the
 /// status row's slot while there is a step to open, an app key of the file
-/// picker. A diff's fold row names it (§9.7) and `/expand` shows it
-/// (§10).
+/// picker. A diff's fold row names it and `/expand` shows it.
 pub(crate) const DETAIL: Binding = Binding::new(const { &[Key::ctrl('o')] }, Action::Detail);
-/// `? keys`, the keys sheet, on an empty input (§6.1). `/keys` names it as
-/// its shortcut (§10).
+/// `? keys`, the keys sheet, on an empty input. `/keys` names it as
+/// its shortcut.
 pub(crate) const KEYS_SHEET: Binding = Binding::new(const { &[Key::char('?')] }, Action::Keys);
-/// `ctrl+l`, clear the screen and nothing else (§6.1).
+/// `ctrl+l`, clear the screen and nothing else.
 const CLEAR_SCREEN: Binding = Binding::new(const { &[Key::ctrl('l')] }, Action::ClearScreen);
 
 /// App keys where the input has the keyboard. `ctrl+o` is not one: the
@@ -57,7 +56,7 @@ const INPUT_APP_KEYS: &[Binding] = &[QUIT, INTERRUPT, PALETTE, CLEAR_SCREEN];
 /// App keys where the file picker has the keyboard.
 const FILE_PICKER_APP_KEYS: &[Binding] = &[QUIT, INTERRUPT, PALETTE, CLEAR_SCREEN, DETAIL];
 /// App keys where a sheet, a question or the detail view has the keyboard:
-/// `ctrl+c` means what it means everywhere (§6.1), stop the running turn.
+/// `ctrl+c` means what it means everywhere: stop the running turn.
 const OVERLAY_APP_KEYS: &[Binding] = &[QUIT, INTERRUPT];
 
 /// What the input box looks like when a key arrives, for [`Keymap::input`].
@@ -71,19 +70,17 @@ pub(crate) struct InputState {
     pub(crate) commands_open: bool,
     /// There is prompt history to walk.
     pub(crate) history: bool,
-    /// An aside card is on screen (§9.17).
+    /// An aside card is on screen.
     pub(crate) aside: bool,
-    /// The aside card shows an answer, which `enter` can keep (§9.17).
+    /// The aside card shows an answer, which `enter` can keep.
     pub(crate) answered: bool,
-    /// The shell card asks to save `!cmd` runs or leave them out (§9.18).
+    /// The shell card asks to save `!cmd` runs or leave them out.
     pub(crate) shell: bool,
-    /// A `!cmd` run is going, which `esc` stops before it stops the turn
-    /// (§6.2, §9.18).
+    /// A `!cmd` run is going, which `esc` stops before it stops the turn.
     pub(crate) command: bool,
-    /// The last turn ended on a problem `enter` answers (§9.10).
+    /// The last turn ended on a problem `enter` answers.
     pub(crate) redo: Option<Redo>,
-    /// The conversation has a step `ctrl+o` opens in the detail view
-    /// (§9.15).
+    /// The conversation has a step `ctrl+o` opens in the detail view.
     pub(crate) step: bool,
 }
 
@@ -113,7 +110,7 @@ impl InputState {
 }
 
 /// What `enter` on an empty input does after a turn ended on a problem
-/// state (§9.10): its keys row offers it, and the input's hint row too.
+/// state: its keys row offers it, and the input's hint row too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Redo {
     /// The turn stopped before finishing: send a message that resumes it.
@@ -161,14 +158,14 @@ pub(crate) struct Keymap {
     context: Context,
     bindings: Vec<Binding>,
     /// Keys shown next to their row rather than on the hint row: an
-    /// approval's letters (`y`, `a`, `n`, §9.11).
+    /// approval's letters (`y`, `a`, `n`).
     choices: Vec<Binding>,
     typing: Typing,
     app_keys: &'static [Binding],
 }
 
 impl Keymap {
-    /// The input box. `esc` is bound only when the esc ladder (§6.2) gives it
+    /// The input box. `esc` is bound only when the esc ladder gives it
     /// something to do here: close the command list, stop the turn, or clear
     /// the text on a second press. `ctrl+c` clears the text whenever there is
     /// some, and stops the turn (or quits) only on an empty input.
@@ -231,7 +228,7 @@ impl Keymap {
             if state.history {
                 bindings.push(Binding::new(MOVE_KEYS, Action::History));
             }
-            // The ladder's order (§6.2): the shell card, then the aside card,
+            // The ladder's order: the shell card, then the aside card,
             // close before a `!cmd` stops, the command stops before the turn
             // does, and the turn stops before the text clears.
             if state.shell {
@@ -269,7 +266,7 @@ impl Keymap {
         }
     }
 
-    /// The `@` file picker. Typing goes on narrowing the list (§9.14).
+    /// The `@` file picker. Typing goes on narrowing the list.
     pub(crate) fn file_picker() -> Self {
         Self {
             context: Context::FilePicker,
@@ -287,7 +284,7 @@ impl Keymap {
         }
     }
 
-    /// An approval (§9.11): `↑↓` and `enter` choose, and each choice's
+    /// An approval: `↑↓` and `enter` choose, and each choice's
     /// letter, shown on its row, picks it (`a` only when the session choice
     /// is offered). `esc` answers with the safe choice, deny, unless the esc
     /// ladder has something to close first (`esc` is then that step).
@@ -313,7 +310,7 @@ impl Keymap {
         }
     }
 
-    /// A confirmation before a destructive action (§9.11): `enter delete ·
+    /// A confirmation before a destructive action: `enter delete ·
     /// esc keep`, `esc` the safe choice unless the ladder closes something
     /// first.
     pub(crate) fn confirmation(esc: Action) -> Self {
@@ -346,7 +343,7 @@ impl Keymap {
         self
     }
 
-    /// The detail view (§9.15). While its search field is open, typing goes
+    /// The detail view. While its search field is open, typing goes
     /// into the field, `enter` goes to the next match and `esc` closes the
     /// search (the esc ladder's first step: the field being edited).
     pub(crate) fn detail(searching: bool) -> Self {
@@ -429,7 +426,7 @@ impl Keymap {
         hint_line(&self.bindings, width)
     }
 
-    /// What the status row's one hint slot says now (§9.3): at most one key,
+    /// What the status row's one hint slot says now: at most one key,
     /// read from this keymap and never one drawn twice on the screen. The
     /// first of
     ///
@@ -469,8 +466,8 @@ impl Keymap {
     }
 }
 
-/// The first press of a key that needs a second, still waiting for it
-/// (§6.2): the status row says what the second does.
+/// The first press of a key that needs a second, still waiting for it: the
+/// status row says what the second does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Armed {
     /// `ctrl+c` on an idle, empty input: a second quits.

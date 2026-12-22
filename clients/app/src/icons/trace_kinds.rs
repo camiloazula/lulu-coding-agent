@@ -10,11 +10,10 @@ use super::{Glyph, PageIcon, SIZE};
 use crate::theme::{Colour, Role, Tokens};
 use crate::{help_sections, nav_sections};
 
-/// The type of a node of the Trace view (`app.md` §5, "A node of the Trace
-/// view"): the shape in its tile, painted in the kind's colour. Where the
-/// window already has a shape for the same meaning, the kind takes that one
-/// from the glyph or the section that owns it ([`TraceNodeKind::owner`]); the rest
-/// are shapes no other family uses.
+/// The type of a node of the Trace view: the shape in its tile, painted in the
+/// kind's colour. Where the window already has a shape for the same meaning,
+/// the kind takes that one from the glyph or the section that owns it
+/// ([`TraceNodeKind::owner`]); the rest are shapes no other family uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TraceNodeKind {
     /// Your message.

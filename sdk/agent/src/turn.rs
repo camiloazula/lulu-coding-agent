@@ -1,6 +1,6 @@
 //! The turn reducer: [`AgentEvent`]s in, a transcript out.
 //!
-//! Every frontend shows a turn the same way (see `docs/design/frontends.md`),
+//! Every frontend shows a turn the same way,
 //! so the rules that decide what a turn is live here once, and a frontend
 //! only draws, or sends, what the [`Transcript`] holds:
 //!

@@ -1,4 +1,4 @@
-//! Top-level inline-viewport composition (design spec §7): layout chunks,
+//! Top-level inline-viewport composition: layout chunks,
 //! active region, the live line, and the input box with its rule and its
 //! status row, or the open panel, palette or file picker in that row's
 //! place.
@@ -144,7 +144,7 @@ pub(crate) fn render(app: &App, frame: &mut crate::runtime::terminal::Frame) {
     let rule_area = area_of(Section::Rule);
     let status_area = area_of(Section::Status);
 
-    // ── active content (conversation stays visible even when a panel is open) ──
+    // ── active content (conversation stays visible even when a panel is open)
     let tail = active_rows::tail_rows(app, width);
     render_active(frame, active_area, live_lines, tail);
 
@@ -154,17 +154,17 @@ pub(crate) fn render(app: &App, frame: &mut crate::runtime::terminal::Frame) {
         render_live_line(app, frame, section_area);
     }
 
-    // ── the question card (above the input chrome, §9.11) ───────────────────
+    // ── the question card (above the input chrome) ───────────────────────────
     if let Some(section_area) = question_area {
         question_card::render(app, frame, section_area);
     }
 
-    // ── the shell card (above the aside card, §9.18) ─────────────────────────
+    // ── the shell card (above the aside card) ────────────────────────────────
     if let Some(section_area) = shell_area {
         shell_card::render(app, frame, section_area);
     }
 
-    // ── the aside card (above the input, §9.17) ──────────────────────────────
+    // ── the aside card (above the input) ─────────────────────────────────────
     if let Some(section_area) = aside_area {
         aside_card::render(app, frame, section_area);
     }
@@ -172,18 +172,18 @@ pub(crate) fn render(app: &App, frame: &mut crate::runtime::terminal::Frame) {
     // ── queued user messages (a hint stack above the input) ──────────────────
     // Each row mirrors a parked `pending_user_msgs` entry. They drain
     // FIFO when the agent goes idle. Rows are `↳ <text>` in hint, then
-    // `… N more` (§5, §7).
+    // `… N more`.
     if let Some(section_area) = queue_area {
         render_queue_stack(app, frame, section_area);
     }
 
-    // ── the input box (§9.1): a rounded border around the text rows ─────────
+    // ── the input box: a rounded border around the text rows ─────────────────
     // The one box that has the keyboard borders itself in `hint`; the input,
     // the palette, the file picker and the open sheet each ask `focus`.
     let focus = focus::Focus::of(app);
     let look = input_box::InputLook::of(app);
 
-    // ── an open list, in the status row's place (§7) ────────────────────────
+    // ── an open list, in the status row's place ──────────────────────────────
     // Drawn first, one row taller above and below: its own borders fall on
     // the box's rule and bottom border, which the box then draws over, so
     // the list reads as part of the one box.
@@ -203,7 +203,7 @@ pub(crate) fn render(app: &App, frame: &mut crate::runtime::terminal::Frame) {
     );
     render_input_text(frame, input_area, input_lines, (cur_x, cur_row), look);
 
-    // ── inside the box: the rule, then the status row (§9.3) ────────────────
+    // ── inside the box: the rule, then the status row ────────────────────────
     // The rule is drawn in the box's own border style, so it dims with the
     // border when a list has the keyboard.
     if let Some(section_area) = rule_area {
@@ -240,14 +240,14 @@ fn working_elapsed(stream_start: Option<std::time::Instant>) -> String {
 /// One frame of the live area's motion: the redraw tick while a turn
 /// streams, the spinner's step and the light's step across the word.
 pub(crate) const FRAME_MS: u64 = 80;
-/// The light's width on the live line's word, in cells (§7).
+/// The light's width on the live line's word, in cells.
 const GLINT_CELLS: usize = 3;
 /// Frames the word rests between two sweeps of the light: a glint, not a
 /// constant motion.
 const GLINT_PAUSE_FRAMES: usize = 15;
 
 /// The cells of a `len`-cell word the light covers `frame` frames after the
-/// word was set (§7): it enters on the left one cell a frame and leaves on
+/// word was set: it enters on the left one cell a frame and leaves on
 /// the right, then the word rests [`GLINT_PAUSE_FRAMES`] before the next
 /// sweep. Empty while it rests.
 pub(crate) fn glint_band(len: usize, frame: usize) -> std::ops::Range<usize> {
@@ -315,7 +315,7 @@ fn render_live_line(app: &App, frame: &mut crate::runtime::terminal::Frame, sect
     let spinner = Glyph::spinner(step);
     let label = app.turn.phase.label();
     // The light passes while lulu works, and stops while a turn waits
-    // on you: an approval is your move. A new word starts a sweep (§7).
+    // on you: an approval is your move. A new word starts a sweep.
     let glint = if app.turn.approval_prompt.is_some() {
         0..0
     } else {
@@ -323,7 +323,7 @@ fn render_live_line(app: &App, frame: &mut crate::runtime::terminal::Frame, sect
         glint_band(label.chars().count(), frame as usize)
     };
     // `esc stop` only while `esc` would stop the turn: with a list, a
-    // sheet or a question open, `esc` deals with that first (§6.2).
+    // sheet or a question open, `esc` deals with that first.
     let stop = crate::events::key_events::keymap(app).binding(Action::Stop);
     frame.render_widget(
         Paragraph::new(working_line(
@@ -418,7 +418,7 @@ fn render_input_text(
     }
 }
 
-/// The live line (§7): `⠋ Reading  14s · 3.1k tokens · esc stop`. The
+/// The live line: `⠋ Reading  14s · 3.1k tokens · esc stop`. The
 /// spinner in `accent`, the word in bold `accent` with the light (`glint`)
 /// passing over it ([`activity_spans`]), the facts in `hint`, then the key that
 /// stops the turn (`stop`, from the keymap; absent while `esc` has something
@@ -482,10 +482,10 @@ fn working_line(line: WorkingLine<'_>, width: usize) -> Line<'static> {
 }
 
 /// Render the queued-message stack: `↳ <text>` per parked entry, its words
-/// in hint and its chips and tags in their colours (`tui::typed`, §7),
+/// in hint and its chips and tags in their colours (`tui::typed`),
 /// truncated to the area's width with a trailing ellipsis. When the
 /// queue exceeds `QUEUE_MAX_VISIBLE`, the final row collapses the
-/// overflow as `… N more` (§7).
+/// overflow as `… N more`.
 fn render_queue_stack(app: &App, frame: &mut crate::runtime::terminal::Frame, area: Rect) {
     let style = Style::default().fg(theme().hint);
     let total = app.turn.pending_user_msgs.len();

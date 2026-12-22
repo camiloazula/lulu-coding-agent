@@ -81,8 +81,8 @@ pub(crate) fn command_parts(text: &str) -> Option<(String, String)> {
     Some((verb, arg.trim().to_string()))
 }
 
-/// What ACP advertises and routes: the builtin table (§10,
-/// `agent::commands::Builtin`), then the agent's commands, each but those
+/// What ACP advertises and routes: the builtin table
+/// (`agent::commands::Builtin`), then the agent's commands, each but those
 /// scoped to the terminal UI ([`agent::CommandScope::Tui`]), which act on what the
 /// terminal draws, or to the terminal and the app ([`agent::CommandScope::TuiAndApp`],
 /// `/project`): an editor manages its own open folders.

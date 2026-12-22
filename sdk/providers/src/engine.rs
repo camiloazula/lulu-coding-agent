@@ -1,4 +1,4 @@
-//! The engine behind an endpoint (`docs/design/engines.md`).
+//! The engine behind an endpoint.
 //!
 //! Engine knowledge lives here and nowhere else: what each server answers,
 //! where it keeps its limits, how it words its errors. Each engine is detected

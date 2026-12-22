@@ -1,4 +1,4 @@
-//! Three reads in a row are one block (design spec §9.6).
+//! Three reads in a row are one block.
 
 use super::support::*;
 use crate::turn::steps::fold_runs;

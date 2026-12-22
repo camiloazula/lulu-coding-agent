@@ -1,5 +1,4 @@
-//! A session's writer lock, `<id>.lock` (`docs/design/sessions.md`, "One
-//! agent writes a session"): an exclusive OS lock (`File::try_lock`) that one
+//! A session's writer lock, `<id>.lock`: an exclusive OS lock (`File::try_lock`) that one
 //! agent holds while it writes the session's turns, across every lulu
 //! process. The OS lets it go when the process ends, so a crash leaves
 //! nothing stale. The file stays when its holder lets go; it is removed with

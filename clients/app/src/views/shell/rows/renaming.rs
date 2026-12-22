@@ -1,4 +1,4 @@
-//! A session's title edited in place (`app.md` §7): in its row of the
+//! A session's title edited in place: in its row of the
 //! sidebar or in the strip's title, saved through `/title`'s own code
 //! (`agent::title`) when it ends with new words.
 

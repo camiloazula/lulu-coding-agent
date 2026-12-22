@@ -54,7 +54,7 @@ pub(crate) async fn remove(app: &mut App, senders: &LoopSenders, removal: &Remov
 
 /// Do what the plugins capability says comes next: show the list (the
 /// agent's own `/plugins`), save and reload, ask before a removal (a
-/// destructive action always asks, §9.11), or say why nothing was done.
+/// destructive action always asks), or say why nothing was done.
 async fn follow(app: &mut App, senders: &LoopSenders, step: PluginFormNext) {
     match step {
         PluginFormNext::Open(text) => open(app, &text),

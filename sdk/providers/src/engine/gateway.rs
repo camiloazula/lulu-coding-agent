@@ -1,4 +1,4 @@
-//! The gateway (`docs/design/engines/openrouter.md`): a server that routes to
+//! The gateway: a server that routes to
 //! another model server, so a number it publishes is not always one it
 //! enforces.
 //!

@@ -1,5 +1,5 @@
 //! What a typed settings command asks, decided once for every frontend:
-//! `/effort`, `/thinking` and `/profile` (design spec §10), and `/resume`.
+//! `/effort`, `/thinking` and `/profile`, and `/resume`.
 //!
 //! A frontend holds the state (the model in use, the current level, whether a
 //! rebuild is in flight) and passes what the decision reads; it gets back an

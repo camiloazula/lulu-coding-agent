@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The Done board's pane (§14): the footer's `2
+/// The Done board's pane: the footer's `2
 /// files changed` opens the Changes tab on the first file, its diff against
 /// the base under the rows, and Open in editor, Revert file and Commit 2
 /// files…. Revert asks first; Commit opens its dialog with the files checked.

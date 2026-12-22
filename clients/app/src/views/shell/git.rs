@@ -1,4 +1,4 @@
-//! Where each folder the sidebar lists stands with git (`app.md` §7, §13): the
+//! Where each folder the sidebar lists stands with git: the
 //! state a session's row shows at its right end.
 //!
 //! The state of a row is the state of the folder its session works in: a

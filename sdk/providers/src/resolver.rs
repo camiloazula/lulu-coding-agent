@@ -250,8 +250,7 @@ pub async fn preload_model_metadata(chosen_model: &ModelRef, cfg: &Config) -> Op
         .map(|window| window.tokens)
 }
 
-/// Detect the engine behind the selected model's endpoint
-/// (`docs/design/engines.md`, "Detection"), or take the one its provider
+/// Detect the engine behind the selected model's endpoint, or take the one its provider
 /// section names. Background work like [`preload_model_metadata`]: a
 /// failure leaves it `Generic`, and the only wait on it is the agent's first
 /// turn after a load, bounded. `None` when the

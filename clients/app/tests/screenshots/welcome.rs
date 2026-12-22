@@ -1,4 +1,4 @@
-//! The welcome (`docs/design/app.md` §9.16), headless: its setup row and the
+//! The welcome, headless: its setup row and the
 //! menu of its workspace button, the menus of the tray and the lists over the
 //! composer opening fully with the composer in the middle of the column, and
 //! what the row does on a real repository and a real store: choosing another

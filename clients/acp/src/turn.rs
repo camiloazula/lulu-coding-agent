@@ -141,14 +141,14 @@ impl TurnRelay<'_> {
             AgentEvent::Done { .. } => self.on_done(arrived).await,
             // The turn's own compaction: inside it, to make room for a
             // request, or after it, which the session layer runs between
-            // `Done` and `TurnIdle`; the TUI's notice (§9.9). Any other one
+            // `Done` and `TurnIdle`; the TUI's notice. Any other one
             // before `Done` was a `/compact` between turns, whose reply
             // already said it.
             AgentEvent::Compacted { in_turn, .. } if self.output_done || *in_turn => {
                 self.on_compacted(arrived).await
             }
             // The turn compacts to make room, a silent cut mid-turn: the
-            // TUI's notices (§9.9), after the text held back so far.
+            // TUI's notices, after the text held back so far.
             AgentEvent::Compacting | AgentEvent::PromptCut { .. } => {
                 self.on_compacting(arrived).await
             }
@@ -356,7 +356,7 @@ impl TurnRelay<'_> {
             .await?;
             return Ok(ControlFlow::Continue(()));
         }
-        // The step settles as the TUI's row does (§9.6, §9.7): its
+        // The step settles as the TUI's row does: its
         // words and meta, its diff or its failure's rows. One
         // settled by a deny stays as it was settled.
         self.wire.turn.apply_at(arrived.event, arrived.at);
@@ -367,7 +367,7 @@ impl TurnRelay<'_> {
     async fn on_done(&mut self, arrived: Arrived<'_>) -> Result<ControlFlow<StopReason>> {
         self.wire.turn.apply_at(arrived.event, arrived.at);
         // The answer, a call that lost its end settled above the
-        // footer, and the turn footer (§9.8) as the turn's last
+        // footer, and the turn footer as the turn's last
         // thought, never in the message, so a copied answer
         // carries none.
         let blocks = self.wire.turn.release();
@@ -500,7 +500,7 @@ impl TurnRelay<'_> {
             PermissionResolution::Client(Ok(answer)) => {
                 // A deny stops the turn, as the TUI's `Deny,
                 // and tell Lulu why` does: the user says why in
-                // the next prompt, which resumes it (§9.11).
+                // the next prompt, which resumes it.
                 for op in AgentOp::answer_approval(approval_id, answer) {
                     // The agent went away before it took the answer: the
                     // call will never run, so it settles as stopped, and
@@ -510,7 +510,7 @@ impl TurnRelay<'_> {
                     }
                 }
                 // The answer settles the pending call: it runs,
-                // or it failed, in the TUI's words (§9.11). The
+                // or it failed, in the TUI's words. The
                 // stop after a deny can land before the call's
                 // end, so the editor's call must not wait for it.
                 settle_answer(&mut self.wire.turn, call_id, answer);
@@ -569,7 +569,7 @@ impl TurnRelay<'_> {
                 Ok(match present::TurnProblem::of_error(*source) {
                     None => StopReason::Cancelled,
                     // No ACP "failed" stop reason: the TUI's problem block
-                    // (§9.10) as visible agent text, then the turn ends with
+                    // as visible agent text, then the turn ends with
                     // history preserved.
                     Some(problem) => {
                         self.state.chunk(

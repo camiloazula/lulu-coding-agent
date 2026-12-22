@@ -99,7 +99,7 @@ fn time_rows(
         .collect()
 }
 
-/// The By time board (`app.md` §11): every workspace's sessions in one list
+/// The By time board: every workspace's sessions in one list
 /// under Today, Yesterday, Last 7 days and Older, newest first, each row naming
 /// its workspace before its slot, Needs you on top and still
 /// a mirror, no workspace header, a `+` at the search row, today's group folded
@@ -339,7 +339,7 @@ fn the_pointer_on_a_row_drawn(cx: &mut HeadlessAppContext, rig: &Rig, out: &Path
 /// and a floating sidebar opening on the view.
 /// By time puts every workspace's rows in one list, and the list is a
 /// scrolling column: when it is taller than the window, a row keeps the
-/// height of §4 (`space::ROW`) instead of shrinking to fit (`flex_none`), so
+/// height of a row (`space::ROW`) instead of shrinking to fit (`flex_none`), so
 /// the two views have the same rhythm.
 pub(crate) fn a_crowded_by_time_list_keeps_its_rows_tall(mut cx: HeadlessAppContext) {
     use lulu_app::directory::SidebarList;

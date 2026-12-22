@@ -1,5 +1,4 @@
-//! What differs between the desktops the app runs on (`app.md` §13,
-//! "Platforms").
+//! What differs between the desktops the app runs on.
 //!
 //! The app asks the system for four things that no portable crate does for it:
 //! to open a web address or a folder, to open a file in an editor, to play the

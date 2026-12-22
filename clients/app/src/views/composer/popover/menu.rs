@@ -61,7 +61,7 @@ struct MenuShown<'a> {
     bounds: &'a FactBounds,
 }
 
-/// A popover from the tray as a menu over its fact (`app.md` §9.12): a
+/// A popover from the tray as a menu over its fact: a
 /// `surface` sheet with a `line` border; the model's has a search field over
 /// its list. A row is the choice's icon where it has one, its name and a
 /// tick on the one in use; a group's name over its rows and a rule between
@@ -240,7 +240,7 @@ fn rows(
     children
 }
 
-/// The Add menu's submenu (§9.1), Skills' or Plugins': the menu's shape, beside
+/// The Add menu's submenu, Skills' or Plugins': the menu's shape, beside
 /// its row, its bottom on the row's and its left past the menu's edge, so it
 /// rises over the conversation as the menu does. A switch for each skill or
 /// plugin, then `Manage…` behind the gear under a rule. It has the keyboard

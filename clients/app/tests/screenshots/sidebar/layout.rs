@@ -488,7 +488,7 @@ fn row_of(cx: &mut HeadlessAppContext, handle: WindowHandle<Root>, title: &str) 
         .expect("a row with that title")
 }
 
-/// A row's slot (`app.md` §7) holds the icon of a state that needs you, else
+/// A row's slot holds the icon of a state that needs you, else
 /// the git icon of the folder the session works in, else nothing: a running
 /// session has no ring there (its title carries the light), an idle one in a
 /// folder that is not a repository has nothing, and a state that needs you

@@ -1,4 +1,4 @@
-//! The sessions sheet (§10 `/resume`): the saved sessions, the pinned ones
+//! The sessions sheet (`/resume`): the saved sessions, the pinned ones
 //! first (marked `pinned`) and then the newest, archived ones left out;
 //! `/resume --archived` opens it on those alone, each row marked. `enter`
 //! loads the focused one (an archived one is restored by it); `ctrl+d`
@@ -92,7 +92,7 @@ fn rows(sessions: &[SessionMeta]) -> Vec<Row> {
                 .filter(|part| !part.is_empty())
                 .collect::<Vec<_>>()
                 .join(FACT_SEPARATOR);
-            // A title is cut to the label column (design spec §9.12), so
+            // A title is cut to the label column, so
             // its turns line up.
             Row::action(
                 &session.id,

@@ -1,7 +1,6 @@
-//! Which project a folder is, decided once for every frontend
-//! (`docs/design/projects.md`): the user's record of projects
-//! ([`config::Config::projects`]), the one rule that finds a folder's project
-//! ([`Project::find`]), the folders a session in it works in
+//! Which project a folder is, decided once for every frontend: the user's
+//! record of projects ([`config::Config::projects`]), the one rule that finds a
+//! folder's project ([`Project::find`]), the folders a session in it works in
 //! ([`Project::sources`]), the edits the app's dialog makes ([`set`],
 //! [`remove`]) and the terminal's `/project` makes through them ([`command`]).
 //!

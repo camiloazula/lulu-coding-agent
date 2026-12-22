@@ -1,4 +1,4 @@
-//! The MCP servers in the global config (design spec §9.12, Settings ›
+//! The MCP servers in the global config (Settings ›
 //! Integrations › MCP servers): how they are read, how they are changed, and
 //! what the list and a server's form say, for the terminal's sheet and the
 //! app's window alike.
@@ -36,7 +36,7 @@ pub use form::{
 pub const MCP_CAPABILITY: &str = "mcp";
 /// The key of the servers in its configuration.
 pub const CONFIG_SERVERS: &str = "servers";
-/// How a secret in an environment or headers map shows (§8): its value is
+/// How a secret in an environment or headers map shows: its value is
 /// never drawn, and saving the mask back keeps it.
 pub const REDACTED_VALUE: &str = SECRET_MASK;
 

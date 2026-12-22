@@ -1,4 +1,4 @@
-//! The app's keymap (`docs/design/app.md` §6): every key the window answers
+//! The app's keymap: every key the window answers
 //! to, in one table the other surfaces read. The grammar is the TUI's with
 //! `⌘` where it says `ctrl`, plus the keys only a window has (`⌘N`, `⌘O`,
 //! `⇧⌘F`, `⌘1…9`, `⇧⌘O`, `⌘⏎`, `⌘,`, `⌘W`, `⌘B`, `⌘[`, `⌘]`, `⇧⌘T`), spelled the way the menu bar spells them.
@@ -21,7 +21,7 @@ use crate::theme::TextSize;
 /// can ask for: a slash command, or one of the window's own items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Act {
-    /// A builtin slash command (`agent::commands::Builtin`, §10).
+    /// A builtin slash command (`agent::commands::Builtin`).
     Command(Builtin),
     /// The palette (`⌘K`).
     Palette,

@@ -1,5 +1,4 @@
-//! The store's index, `index.sqlite` beside the logs
-//! (`docs/design/sessions.md`, "The index"): what a session list says about
+//! The store's index, `index.sqlite` beside the logs: what a session list says about
 //! each log, kept so that listing, the pinned list, a session's meta and the
 //! prune need not replay every log. It is never the truth: the logs are, and
 //! every row can be rebuilt from its log.

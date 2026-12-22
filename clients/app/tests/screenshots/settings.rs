@@ -1,4 +1,4 @@
-//! The Settings sheet board (`app.md` §11), headless: Providers, with Groq's
+//! The Settings sheet board, headless: Providers, with Groq's
 //! form open, a key that is not used and Test connection answered, drawn on
 //! the main window. Renders to `target/screenshots/` and asserts what the
 //! board shows is there.
@@ -214,7 +214,7 @@ pub(crate) fn providers(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
 
 /// Editor and notifications, drawn the way the headless boards run: outside an
 /// app bundle, so the macOS row says notifications need the Lulu app and offers
-/// no button (`app.md` §10).
+/// no button.
 pub(crate) fn editor(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));

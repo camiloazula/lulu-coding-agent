@@ -95,7 +95,7 @@ fn ctrl_c_clears_the_typed_text() {
     assert!(app.turn.is_streaming, "the turn goes on");
 }
 
-/// The problem states' `enter` (§9.10): after a turn stopped before
+/// The problem states' `enter`: after a turn stopped before
 /// finishing, `enter` on the empty input sends the message that resumes it;
 /// after a failed turn, it runs `/retry`. With text typed, `enter` sends the
 /// text; with no problem, it does nothing.
@@ -182,7 +182,7 @@ fn ctrl_c_stops_a_turn_and_quits_only_from_an_idle_empty_input() {
     assert!(matches!(press_key(&mut app, ctrl('c')), KeyAction::Cancel));
 }
 
-/// §6.1: `ctrl+c` means the same with a sheet or a question open. It stops
+/// `ctrl+c` means the same with a sheet or a question open. It stops
 /// the running turn (a sheet stays open, a question's card closes with the
 /// turn), and never backs out of a sheet like `esc`.
 #[test]

@@ -41,7 +41,7 @@ async fn text_held_back_before_a_run_error_still_reaches_the_editor() {
             _ => None,
         })
         .collect();
-    // The TUI's problem block (§9.10): glyph and title, the cause, the way
+    // The TUI's problem block: glyph and title, the cause, the way
     // forward in commands.
     assert_eq!(
         messages,
@@ -113,7 +113,7 @@ async fn an_incomplete_turn_shows_the_notice_not_its_narration() {
                 _ => None,
             })
             .collect();
-        // The TUI's problem block (§9.10): `▲` and the title, the cause,
+        // The TUI's problem block: `▲` and the title, the cause,
         // then the way forward, which resumes only on a first stall.
         let ending = agent::TurnIncomplete {
             reason,

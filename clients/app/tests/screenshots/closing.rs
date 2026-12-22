@@ -1,8 +1,8 @@
-//! Closing a session or a workspace, and a workspace's own project config
-//! (`app.md` §13), headless: the ask's board and the flows on scripted
-//! sessions, then the same on real agents against a loopback fake model: one
-//! closes mid-turn and asks first, the others go on, and a second workspace
-//! runs on its own `.lulu/config.yaml` with the TUI's notices.
+//! Closing a session or a workspace, and a workspace's own project config,
+//! headless: the ask's board and the flows on scripted sessions, then the same
+//! on real agents against a loopback fake model: one closes mid-turn and asks
+//! first, the others go on, and a second workspace runs on its own
+//! `.lulu/config.yaml` with the TUI's notices.
 
 use crate::Settle as _;
 use std::path::{Path, PathBuf};
@@ -49,7 +49,7 @@ fn open_count(cx: &mut HeadlessAppContext, rig: &Rig) -> usize {
     cx.update(|cx| rig.shell.read(cx).sessions().count())
 }
 
-/// The Close ask board (§9.11, §13): a turn running in the session in front
+/// The Close ask board: a turn running in the session in front
 /// of two workspaces, `⌘W` pressed, and the card that asks before it stops.
 pub(crate) fn ask_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {

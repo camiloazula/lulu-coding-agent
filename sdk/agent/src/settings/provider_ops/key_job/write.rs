@@ -1,6 +1,6 @@
 //! The jobs that write a key, or move it with its provider's address: a typed
 //! key recorded, a provider created with one, a provider with a saved key
-//! re-pointed (§9.12). What the loop does once the keyring answered.
+//! re-pointed. What the loop does once the keyring answered.
 
 use std::sync::Arc;
 

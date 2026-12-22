@@ -1,4 +1,4 @@
-//! The composer's boards (`app.md` §11, §9.1, §9.12), headless: the Model
+//! The composer's boards, headless: the Model
 //! popover over the composer, the tray with a long model id, and the
 //! composer with two attachments and a long paste, in bypass. Each renders
 //! to `target/screenshots/` and asserts what the board shows is there.

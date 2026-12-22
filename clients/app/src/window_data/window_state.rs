@@ -1,4 +1,4 @@
-//! What the app keeps between launches (`app.md` §6): the window's size, the
+//! What the app keeps between launches: the window's size, the
 //! review pane's width, whether it was open and on which tab, whether the
 //! sidebar is shown, the workspaces that were open, which of them were
 //! collapsed, whether the Pinned section was, and how the sidebar groups the

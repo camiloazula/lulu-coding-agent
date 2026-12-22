@@ -1,4 +1,4 @@
-//! The aside card's state (design spec §9.17), for every frontend that draws
+//! The aside card's state, for every frontend that draws
 //! one: a side question and its answer.
 //!
 //! An aside never enters the conversation by itself, so this is all of it:
@@ -103,9 +103,8 @@ impl Asides {
     }
 
     /// Keep: close the card and give what goes into the conversation, a
-    /// notice with the question (§9.9) and the answer as assistant text
-    /// (§9.8). A card with no answer yet, or none at all, has nothing to
-    /// keep and stays.
+    /// notice with the question and the answer as assistant text. A card with
+    /// no answer yet, or none at all, has nothing to keep and stays.
     pub fn keep(&mut self) -> Vec<Block> {
         let Some(card) = self.card.take() else {
             return Vec::new();

@@ -1,5 +1,4 @@
-//! The thinking control a cloud's model list publishes, per model
-//! (`docs/design/engines.md`, "The clouds' per-model thinking").
+//! The thinking control a cloud's model list publishes, per model.
 //!
 //! Anthropic and `OpenRouter` record how a request may control thinking per
 //! model, so the engine profile (one per engine) holds none for them and an
@@ -232,7 +231,7 @@ fn lists_thinking_capability(show: &Value) -> bool {
 /// Ollama's `OpenAI` route maps `reasoning_effort: "none"` to `think: false`
 /// for every model, whatever it published (`openai/openai.go`
 /// `ThinkingFromReasoningEffort`), and the one run on record
-/// (`docs/design/engines/ollama.md`, "Measured": `none` gave no reasoning in
+/// (measured: `none` gave no reasoning in
 /// three runs on `ornith-1.5:35b`, `qwen35moe`) saw it turn thinking off. So
 /// the switch is offered. It is tagged *documented*, not *measured*: the
 /// mapping is read from the source and the run was on one model family, and

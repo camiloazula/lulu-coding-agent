@@ -1,4 +1,4 @@
-//! What a provider's form says (the design spec's §9.12, Settings ›
+//! What a provider's form says (Settings ›
 //! Providers): the state of each field, its words and its detail line, read
 //! from the config. The rules that change the config are
 //! [`crate::settings::provider_ops`]'s; this is how a form looks at the result.

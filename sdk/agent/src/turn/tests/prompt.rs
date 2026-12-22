@@ -1,7 +1,6 @@
 //! What each request was sent, as the reducer keeps it: the Prompt node
 //! where it changed, its facts, its four views and the diff, a request's
-//! "Sent with this request", and the bound on what is kept
-//! (`docs/design/frontends.md`, the trace).
+//! "Sent with this request", and the bound on what is kept.
 
 use std::sync::Arc;
 

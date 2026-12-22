@@ -154,7 +154,7 @@ fn entries() -> Vec<Entry> {
     });
     // Last, on purpose: a plugin's hooks see the request every other capability
     // has edited, run last in the pipelines and first in `after_turn` (see the
-    // module docs and `docs/design/plugins.md`).
+    // module docs).
     #[cfg(feature = "plugins")]
     all.push(Entry {
         name: plugins::ID,

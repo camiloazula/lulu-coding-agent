@@ -1,5 +1,5 @@
 //! The caption a node or a turn shows when the pointer rests on it
-//! (`docs/design/app.md` §16, "The caption": its type, its title whole and a
+//! (its type, its title whole and a
 //! few facts, never a payload), and what a caption and a node's facts are
 //! made of: [`Fact`] and its tone, [`Caption`], [`Share`], the grouping of a
 //! list fact, and the facts every kind of node can show.

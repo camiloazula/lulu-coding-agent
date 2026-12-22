@@ -1,4 +1,4 @@
-//! The lulu desktop app (`docs/design/app.md`): a native window drawn by GPUI
+//! The lulu desktop app: a native window drawn by GPUI
 //! through gpui-kit, built on the SDK the way `clients/acp` is, never on
 //! `clients/cli`.
 //!
@@ -63,9 +63,9 @@ use crate::window_state::WindowState;
 /// The product's name, in the menu bar.
 pub const APP_NAME: &str = "Lulu";
 
-/// The window's first size, and the least it may be (`app.md` §7: 680 px
-/// wide at least, the transcript's least and the pane's beside it, the
-/// sidebar floating over them).
+/// The window's first size, and the least it may be (680 px wide
+/// at least: the transcript's least and the pane's beside it, the sidebar
+/// floating over them).
 pub const WINDOW_SIZE: (f32, f32) = (1280., 820.);
 const MIN_SIZE: (f32, f32) = (680., 640.);
 
@@ -78,7 +78,7 @@ const BOOT_LIMIT: Duration = Duration::from_mins(5);
 const QUIT_LIMIT: Duration = Duration::from_secs(30);
 
 /// The window's options: the title bar is transparent, so the sidebar runs
-/// to the top edge and holds the window controls (§7). `kept` is the size the
+/// to the top edge and holds the window controls. `kept` is the size the
 /// window was left at, if there is one.
 pub fn window_options(cx: &gpui_kit::App, kept: &WindowState) -> WindowOptions {
     let (width, height) = kept.size.map_or(WINDOW_SIZE, |(width, height)| {

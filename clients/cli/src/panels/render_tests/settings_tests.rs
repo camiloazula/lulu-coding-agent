@@ -1,4 +1,4 @@
-//! `/settings` (design spec §10) drawn into a buffer: the
+//! `/settings` drawn into a buffer: the
 //! settings mockup (the Capabilities tab), the form mockup's trail
 //! (`Settings › Integrations › MCP server github`), in dark and light.
 
@@ -89,7 +89,7 @@ fn the_settings_mockup_is_the_capabilities_tab() {
                 " filter  type to narrow the list".to_string(),
                 format!(" {}", "─".repeat(content)),
                 String::new(),
-                // The list scrolls, and says so (§9.12): the cue takes the
+                // The list scrolls, and says so: the cue takes the
                 // page's first row, where the `Tools` heading stood.
                 "    … 8 above".to_string(),
                 " Tools".to_string(),

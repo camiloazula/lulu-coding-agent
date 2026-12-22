@@ -1,4 +1,4 @@
-//! `/project` for the terminal (`docs/design/projects.md`): what it shows and
+//! `/project` for the terminal: what it shows and
 //! the three edits it makes, each through [`super::set`], so its refusals are
 //! the app's dialog's, in the SDK's words.
 //!

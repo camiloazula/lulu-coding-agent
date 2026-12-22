@@ -1,4 +1,4 @@
-//! `/project` (§10): the project of the folder the session runs in, shown or
+//! `/project`: the project of the folder the session runs in, shown or
 //! changed. What it shows and refuses is the SDK's (`agent::project::command`,
 //! through `agent::project::set`, the same path and words as the app's
 //! dialog); this module saves the change to the user's own config alone, never

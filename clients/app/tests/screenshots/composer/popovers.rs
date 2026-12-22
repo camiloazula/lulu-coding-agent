@@ -173,7 +173,7 @@ fn long_model_config() -> agent::Config {
     config
 }
 
-/// The tray's long-name board (`app-tray-long-model`, §7): a model whose id
+/// The tray's long-name board (`app-tray-long-model`): a model whose id
 /// is wider than the model's fact may be, in a column wide enough for the
 /// profile. The model is cut with an ellipsis inside its 220 px, its chevron
 /// whole, and the reasoning, the profile and the meter keep their words; the

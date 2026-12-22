@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// A diff's step row is its `ToolStart` label's words (design spec §9.7),
+/// A diff's step row is its `ToolStart` label's words,
 /// never a word the client picks: change the label and the row follows. A
 /// `write` that replaced a file reads `Edit`, as the card asked.
 #[test]
@@ -150,7 +150,7 @@ fn a_table_lines_up_at_every_width_with_emoji_sequences() {
     }
 }
 
-/// Your message keeps the input's colours (§9.4): a chip by its shape, an
+/// Your message keeps the input's colours: a chip by its shape, an
 /// `@path`, a `!cmd` in red, and the command only when submit said it was one,
 /// so a pasted path is never dressed as a command.
 #[test]

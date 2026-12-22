@@ -52,7 +52,7 @@ fn each_target_says_what_the_step_acted_on() {
     assert!(cut.ends_with('…'), "{cut}");
 }
 
-/// §7's tiers: a full-width row shows a path whole where it fits; a compact
+/// The width tiers: a full-width row shows a path whole where it fits; a compact
 /// or minimal one shortens it from the left to its folder and name (the
 /// narrow mockup's `…/slash/status.rs`), and further when the room asks.
 #[test]
@@ -84,7 +84,7 @@ fn string_literals(code: &str) -> Vec<&str> {
     code.split('"').skip(1).step_by(2).collect()
 }
 
-/// Labels come from the SDK (design spec §9.6): no production code in this
+/// Labels come from the SDK: no production code in this
 /// client keys a word on a tool's name. A canonical tool is parsed into its
 /// `ToolIdentity`; any other tool is its `ToolStart` label. So no tool name
 /// is written as a literal here.

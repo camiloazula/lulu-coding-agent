@@ -1,8 +1,7 @@
 //! Per-request recall: the session's spilled outputs and its observed task
 //! state, rebuilt from disk before every model request so both survive
 //! compaction of the in-history markers. Each block leaves out what the
-//! request it is added to already shows (`docs/design/system-prompt.md`,
-//! "The tail says nothing the request already says").
+//! request it is added to already shows.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

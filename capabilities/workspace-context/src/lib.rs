@@ -18,8 +18,8 @@
 //! window (`WindowPlan::guide_bytes`: 15% of the window, floor 4 KB; 32 KB when
 //! the window is unknown), truncation marker included.
 //!
-//! Whose guides count is the project's `guides:` setting (`config::GuideScope`,
-//! `docs/design/projects.md`): the primary folder's alone, or with `all` each
+//! Whose guides count is the project's `guides:` setting (`config::GuideScope`):
+//! the primary folder's alone, or with `all` each
 //! source folder's and each nested repository's too. A folder with no guide
 //! of the profile's convention but one of the other's names that one, unless
 //! `guide_fallback` is off; a guide that is a link to another file of the same

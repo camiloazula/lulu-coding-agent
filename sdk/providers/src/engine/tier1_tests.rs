@@ -141,8 +141,7 @@ async fn omlx() {
 
 /// What the oMLX live check of 2026-10-10 recorded, pinned
 /// to the recorded answers: it checks the fixtures against the numbers
-/// `docs/design/engines/omlx.md` quotes, not the document itself, and runs no
-/// lulu code.
+/// lulu relies on, and runs no lulu code.
 #[test]
 fn omlx_live_answers_say_what_the_doc_says() {
     let json = |name: &str| serde_json::from_str::<serde_json::Value>(&fixture(name)).unwrap();
@@ -254,8 +253,8 @@ fn omlx_live_answers_say_what_the_doc_says() {
 
 /// What `thinking_budget` did, from the recorded answers: the server
 /// capped the thinking, the model closed its own think block, and a streamed
-/// answer is a single answer (no draft ahead of it). The figures
-/// `docs/design/engines/omlx.md` quotes for the cap rest on these.
+/// answer is a single answer (no draft ahead of it). The figures for
+/// the cap rest on these.
 #[test]
 fn omlx_thinking_budget_answers_say_what_the_doc_says() {
     let json = |path: &str| serde_json::from_str::<serde_json::Value>(&fixture(path)).unwrap();

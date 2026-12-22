@@ -1,4 +1,4 @@
-//! A turn from far away (`app.md` §16, Far): its frame one block on
+//! A turn from far away (Far): its frame one block on
 //! `surface` with the turn's title and four lanes, You, Model, Tools and
 //! Waiting, every node a bar against the turn's own clock. The bars are the
 //! SDK's (`Lanes::of`); this places them in their tracks and colours

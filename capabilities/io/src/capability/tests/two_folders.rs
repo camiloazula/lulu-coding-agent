@@ -1,6 +1,6 @@
-//! A project's sources are the io capability's workspace folders
-//! (`docs/design/projects.md`): the first is where relative paths and the
-//! shell start, and every one may be read and written by absolute path.
+//! A project's sources are the io capability's workspace folders: the first is
+//! where relative paths and the shell start, and every one may be read and
+//! written by absolute path.
 
 use crate::capability::*;
 use crate::state::{BashOutput, ReadOutput, MAX_FILE_BYTES};

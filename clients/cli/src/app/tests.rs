@@ -157,7 +157,7 @@ fn no_chips_in_text_drops_all_attachments() {
 }
 
 /// A thought settles as one row with its time, and keeps its whole text for
-/// the detail view (`ctrl+o`, §9.5): no key unfolds it in scrollback.
+/// the detail view (`ctrl+o`): no key unfolds it in scrollback.
 #[test]
 fn a_settled_thought_keeps_its_text_and_time() {
     let mut app = test_app();

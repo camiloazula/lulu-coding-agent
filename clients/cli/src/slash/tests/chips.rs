@@ -4,7 +4,7 @@ use super::*;
 use crate::events::senders::LoopSenders;
 
 /// A skill's arguments get their pastes back; the verb is what was typed, so a
-/// paste can never be the command (§9.1).
+/// paste can never be the command.
 #[tokio::test]
 async fn an_agent_command_gets_its_arguments_expanded() {
     let mut app = App::new(
@@ -54,7 +54,7 @@ async fn an_agent_command_gets_its_arguments_expanded() {
 }
 
 /// A chip glued to the verb is no command: the verb is split from the typed
-/// text, so the paste is never dispatched (§9.1), with or without a space.
+/// text, so the paste is never dispatched, with or without a space.
 #[tokio::test]
 async fn a_chip_glued_to_the_verb_is_an_unknown_command() {
     let mut app = App::new(

@@ -61,7 +61,7 @@ async fn an_aside_opens_the_card_at_once() {
 }
 
 /// The card shows the question as typed, chip and all; the side agent is
-/// asked the text the chip stands for (§9.17).
+/// asked the text the chip stands for.
 #[tokio::test]
 async fn the_card_keeps_the_chip_and_the_agent_gets_the_text() {
     let mut app = test_app();

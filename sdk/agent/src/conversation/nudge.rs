@@ -5,10 +5,9 @@
 //! ([`crate::RunEvent::Nudged`], [`crate::AgentEvent::Nudged`]), and the
 //! trace draws it between the request that prompted it and the next one.
 //!
-//! The weak-model guards decide when and what the run sends
-//! (`docs/design/weak-model-guards.md`); this only names it. A re-ask that
-//! has a word of its own already (a capability sending a draft back,
-//! `DraftRejected`) is not a nudge too.
+//! The weak-model guards decide when and what the run sends; this only names
+//! it. A re-ask that has a word of its own already (a capability sending a
+//! draft back, `DraftRejected`) is not a nudge too.
 
 /// Why the run spoke to the model, by the guard that did.
 #[derive(

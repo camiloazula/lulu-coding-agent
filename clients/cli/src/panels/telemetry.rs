@@ -1,4 +1,4 @@
-//! The telemetry rows of the logs page (§10 `/telemetry`, Settings › Logs):
+//! The telemetry rows of the logs page (`/telemetry`, Settings › Logs):
 //! OpenTelemetry span export, under a `Telemetry` group.
 //!
 //! Two switches (export, and capturing payloads) and two values: the OTLP

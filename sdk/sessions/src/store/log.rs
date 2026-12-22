@@ -1,5 +1,5 @@
 //! A session's log, `<id>.jsonl`: one JSON record a line, appended and never
-//! changed in place (`docs/design/sessions.md`, "How a session is stored").
+//! changed in place.
 //!
 //! The first line is a `session` record; after it come, in the order they
 //! happened, `messages` (appended from index `from`), `history` (the whole

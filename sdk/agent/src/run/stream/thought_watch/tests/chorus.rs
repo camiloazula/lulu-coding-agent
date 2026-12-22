@@ -1,9 +1,8 @@
 //! The loops the chorus reads: a short block of fixed lines that comes round
 //! with a thing or two that is new in each copy (a name, a path, a counter by
 //! two, a hash). The new words are too few for the tally and the fixed lines
-//! never stand together for the streak, so this is the shape of the
-//! incident (`docs/design/engines.md`, "A thought that repeats itself is
-//! stopped before its limit").
+//! never stand together for the streak, so only the chorus reads this
+//! shape.
 //!
 //! Each is a lead of real prose and then the loop, which runs to at least
 //! 16 KB with no name coming round, and each has the room it is cut within.

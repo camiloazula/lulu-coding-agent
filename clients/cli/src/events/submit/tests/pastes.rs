@@ -4,7 +4,7 @@ use super::*;
 use crate::events::senders::LoopSenders;
 
 /// A saved `!cmd` run goes with the next message, as a text part after
-/// its words; the message bar shows only the words typed (§9.18).
+/// its words; the message bar shows only the words typed.
 #[tokio::test]
 async fn a_saved_shell_run_goes_with_the_next_message() {
     let mut app = test_app();
@@ -85,7 +85,7 @@ async fn chat_turns_name_one_reserved_session_until_cleared() {
     assert_ne!(session_id, named[0], "a cleared conversation gets a new id");
 }
 
-/// `/expand` opens the detail view on the last step (§9.15), exactly as
+/// `/expand` opens the detail view on the last step, exactly as
 /// `ctrl+o` does; it is a TUI action, so nothing is sent to the agent
 /// and no row is printed.
 #[tokio::test]
@@ -166,7 +166,7 @@ async fn expand_mid_turn_opens_at_once() {
     assert!(op_rx.try_recv().is_err());
 }
 
-/// With no step yet, `/expand` says so in a notice (§9.9), not a tool
+/// With no step yet, `/expand` says so in a notice, not a tool
 /// row, and opens nothing.
 #[tokio::test]
 async fn expand_with_no_step_is_a_notice() {
@@ -330,10 +330,10 @@ fn esc(app: &mut App) -> crate::events::key_events::KeyAction {
     )
 }
 
-/// `esc` during a running `!cmd` stops it, between turns and during one
-/// (§6.2, §9.18): the shell and what it started are killed and the run
-/// ends as the stopped step, which asks nothing. During a turn the turn
-/// goes on, and only the next `esc` stops it.
+/// `esc` during a running `!cmd` stops it, between turns and during one: the
+/// shell and what it started are killed and the run ends as the stopped step,
+/// which asks nothing. During a turn the turn goes on, and only the next `esc`
+/// stops it.
 #[tokio::test]
 async fn esc_stops_a_running_command_and_then_the_turn() {
     use crate::events::key_events::{escape_step, Escape, KeyAction};
