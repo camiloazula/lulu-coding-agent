@@ -5,7 +5,6 @@
 //! Nothing here reads or writes the developer's own folders: the Lulu home is
 //! a temporary folder, the workspaces are others, and every config uses the
 //! `off` profile.
-#![cfg(unix)]
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -39,6 +38,8 @@ use tempfile::TempDir;
 mod forms;
 #[path = "ops/one_step.rs"]
 mod one_step;
+#[expect(dead_code, reason = "each test target uses its own part of it")]
+mod support;
 
 const SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
 const MCP_SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json";
@@ -108,17 +109,30 @@ struct Fx {
     io: Arc<LocalIo>,
 }
 
+/// Remove `folder`. Windows holds the file of a program still running, and a
+/// server of the test before is killed as its bundle goes: try again for a
+/// while.
+fn empty(folder: &Path) {
+    let start = Instant::now();
+    loop {
+        match std::fs::remove_dir_all(folder) {
+            Ok(()) => return,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+            Err(_) if cfg!(windows) && start.elapsed() < Duration::from_secs(10) => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(error) => panic!("cannot empty the test's Lulu home: {error}"),
+        }
+    }
+}
+
 impl Fx {
     fn new() -> Self {
         let turn = TURN.lock().recover_poisoned();
         // Whatever an earlier test left (one that failed half-way included)
         // goes, so each test starts from an empty Lulu home.
         for folder in ["skills", "plugins"] {
-            match std::fs::remove_dir_all(lulu_home().join(folder)) {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => panic!("cannot empty the test's Lulu home: {error}"),
-            }
+            empty(&lulu_home().join(folder));
         }
         let workspace = TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
         let io = LocalIo::with_workspace(vec![workspace.path().to_path_buf()])
@@ -140,7 +154,13 @@ impl Fx {
 
     fn dir(&self, project: bool, name: &str) -> PathBuf {
         if project {
-            self.workspace.path().join(".lulu/plugins").join(name)
+            // Joined by parts, as lulu spells the folder: the key it is
+            // switched by.
+            self.workspace
+                .path()
+                .join(".lulu")
+                .join("plugins")
+                .join(name)
         } else {
             lulu_home().join("plugins").join(name)
         }
@@ -186,11 +206,8 @@ impl Fx {
                 }
             }),
         );
-        // A link, not a copy, as in turns.rs: a file this process wrote can be
-        // open for writing in a child forked and not yet exec'd, and running it
-        // then fails with "Text file busy".
-        std::fs::hard_link(HOOK, dir.join("dev.lulu/hook")).unwrap();
-        std::fs::hard_link(SERVER, dir.join("bin/server")).unwrap();
+        support::place_program(HOOK, &dir.join("dev.lulu/hook"));
+        support::place_program(SERVER, &dir.join("bin/server"));
         write(
             &dir,
             "mcp.json",

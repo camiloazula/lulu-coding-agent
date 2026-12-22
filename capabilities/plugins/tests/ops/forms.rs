@@ -361,7 +361,7 @@ fn remove_never_touches_a_folder_outside_a_plugin_root() {
     };
     assert!(Removal::of(&data, &roots).is_err());
     let link = lulu_home().join("plugins/linked");
-    std::os::unix::fs::symlink(&victim, &link).unwrap();
+    support::link_folder(&victim, &link);
     let linked = Found {
         name: "linked".to_owned(),
         dir: link,

@@ -9,7 +9,6 @@
 //! Nothing here reads or writes the developer's own folders: the Lulu home is
 //! a temporary folder, the plugins live in another, and every config uses the
 //! `off` profile.
-#![cfg(unix)]
 #![expect(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -35,6 +34,8 @@ use tempfile::TempDir;
 mod contract;
 #[path = "web_search_alias/owners.rs"]
 mod owners;
+#[expect(dead_code, reason = "each test target uses its own part of it")]
+mod support;
 
 const SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
 const MCP_SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json";
@@ -169,7 +170,13 @@ impl Fx {
 
     fn plugin_dir(&self, project: bool, name: &str) -> PathBuf {
         if project {
-            self.workspace.path().join(".lulu/plugins").join(name)
+            // Joined by parts, as lulu spells the folder: the key it is
+            // switched by.
+            self.workspace
+                .path()
+                .join(".lulu")
+                .join("plugins")
+                .join(name)
         } else {
             self.home.path().join("plugins").join(name)
         }
@@ -196,14 +203,10 @@ impl Fx {
                 .to_string(),
         )
         .unwrap();
-        // A link, not a copy, as in turns.rs: a file this process wrote can be
-        // open for writing in a child forked and not yet exec'd, and running it
-        // then fails with "Text file busy".
-        std::fs::hard_link(
+        support::place_program(
             env!("CARGO_BIN_EXE_test_mcp_server"),
-            dir.join("bin/server"),
-        )
-        .unwrap();
+            &dir.join("bin/server"),
+        );
         std::fs::write(
             dir.join("mcp.json"),
             json!({"$schema": MCP_SCHEMA, "mcpServers": {server: {"type": "stdio", "command": "./bin/server"}}})

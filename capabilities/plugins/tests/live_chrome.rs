@@ -21,6 +21,7 @@
 //! Nothing here touches the developer's own folders: the Lulu home and the
 //! workspace are temporary, and the browser profile lives under the plugin's
 //! data folder in that home.
+// Lists processes with `ps` and runs the browsers as they are installed on Unix.
 #![cfg(unix)]
 #![expect(
     clippy::expect_used,
