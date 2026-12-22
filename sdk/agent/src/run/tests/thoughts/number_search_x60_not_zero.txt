@@ -1,0 +1,124 @@
+The person wants the retry budget to be configurable per provider, and I should find out how settings reach a request before proposing where the new key lives. Configuration is described in docs/configuration.md: there is a global document, a project document and environment variables, and a capability owns its own defaults. Providers are declared under a providers table, each with a protocol, a base address and optional headers. The HTTP layer is in sdk/providers, and sdk/keyed-http holds the client that adds the key. Retries today look hard coded: I saw a constant in the transport module when I searched for backoff, and a second one in the streaming path that decides how many times a broken stream is asked again.
+
+Those are two different budgets, one for connection errors and one for streams that end early, and the person may mean either. The safest reading is the first, since the message mentions rate limits. So the plan is to look at how an existing per-provider setting, the request timeout, travels from the config document to the client, and to copy that path. I will check the config crate for the provider struct, then the place where a provider is built from it, then the tests that pin the defaults, and I will write down each file as I go so that the change list is complete.
+
+Try k = 2: 9973 mod 2 = 1.
+Not zero.
+Try k = 3: 9973 mod 3 = 1.
+Not zero.
+Try k = 4: 9973 mod 4 = 1.
+Not zero.
+Try k = 5: 9973 mod 5 = 3.
+Not zero.
+Try k = 6: 9973 mod 6 = 1.
+Not zero.
+Try k = 7: 9973 mod 7 = 5.
+Not zero.
+Try k = 8: 9973 mod 8 = 5.
+Not zero.
+Try k = 9: 9973 mod 9 = 1.
+Not zero.
+Try k = 10: 9973 mod 10 = 3.
+Not zero.
+Try k = 11: 9973 mod 11 = 7.
+Not zero.
+Try k = 12: 9973 mod 12 = 1.
+Not zero.
+Try k = 13: 9973 mod 13 = 2.
+Not zero.
+Try k = 14: 9973 mod 14 = 5.
+Not zero.
+Try k = 15: 9973 mod 15 = 13.
+Not zero.
+Try k = 16: 9973 mod 16 = 5.
+Not zero.
+Try k = 17: 9973 mod 17 = 11.
+Not zero.
+Try k = 18: 9973 mod 18 = 1.
+Not zero.
+Try k = 19: 9973 mod 19 = 17.
+Not zero.
+Try k = 20: 9973 mod 20 = 13.
+Not zero.
+Try k = 21: 9973 mod 21 = 19.
+Not zero.
+Try k = 22: 9973 mod 22 = 7.
+Not zero.
+Try k = 23: 9973 mod 23 = 14.
+Not zero.
+Try k = 24: 9973 mod 24 = 13.
+Not zero.
+Try k = 25: 9973 mod 25 = 23.
+Not zero.
+Try k = 26: 9973 mod 26 = 15.
+Not zero.
+Try k = 27: 9973 mod 27 = 10.
+Not zero.
+Try k = 28: 9973 mod 28 = 5.
+Not zero.
+Try k = 29: 9973 mod 29 = 26.
+Not zero.
+Try k = 30: 9973 mod 30 = 13.
+Not zero.
+Try k = 31: 9973 mod 31 = 22.
+Not zero.
+Try k = 32: 9973 mod 32 = 21.
+Not zero.
+Try k = 33: 9973 mod 33 = 7.
+Not zero.
+Try k = 34: 9973 mod 34 = 11.
+Not zero.
+Try k = 35: 9973 mod 35 = 33.
+Not zero.
+Try k = 36: 9973 mod 36 = 1.
+Not zero.
+Try k = 37: 9973 mod 37 = 20.
+Not zero.
+Try k = 38: 9973 mod 38 = 17.
+Not zero.
+Try k = 39: 9973 mod 39 = 28.
+Not zero.
+Try k = 40: 9973 mod 40 = 13.
+Not zero.
+Try k = 41: 9973 mod 41 = 10.
+Not zero.
+Try k = 42: 9973 mod 42 = 19.
+Not zero.
+Try k = 43: 9973 mod 43 = 40.
+Not zero.
+Try k = 44: 9973 mod 44 = 29.
+Not zero.
+Try k = 45: 9973 mod 45 = 28.
+Not zero.
+Try k = 46: 9973 mod 46 = 37.
+Not zero.
+Try k = 47: 9973 mod 47 = 9.
+Not zero.
+Try k = 48: 9973 mod 48 = 37.
+Not zero.
+Try k = 49: 9973 mod 49 = 26.
+Not zero.
+Try k = 50: 9973 mod 50 = 23.
+Not zero.
+Try k = 51: 9973 mod 51 = 28.
+Not zero.
+Try k = 52: 9973 mod 52 = 41.
+Not zero.
+Try k = 53: 9973 mod 53 = 9.
+Not zero.
+Try k = 54: 9973 mod 54 = 37.
+Not zero.
+Try k = 55: 9973 mod 55 = 18.
+Not zero.
+Try k = 56: 9973 mod 56 = 5.
+Not zero.
+Try k = 57: 9973 mod 57 = 55.
+Not zero.
+Try k = 58: 9973 mod 58 = 55.
+Not zero.
+Try k = 59: 9973 mod 59 = 2.
+Not zero.
+Try k = 60: 9973 mod 60 = 13.
+Not zero.
+Try k = 61: 9973 mod 61 = 30.
+Not zero.

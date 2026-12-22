@@ -96,8 +96,9 @@ pub struct StalePeak {
     pub chorus_at: usize,
     /// The highest the template bar rose: a template line (a sentence said
     /// three times already, with a new name, path or number in it) adds a
-    /// line when a line said three times already stood since the last one,
-    /// and a line never said that is no template line takes one away.
+    /// line when a line said three times already stood since the last one and
+    /// had been said more often than at any line added before, and a line
+    /// never said that is no template line takes one away.
     pub template: usize,
     /// The byte the line that made that score began at.
     pub template_at: usize,

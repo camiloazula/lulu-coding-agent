@@ -24,11 +24,12 @@ pub(super) const WORST_TEMPLATE: usize = 20;
 /// something after it), three outputs of a tool that says the same few
 /// lines for each of its files (`cargo test` of 37 crates, half of them
 /// without tests, `jest` of 25 files, 20 drafted tests in a fence), which
-/// the chorus reads at 22, 23 and 25 of its 35, and three that the template
-/// bar reads at 31 to 34 of its 40: server-sent events that differ by one
-/// word, a question about each of 37 crates answered `No.`, and a sentence
-/// about each of them over one fixed line.
-const NEAR_THE_LINE: [&str; 8] = [
+/// the chorus reads at 22, 23 and 25 of its 35, a review of 30 files with
+/// three fixed lines for each, which it reads at 28, and four that the
+/// template bar reads at 31 to 34 of its 40: server-sent events that differ
+/// by one word, a question about each of 37 crates answered `No.`, and a
+/// sentence about each of them over one fixed line, or two sentences over two.
+const NEAR_THE_LINE: [&str; 10] = [
     "walk_x20_the_same_24_word_verdict.txt",
     "git_tags_v1_n_0_x30.txt",
     "cargo_test_workspace_37_crates_half_with_tests.txt",
@@ -37,6 +38,8 @@ const NEAR_THE_LINE: [&str; 8] = [
     "40_sse_events_anthropic_shape_one_word_deltas.txt",
     "question_walk_one_word_answer_x37.txt",
     "sentence_heading_walk_1_fixed_line_x37.txt",
+    "sentence_heading_walk_2_fixed_lines_x37.txt",
+    "file_review_x30_3_fixed_lines.txt",
 ];
 
 /// Every thought the engine fixtures hold (`sdk/providers/tests/fixtures/engines`):
@@ -145,7 +148,7 @@ fn a_thought_that_is_not_a_loop_is_never_cut_and_stays_far_from_all_four_bars() 
             row.file
         );
     }
-    assert_eq!(count, 76);
+    assert_eq!(count, 78);
 }
 
 /// What says a new thing at every line is not read: a loop that is a list of
@@ -179,7 +182,7 @@ fn a_thought_over_the_line_is_cut_by_its_bar_where_the_row_says() {
         assert_eq!(Some(fed), row.cut_at, "{}", row.file);
         assert!(fed <= row.bytes, "{}: cut inside the file", row.file);
     }
-    assert_eq!(count, 27);
+    assert_eq!(count, 28);
 }
 
 /// `expected.tsv` is true: the peaks of the four bars in every row are what

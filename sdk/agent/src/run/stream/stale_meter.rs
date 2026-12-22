@@ -63,13 +63,16 @@
 //!   a path has none. A line said fewer than [`StalePolicy::chorus_said`]
 //!   times whose skeleton the text had said
 //!   [`StalePolicy::template_said`] times already is a **template line**: the
-//!   sentence said before, with a new name, path or number in it. It adds one
+//!   sentence said before, with a new name, path, number or phrase of words
+//!   not said before in it. It adds one
 //!   to the score when a **fixed line**, any line the text had said
 //!   [`StalePolicy::chorus_said`] times already, a short one too, was said
-//!   since the last template line (the pair came round); a line never said
-//!   that is no template line takes one off; and the bar is
-//!   [`StalePolicy::template_bar`]. A list of rows that are all template
-//!   lines, with no fixed line among them, never adds to it.
+//!   since the last template line, and said more often than the fixed line
+//!   of any rise before (the pair came round again, so a row of two pairs of
+//!   different lines adds one); a line never said that is no template line
+//!   takes one off; and the bar is [`StalePolicy::template_bar`]. A list of
+//!   rows that are all template lines, with no fixed line among them, never
+//!   adds to it.
 //!
 //! A word is judged when the character that ends it arrives, and a line when
 //! its newline does, so the verdict (where it fires, from where the loop is)
@@ -289,6 +292,11 @@ fn is_wide(ch: char) -> bool {
     in_script && ch.is_alphabetic()
 }
 
+/// A step of the hash of a line, a spaced word or a skeleton.
+const fn mixed(hash: u64, value: u64) -> u64 {
+    (hash.rotate_left(5) ^ value).wrapping_mul(0x517c_c1b7_2722_0a95)
+}
+
 /// The hash of `value`.
 fn hash_of<T: Hash + ?Sized>(value: &T) -> u64 {
     let mut hasher = DefaultHasher::new();
@@ -297,8 +305,8 @@ fn hash_of<T: Hash + ?Sized>(value: &T) -> u64 {
 }
 
 /// A bar's score, where the stretch it counts began, and the highest it has
-/// been. The streak and the tally count in halves of a word, the chorus in
-/// lines.
+/// been. The streak and the tally count in halves of a word, the chorus and
+/// the template bar in lines.
 #[derive(Debug, Clone, Copy, Default)]
 struct Score {
     amount: usize,
@@ -327,7 +335,8 @@ impl Score {
 
     /// The fire of `bar`, when the score is at `bar_amount` or more, `detected`
     /// bytes in; the fire reports the score in words, so `unit` is how many of
-    /// the score's units make one (2 halves a word, 1 for the chorus's lines).
+    /// the score's units make one (2 halves a word, 1 for a bar that counts
+    /// lines).
     fn fires(
         &self,
         bar: StaleBar,
@@ -356,7 +365,7 @@ struct Line {
 impl Line {
     /// The line goes on with a word (its text hashed as written).
     fn push(&mut self, word: u64, halves: usize) {
-        self.hash = (self.hash.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95);
+        self.hash = mixed(self.hash, word);
         self.halves += halves;
     }
 }
@@ -564,7 +573,11 @@ impl StaleMeter {
         if line.halves == 0 {
             return None;
         }
+        let counted = self.said_lines.len();
         let said = Self::count(&mut self.said_lines, MAX_LINES, line.hash);
+        if self.said_lines.len() < counted {
+            self.template.line_counts_started_again();
+        }
         // A short line is never a repeat the chorus counts, but a new one (a
         // heading, a name) is something said.
         let fixed = said >= self.policy.chorus_said;

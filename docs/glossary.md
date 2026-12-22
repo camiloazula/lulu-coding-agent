@@ -257,8 +257,8 @@ that close a gram of four words said four times already), a tally (a gram
 already said three times raises it and any other gram lowers it), a chorus
 (a line of three words or more already said three times raises it, and a line
 never said before, of any length, lowers it) and a template bar (a template line
-after a fixed line raises it, and a new line that is no template line lowers
-it): `StaleMeter`
+after a fixed line said more often than at any rise before raises it, and a new
+line that is no template line lowers it): `StaleMeter`
 (`sdk/agent/src/run/stream/stale_meter.rs`). A thought's meter cuts at any bar;
 a reply's only records.
 

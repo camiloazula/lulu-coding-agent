@@ -5,14 +5,14 @@
 use std::collections::HashMap;
 
 use super::{
-    Class, Score, StaleMeter, StalePolicy, MAX_SKELETONS, MAX_SPACED_WORDS, WIDE_HALVES,
+    mixed, Class, Score, StaleMeter, StalePolicy, MAX_SKELETONS, MAX_SPACED_WORDS, WIDE_HALVES,
     WORD_HALVES,
 };
 
-/// A step of the hash of a spaced word or a skeleton.
-fn mixed(hash: u64, value: u64) -> u64 {
-    (hash.rotate_left(5) ^ value).wrapping_mul(0x517c_c1b7_2722_0a95)
-}
+/// What a hole adds to a skeleton's hash. A spaced word's key is mixed from 1
+/// or 2, so no word adds this, and it is not 0, which would leave the hash of
+/// a line that begins with a hole as it was.
+const HOLE: u64 = mixed(3, 0);
 
 /// The spaced word being read: the characters up to the next whitespace,
 /// lowercase, without the marks before its first letter or digit and after
@@ -32,7 +32,7 @@ pub(super) struct SpacedWord {
 /// in their order, with each run of holes blank.
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct Skeleton {
-    hash: u64,
+    pub(super) hash: u64,
     /// The words that are not holes, in halves of a word.
     pub(super) halves: usize,
     pub(super) holes: usize,
@@ -49,9 +49,14 @@ pub(super) struct TemplateBar {
     pub(super) said_skeletons: HashMap<u64, u8>,
     pub(super) spaced_word: SpacedWord,
     pub(super) skeleton: Skeleton,
-    /// Whether a fixed line (one said [`StalePolicy::chorus_said`] times
-    /// already) was said since the last template line.
-    fixed_since: bool,
+    /// Of the fixed lines (said [`StalePolicy::chorus_said`] times already)
+    /// since the last template line, the most times one had been said, in the
+    /// line counts; 0 when there was none.
+    fixed_since: u8,
+    /// `fixed_since` as it was at the last rise. A rise needs a fixed line said
+    /// more often than this, so a row of several fixed lines and template
+    /// lines, each said once a row, adds one and not one for each pair.
+    high: u8,
     pub(super) score: Score,
 }
 
@@ -108,9 +113,7 @@ impl TemplateBar {
         if number || said < policy.template_rare {
             if !skeleton.in_hole {
                 skeleton.holes += 1;
-                // No spaced word's key is 0 (each is mixed once more), so a
-                // hole hashes as no word does.
-                skeleton.hash = mixed(skeleton.hash, 0);
+                skeleton.hash = mixed(skeleton.hash, HOLE);
             }
             skeleton.in_hole = true;
         } else {
@@ -144,15 +147,26 @@ impl TemplateBar {
         policy: &StalePolicy,
     ) {
         if said >= policy.chorus_said {
-            self.fixed_since = true;
+            self.fixed_since = self.fixed_since.max(said);
         } else if skeleton_said {
             // The pair came round when a fixed line stood since the last
-            // template line; a template line with none is a row of a list.
-            if std::mem::take(&mut self.fixed_since) {
+            // template line, said more often than at any rise before; a
+            // template line with none is a row of a list. A count stops at
+            // u8::MAX, where no line can be said more often.
+            let since = std::mem::take(&mut self.fixed_since);
+            if since > self.high || since == u8::MAX {
+                self.high = since;
                 self.score.rise(1, at);
             }
         } else if said == 0 {
             self.score.fall(1);
         }
+    }
+
+    /// The line counts started again, so what was held of them goes too: kept,
+    /// `high` would stand above every new count and nothing would add.
+    pub(super) fn line_counts_started_again(&mut self) {
+        self.fixed_since = 0;
+        self.high = 0;
     }
 }

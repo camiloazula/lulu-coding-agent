@@ -294,6 +294,136 @@ fn a_walk_with_a_name_for_a_heading_and_a_fixed_line_is_never_cut() {
     }
 }
 
+/// A walk whose headings are names has no template line, so its fixed line is
+/// still the most said when a loop under another fixed line makes its first
+/// one: that loop's own line has to be said more often than the walk's before
+/// it adds more, and it is cut that many copies later.
+#[test]
+fn a_loop_after_a_long_walk_with_a_fixed_line_is_cut_later() {
+    let names: Vec<String> = (0..200).map(spelled).collect();
+    let after = |rows: usize| {
+        let (walk, _) = headed(rows, |name| format!("### {name}"), &names);
+        let mut text = walk.clone();
+        for number in 0..400 {
+            let name = spelled(number + 1_000);
+            let _ = writeln!(
+                text,
+                "Wait, the check says 11.\nMaybe {name} is the sixth one."
+            );
+        }
+        let (cut, fed) = cut_of(&text).expect("a loop");
+        assert_eq!(cut.rule, RepeatRule::StaleTemplate);
+        fed - walk.len()
+    };
+    let (none, long) = (after(0), after(200));
+    assert!(none < 3_000, "cut after {none}");
+    assert!((12_000..16_000).contains(&long), "cut after {long}");
+}
+
+/// The same fixed line under each of two sentences of a row is, by the text,
+/// two pairs of one loop, and each adds one: 40 is reached in the 23rd row or
+/// so, not the 46th.
+#[test]
+fn a_fixed_line_said_twice_in_a_row_adds_twice() {
+    let mut text = LEAD_CONFIG.to_string();
+    let mut starts = Vec::new();
+    for number in 0..60 {
+        starts.push(text.len());
+        let _ = writeln!(
+            text,
+            "Now let me look at {}.\nChecked.\nThe main type is {}.\nChecked.",
+            spelled(number),
+            spelled(number + 1_000)
+        );
+    }
+    let (cut, fed) = cut_of(&text).expect("sixty rows");
+    assert_eq!(cut.rule, RepeatRule::StaleTemplate);
+    let row = starts.iter().filter(|start| **start < fed).count();
+    assert!((22..=28).contains(&row), "cut in row {row}");
+}
+
+/// A template line said once or twice already still adds one, so a function
+/// drafted again adds up: the third draft of 18 `if err != nil` blocks is cut,
+/// by the chorus, which gets to its bar first.
+#[test]
+fn a_function_of_18_error_blocks_is_cut_in_its_third_draft() {
+    let drafts = |count: usize| {
+        let mut text = LEAD_CONFIG.to_string();
+        for draft in 0..count {
+            let _ = writeln!(
+                text,
+                "Draft number {draft} of the function, let me write it out."
+            );
+            let loaded = "config session token provider client cache index ledger schema cursor \
+                          bucket queue lease digest envelope manifest journal socket";
+            for name in loaded.split_whitespace() {
+                let _ = writeln!(
+                    text,
+                    "\tif err != nil {{\n\t\treturn nil, fmt.Errorf(\"loading {name}: %w\", err)\n\t}}"
+                );
+            }
+        }
+        text
+    };
+    assert_eq!(rule_of(&drafts(2)), None);
+    assert_eq!(peak_of(&drafts(1)).template, 11);
+    assert_eq!(peak_of(&drafts(2)).template, 25);
+    assert_eq!(rule_of(&drafts(3)), Some(RepeatRule::StaleChorus));
+}
+
+/// Boilerplate with the same line over each declaration is, by its words, one
+/// fixed line and one template line, and is cut at about the 46th.
+#[test]
+fn the_same_annotation_over_each_field_is_cut_at_about_the_46th() {
+    let fields = |count: usize| {
+        let mut text = LEAD_CONFIG.to_string();
+        for number in 0..count {
+            let _ = writeln!(
+                text,
+                "@Column(nullable = false)\nprivate final String {};",
+                spelled(number)
+            );
+        }
+        text
+    };
+    assert_eq!(rule_of(&fields(44)), None);
+    assert_eq!(rule_of(&fields(48)), Some(RepeatRule::StaleTemplate));
+}
+
+/// What a copy can add to a fixed line and still not be read: the two on one
+/// line, a line of two known words and a name, a sentence with three holes, or
+/// a wholly new line beside the sentence. The length limit ends each.
+#[test]
+fn a_copy_on_one_line_with_three_holes_or_with_a_wholly_new_line_is_not_read() {
+    let not_read = |copy: &dyn Fn(usize) -> String| {
+        let text = (0..400).fold(LEAD_GROUNDING.to_string(), |text, number| {
+            text + &copy(number)
+        });
+        assert!(text.len() > 16_000);
+        assert_eq!(rule_of(&text), None, "{}", copy(0));
+    };
+    let fixed = "Wait, the check says 11.";
+    not_read(&|number| format!("{fixed} Maybe {} is the sixth one.\n", spelled(number)));
+    not_read(&|number| format!("{fixed}\nWhat about {}?\n", spelled(number)));
+    not_read(&|number| {
+        format!(
+            "{fixed}\nMaybe {} is in the {} list of the {} crate.\n",
+            spelled(3 * number),
+            spelled(3 * number + 1),
+            spelled(3 * number + 2)
+        )
+    });
+    not_read(&|number| {
+        format!(
+            "{fixed}\nMaybe {} is the sixth one.\n{} {} {}.\n",
+            spelled(4 * number),
+            spelled(4 * number + 1),
+            spelled(4 * number + 2),
+            spelled(4 * number + 3)
+        )
+    });
+}
+
 /// A changing line with fewer than three words said before has no skeleton,
 /// so `Maybe lulu-X.` under a fixed line, a new X in each copy, is not read:
 /// the length limit ends it.

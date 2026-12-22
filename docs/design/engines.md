@@ -1087,14 +1087,18 @@ character of the raw thought:
      with three words or more left and one or two holes: a heading that is a
      name or a path has none. A line said fewer than three times whose skeleton
      the thought had said three times already is a **template line**: the
-     sentence said before, with a new name, path, number or phrase in it. A
-     template line adds one to the score when a **fixed line**, any line the
-     thought had said three times already, a short one too, was said since the
-     last template line; a line never said that is no template line takes one
-     off; never under nothing, and at 40 it cuts. A list of rows that are all
-     template lines, with no fixed line among them, never adds to it. No more
-     than 32,768 different spaced words and 16,384 skeletons are kept, and past
-     that the counts start again.
+     sentence said before, with a new name, path or number in it, or a new
+     phrase, one of words the thought has not said before. A template line adds
+     one to the score when a **fixed line**, any line the thought had said three
+     times already, a short one too, was said since the last template line, and
+     that fixed line had been said more often than at any rise before: the pair
+     came round again. So a row of two or three pairs of different fixed lines
+     and sentences adds one, not one for each pair. (A line's count stops at
+     255, and past it every pair adds.) A line never said that is no template
+     line takes one off; never under nothing, and at 40 it cuts. A list of rows
+     that are all template lines, with no fixed line among them, never adds to
+     it. No more than 32,768 different spaced words and 16,384 skeletons are
+     kept, and past that the counts start again.
 
    A word is judged when the character that ends it arrives, and a line when its
    newline does, so the verdict and where it cuts do not depend on how the stream
@@ -1121,7 +1125,7 @@ after a tool call has begun; a thought that loops there is as costly, and the
 stop drops the half-reply as the limit's does. The bar the thresholds are held to is in
 `run/stream/thought_watch/tests/` (`bar.rs`, `spares.rs`, `limits.rs`), over a
 corpus kept in files (`run/tests/thoughts/`, its README, and `expected.tsv`
-with what each file does). Of its 105 files, 76 are thoughts that are not loops
+with what each file does). Of its 108 files, 78 are thoughts that are not loops
 (a trace, a log,
 a diff and a table of cases, deep paths, numbered files, grep output, a walk
 with a template or the same verdict or one fixed line under each heading,
@@ -1130,20 +1134,23 @@ quoted result, draft, plan, block of code or glossary said again with a remark
 between, text in Chinese, Japanese and Korean, and thoughts written by hand),
 and none is cut: the streak stays at 60 words of its 100, the tally at 150 of its
 300, the chorus at 20 lines of its 35 and the template bar at 20 lines of its 40
-(eight rows come inside the line and are only held to not being cut: the same
-24-word verdict about 20 files, the tags `v1.N.0` thirty times, three outputs that
-the chorus reads at 22, 23 and 25: `cargo test --workspace` of 37 crates, half of
-them without tests, `jest` over 25 files, and 20 drafted tests in a fence; and
-three that the template bar reads at 31 to 34: 40 server-sent events that differ
-by one word, a question about each of 37 crates answered `No.`, and a sentence
-about each of them over one fixed line); the 58 real thoughts of the engine
+(ten rows come inside the line and are only held to not being cut: the same
+24-word verdict about 20 files, the tags `v1.N.0` thirty times, four that the
+chorus reads at 22 to 28: `cargo test --workspace` of 37 crates, half of them
+without tests, `jest` over 25 files, 20 drafted tests in a fence, and a review of
+30 files with three fixed lines and two sentences for each; and four that the
+template bar reads at 31 to 34: 40 server-sent events that differ by one word, a
+question about each of 37 crates answered `No.`, a sentence about each of them
+over one fixed line, and two sentences about each over two); the 58 real thoughts of the engine
 fixtures are not cut either, the worst at 6 on the streak, 8 on the tally and
-nothing on the other two bars. Every one of 78
+nothing on the other two bars. Every one of 81
 loops is cut, in any size of piece: within 2.5 KB of its start where the streak
 reads it, within 3.2 KB where the chorus or the tally reads a short block that
 says a thing or two that is new in each copy, within 4.6 KB where the template
 bar reads a copy of one fixed line and one template line (in the 46th copy, 2.8
-to 4.4 KB in), within 8.5 KB where the tally reads
+to 4.4 KB in), within 6.5 KB where a copy holds two such pairs or two fixed
+lines take turns and within 9 KB where three do, within 8.5 KB where the tally
+reads
 one that says more (a paraphrase spiral, which picks one of five phrasings of
 each of three ideas, within 9.5 KB), a flood of nothing at its 2 KB, one of
 letters or digits of three or four bytes at 3.6 KB and one unit of 37 letters at
@@ -1168,7 +1175,9 @@ The limits are these.
   remarks of 12 words in turn: 100 rows are not cut and 200 are); a checklist
   with two fixed lines under each heading, after about 37 headings, or with
   three, after about 20, whether a heading is a path or only a crate's name
-  (with one fixed line under each, however many headings, it is not cut); rows that differ only by a counter or a clock
+  (with one fixed line under each heading that is a name or a path, however
+  many headings, it is not cut; a heading that is a sentence is the template
+  bar's, below); rows that differ only by a counter or a clock
   (`10.0.0.N up` fifty times, a nightly log of 31 days of which only the date
   changes), from about a hundred words after the fourth row; pure counting past
   about a hundred numbers; a licence text under each of five crates. A thought
@@ -1191,26 +1200,46 @@ The limits are these.
 - A thought is cut, not being a loop, because the template bar reads one fixed
   line and one sentence with a new name in it as a loop, which by its words it
   is, and this is an accepted cost too: a walk whose heading is a sentence
-  (`Now let me look at X.`) with one fixed line under it, cut between the 46th
-  row and the 48th (the 37 crates of this workspace are not, at 31 of 40); a
-  question about each of many files answered `No.` (cut at the 47th); 60
-  compile errors of one kind with the same help line (at the 46th); an access
-  log with the same health check between requests (at the 47th); 60
-  server-sent events of Anthropic's shape that differ by one word (at the 47th;
-  40 are not cut, at 34 of 40). A heading that is a name or a path, with a word
-  or two around it (`### name`, `name:`, `Checking name now.`), has no
-  skeleton, and such a walk with one fixed line under it is never cut, up to
-  200 rows.
+  (`Now let me look at X.`) with one fixed line under it, cut from about the
+  44th such row, counted over the whole thought and not one walk (the 37 crates
+  of this workspace are not, at 31 of 40); a question about each of many files
+  answered `No.` (cut at the 47th); 60 compile errors of one kind with the same
+  help line (at the 46th); an access log with the same health check between
+  requests (at the 47th); 60 server-sent events of Anthropic's shape that differ
+  by one word (at the 47th; 40 are not cut, at 34 of 40); a number search
+  (`Try k = 47: 9973 mod 47 = 9.` and `Not zero.`), at about the 47th
+  candidate; and boilerplate code with the same line over each declaration
+  (`@Column(nullable = false)` over `private final String name;`), at about the
+  46th. The same fixed line under each of two sentences of a row counts both,
+  so such a walk is cut at about the 26th row. A heading that is a name or a
+  path, with a word or two around it (`### name`, `name:`, `Checking name
+  now.`), has no skeleton, and such a walk with one fixed line under it is never
+  cut, up to 200 rows.
+- A template line that was said once or twice already still adds one (only a
+  line never said takes one off), so redrafts add up: a Go function of 18
+  `if err != nil` blocks, each returning its own message, stands at 11 on the
+  template bar after one draft and 25 after two, and is cut in the third, there
+  by the chorus, which reaches its 35 before the template bar its 40.
+- A loop that follows a long walk is cut late. Where the walk's headings are
+  names, its fixed line has been said once a row, the loop's first template line
+  is counted against it, and the loop's own fixed line has to be said more often
+  than that before it adds more: after 200 rows of `### name` over one fixed
+  line, a loop under another is cut in about its 240th copy, 14 KB in, not its
+  46th; and never later than about its 295th, since a count stops at 255.
 - A loop is not read: an endless list in which every short line names a new
   thing, and any text of which more than one gram in four is new at every copy
   (a free paraphrase), because nothing in it is said again; a copy of one fixed
   line and one new one that the template bar has no skeleton for, the changing
-  line having fewer than three words said before (`Maybe lulu-X.`) or holding
-  only words said before, in a new order or choice; the same with no line said
-  exactly again (a counter in each), or with a whole new sentence in each copy;
-  a list that goes on in one line; random digits, in groups or with no space
-  never, and one at a time with a space only past 60 KB. Those are stopped by
-  the length limit.
+  line having fewer than three words said before (`Maybe lulu-X.`, `What about
+  lulu-X?`), three or more holes set apart, or only words said before, in a new
+  order or choice, as a changing phrase of ordinary words is (`Maybe it also
+  counts the stale README in the docs folder.`, other words each copy); the
+  fixed sentence and the new one on a single line; the same with no line said
+  exactly again (a counter in each), with a whole new sentence in each copy, or
+  with a wholly new line beside the sentence in every copy, which takes off what
+  the pair adds; a list that goes on in one line; random digits, in groups or
+  with no space never, and one at a time with a space only past 60 KB. Those are
+  stopped by the length limit.
 
 The
 recovery is the thinking cut-off's: the half-reply is thrown away, the next

@@ -1,5 +1,6 @@
 //! The loops the template bar reads: one fixed line and one line that is the
-//! same sentence with a new name, path, number or phrase in it. The chorus
+//! same sentence with a new name, path, number or phrase of new words in it,
+//! also as two pairs a copy and as fixed lines taking turns. The chorus
 //! adds one for the fixed line and takes one for the new one, so its score
 //! stays where it is however long the loop goes on
 //! (`docs/design/engines.md`, "A thought that repeats itself is stopped
@@ -7,6 +8,8 @@
 //!
 //! Each is a lead of real prose and then the loop, which runs to at least
 //! 16 KB with no name coming round.
+
+use std::fmt::Write as _;
 
 use super::chorus::fresh;
 use super::shapes::{Shape, LEAD_GROUNDING, LEAD_ZH};
@@ -18,6 +21,8 @@ use super::*;
 const TEMPLATE_ROOM: usize = 4_600;
 
 const FIXED: &str = "The check says 11 but I see 5.";
+const SECOND: &str = "But I counted the plugins twice.";
+const THIRD: &str = "Let me look at the list again.";
 
 /// Every loop the template bar reads.
 pub(super) fn template_loops() -> Vec<Shape> {
@@ -76,6 +81,86 @@ pub(super) fn template_loops() -> Vec<Shape> {
             },
         ),
     ]
+}
+
+/// A line that is the sentence said before with a new name in it.
+fn sixth(name: &str) -> String {
+    format!("Maybe lulu-{name} is the sixth one.")
+}
+
+/// The loops the template bar reads later than one pair a copy: a copy of
+/// two pairs adds one, and fixed lines that take turns are each said less
+/// often.
+pub(super) fn later_template_loops() -> Vec<Shape> {
+    let lead = LEAD_GROUNDING;
+    let turns = |fixed: &'static [&'static str]| {
+        move |number: usize| {
+            format!(
+                "{}\n{}\n",
+                fixed[number % fixed.len()],
+                sixth(&fresh(number))
+            )
+        }
+    };
+    vec![
+        Shape::looped("two pairs a copy", lead, 150, 6_500, |number| {
+            format!(
+                "{FIXED}\n{}\n{SECOND}\nOr maybe lulu-{} is it then.\n",
+                sixth(&fresh(2 * number)),
+                fresh(2 * number + 1)
+            )
+        }),
+        Shape::looped(
+            "two fixed lines taking turns",
+            lead,
+            150,
+            6_200,
+            turns(&[FIXED, SECOND]),
+        ),
+        Shape::looped(
+            "three fixed lines taking turns",
+            lead,
+            150,
+            9_000,
+            turns(&[FIXED, SECOND, THIRD]),
+        ),
+    ]
+}
+
+/// The later loops are cut too, by the template bar, and inside their room.
+#[test]
+fn a_copy_of_two_pairs_and_fixed_lines_that_take_turns_are_cut_by_the_template_bar() {
+    for shape in later_template_loops() {
+        let (cut, fed) = cut_of(&shape.text).unwrap_or_else(|| panic!("{}: no cut", shape.name));
+        assert_eq!(cut.rule, RepeatRule::StaleTemplate, "{}", shape.name);
+        let took = fed - shape.loop_at;
+        assert!(took <= shape.room, "{}: cut after {took}", shape.name);
+        assert!(took > TEMPLATE_ROOM / 2, "{}: cut after {took}", shape.name);
+    }
+}
+
+/// A loop that follows a walk of 30 rows, with another fixed line, is cut
+/// once its own line has been said more often than the walk's. What is kept
+/// lies in the walk, whose rows are pairs too and are in the score.
+#[test]
+fn a_loop_after_a_walk_is_cut_once_its_fixed_line_passes_the_walks() {
+    let walked = (0..30).fold(LEAD_GROUNDING.to_string(), |mut text, row| {
+        let _ = writeln!(
+            text,
+            "Now let me look at {}.\nNo retry budget here.",
+            fresh(500 + row)
+        );
+        text
+    });
+    let shape = Shape::looped("after a walk", &walked, 150, 4_000, |number| {
+        format!("{FIXED}\n{}\n", sixth(&fresh(number)))
+    });
+    assert_eq!(cut_of(&walked), None);
+    let (cut, fed) = cut_of(&shape.text).expect("a loop");
+    assert_eq!(cut.rule, RepeatRule::StaleTemplate);
+    assert!(cut.keep < shape.loop_at, "kept {}", cut.keep);
+    let took = fed - shape.loop_at;
+    assert!(took <= shape.room, "cut after {took}");
 }
 
 /// A loop of one fixed line and one template line is the template bar's: the

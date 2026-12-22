@@ -73,7 +73,7 @@ third copy; with a counter in front of each of forty copies it is the stale mete
 `a_thought_whose_copies_count_up_is_cut_by_the_stale_meter`). The other loops of the
 thought watch's tests (each shape the exact rule missed: blank lines that change, a counter,
 a spiral, a paraphrase spiral, a name that is new in each copy, one fixed line with one
-sentence that has a new name, path, number or phrase in it, one unbroken run of letters,
+sentence that has a new name, path, number or phrase of new words in it, one unbroken run of letters,
 text in scripts with no spaces, floods of nothing) are not
 fixtures: the files of `thought_watch/tests/` build them, so that each is a
 real lead (`../thoughts/leads/`) and then the loop, and the tests say where it began.

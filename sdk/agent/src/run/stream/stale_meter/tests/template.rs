@@ -1,6 +1,7 @@
 //! Tests of the stale meter's fourth bar, the template bar.
 
 use super::*;
+use crate::run::stream::stale_meter::MAX_LINES;
 
 /// A bar of five template lines, the other three bars out of the way.
 const SMALL: StalePolicy = StalePolicy {
@@ -212,4 +213,72 @@ fn the_template_bars_counts_are_bounded() {
         meter.template.said_skeletons.len() < 1_000,
         "the counts started again"
     );
+}
+
+/// A row that holds two or three pairs of a fixed line and a template line
+/// adds one, as a row of one pair does: the fixed lines of a row have been
+/// said once a row, so only the first pair finds one said more often than at
+/// the rise before.
+#[test]
+fn a_row_of_several_pairs_adds_one() {
+    let rows = |pairs: usize| {
+        let parts = [
+            ("the check says eleven", "maybe {} is the sixth one"),
+            ("but five are listed", "or else {} is in the list"),
+            ("so count them again", "and then {} has to be read"),
+        ];
+        (0..30).fold(String::new(), |mut text, row| {
+            for (part, (fixed, changing)) in parts.iter().take(pairs).enumerate() {
+                let name = format!("lulu-{}", spelled(3 * row + part));
+                let _ = writeln!(text, "{fixed}\n{}", changing.replace("{}", &name));
+            }
+            text
+        })
+    };
+    for pairs in 1..=3 {
+        assert_eq!(score_of(&rows(pairs)), 24, "{pairs} pairs a row");
+    }
+}
+
+/// The high-water mark is of the line counts, and goes with them when they
+/// start again: kept, no fixed line could be said more often than it, and a
+/// loop that began this late would add nothing.
+#[test]
+fn line_counts_that_start_again_take_the_high_water_mark_with_them() {
+    let mut meter = StaleMeter::new(COUNTING);
+    let _ = meter.feed(&pairs(0, 60, "maybe {} is the sixth one"));
+    assert_eq!(meter.template.score.amount, 54);
+    // New lines past what the line counts hold: each takes one off.
+    for line in 0..MAX_LINES {
+        let _ = meter.feed(&format!("{}\n", spelled(line + 1_000)));
+    }
+    assert_eq!(meter.template.score.amount, 0);
+    let _ = meter.feed(&pairs(100, 20, "maybe {} is the sixth one"));
+    assert!(meter.template.score.amount >= 15, "the bar is read again");
+}
+
+/// A line's count stops at 255, where no fixed line can be said more often
+/// than at the rise before: each pair still adds one.
+#[test]
+fn a_fixed_line_said_more_often_than_is_counted_still_adds() {
+    assert_eq!(score_of(&pairs(0, 400, "maybe {} is the sixth one")), 394);
+}
+
+/// A hole changes the skeleton's hash wherever it stands, at the start of a
+/// line too.
+#[test]
+fn a_hole_at_the_start_of_a_line_changes_its_skeleton() {
+    let numbers_only = StalePolicy {
+        template_rare: 0,
+        ..COUNTING
+    };
+    let hash = |line: &str| {
+        let mut meter = StaleMeter::new(numbers_only);
+        let _ = meter.feed(line);
+        meter.template.skeleton.hash
+    };
+    let plain = hash("maybe it is here ");
+    assert_ne!(hash("7 maybe it is here "), plain);
+    assert_ne!(hash("maybe it is here 7 "), plain);
+    assert_ne!(hash("7 maybe it is here 7 "), hash("maybe it is here 7 "));
 }

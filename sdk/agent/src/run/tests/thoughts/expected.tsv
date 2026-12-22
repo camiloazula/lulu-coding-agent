@@ -104,3 +104,6 @@ rustc_60_errors_the_same_help_line.txt	over_the_line	10843	cut (stale template) 
 sentence_heading_walk_1_fixed_line_x20.txt	not_a_loop	2611	not cut	-	8	8	1	14	sentence heading and 1 fixed line x20	a sentence that names each crate and one fixed line under it; the template bar at 14
 sentence_heading_walk_1_fixed_line_x37.txt	not_a_loop	3686	not cut	-	8	8	1	31	sentence heading and 1 fixed line x37 (all the crates)	NEAR THE LINE: the same over the 37 crates; the template bar at 31 of 40
 sentence_heading_walk_1_fixed_line_x60.txt	over_the_line	6450	cut (stale template) (accepted)	at 5188 B	11	12	1	54	sentence heading and 1 fixed line x60 real paths	ACCEPTED: cut at the 47th row; by the text it is the loop of one fixed line and one sentence with a new name
+sentence_heading_walk_2_fixed_lines_x37.txt	not_a_loop	5203	not cut	-	7	7	1	32	sentence heading, a second sentence and 2 fixed lines x37	NEAR THE LINE: two pairs a row add one; the template bar at 32 of 40
+file_review_x30_3_fixed_lines.txt	not_a_loop	4704	not cut	-	10	10	28	25	a review of 30 files, 3 fixed lines and 2 sentences each	inside the line: the chorus at 28 of 35
+number_search_x60_not_zero.txt	over_the_line	3664	cut (stale template) (accepted)	at 3097 B	14	16	0	54	a number search, Not zero. x60	ACCEPTED: cut at the 47th candidate
