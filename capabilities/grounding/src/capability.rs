@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use capabilities_core::workspace_fs::is_unasked_share;
 use capabilities_core::{
     history::shown_command, shell_cwd_now, Capability, CapabilityContext, Hooks, Instruction,
     ShellLine, ToolGate, ToolIdentity, WorkflowStep,
@@ -87,6 +88,11 @@ impl GroundingCapability {
             return ToolGate::Proceed;
         };
         let normalized = norm_at(path, workspace);
+        // Nothing is known of a file on a share before the user answered: the
+        // permission gate asks, and only asking the disk would connect there.
+        if is_unasked_share(Path::new(&normalized), &[workspace.to_path_buf()]) {
+            return ToolGate::Proceed;
+        }
         let exists = Path::new(&normalized).exists();
         let mut ledger = self.lock();
         if tool == ToolIdentity::Write {
@@ -382,9 +388,13 @@ impl GroundingCapability {
                 continue;
             }
             let path = PathBuf::from(&normalized);
-            let before = tokio::task::spawn_blocking(move || snapshot(&path))
-                .await
-                .unwrap_or(super::prose::Before::Unknown);
+            let before = if is_unasked_share(&path, &ctx.session.workspace_dirs) {
+                super::prose::Before::Unknown
+            } else {
+                tokio::task::spawn_blocking(move || snapshot(&path))
+                    .await
+                    .unwrap_or(super::prose::Before::Unknown)
+            };
             self.lock()
                 .writes
                 .note_prose_before(&shown, &normalized, before);

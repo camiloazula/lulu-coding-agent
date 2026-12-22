@@ -331,3 +331,18 @@ fn how_the_guard_read_a_command_is_on_the_question() {
     let read = prompt("read", json!({"path": "src/main.rs"}), Path::new("/w"));
     assert!(read.reading_rows().is_empty());
 }
+
+/// Previewing a file on a share would open it, and send the server the user's
+/// credentials before the question is answered.
+#[cfg(windows)]
+#[test]
+fn a_file_on_a_share_is_not_read_to_preview_it() {
+    let workspace = tempfile::tempdir().expect("a workspace");
+    // The machine's own disk, reached as a share.
+    let prompt = prompt(
+        "write",
+        json!({ "path": "//localhost/c$/Windows/win.ini", "content": "x" }),
+        workspace.path(),
+    );
+    assert!(matches!(prompt.preview, Preview::Summary(_)));
+}

@@ -17,6 +17,7 @@ use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
 
 use capabilities_core::guard_paths::canonical;
+use capabilities_core::workspace_fs::is_unasked_share;
 
 /// How many directory entries the patterns of one line may look at, all of
 /// them together, before the line counts as one that cannot be confirmed.
@@ -57,6 +58,10 @@ pub(super) fn place_stays_inside(place: &Path, paths: &Paths, lulu_home: &Path) 
 }
 
 fn read_stays_inside(read: &ReadPath, inside: &Inside, looked_at: &mut usize) -> bool {
+    // A share is not looked at before the user answered for the line.
+    if is_unasked_share(&read.path, &inside.0) {
+        return false;
+    }
     let Some(place) = resolve(&read.path) else {
         return false;
     };

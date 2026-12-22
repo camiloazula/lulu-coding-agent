@@ -29,7 +29,7 @@ use std::sync::Mutex;
 
 use capabilities_core::guard_paths::tool_home;
 use capabilities_core::history::{self, HistoryKind};
-use capabilities_core::workspace_fs::tool_path;
+use capabilities_core::workspace_fs::{is_unasked_share, tool_path};
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{
     is_error_result, CapabilityContext, GuideFiles, Held, ToolGate, ToolIdentity,
@@ -117,7 +117,12 @@ pub(crate) fn gate(
     ) else {
         return ToolGate::Proceed;
     };
-    let target = real_place(&tool_path(primary, tool_home().as_deref(), Path::new(path)));
+    let written = tool_path(primary, tool_home().as_deref(), Path::new(path));
+    // A share outside the workspace has no guide, and is not looked at.
+    if is_unasked_share(&written, judging.workspace_dirs) {
+        return ToolGate::Proceed;
+    }
+    let target = real_place(&written);
     let Some(folder) = owner(judging.workspace_dirs, judging.scope, &target) else {
         return ToolGate::Proceed;
     };

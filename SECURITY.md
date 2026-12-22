@@ -185,6 +185,13 @@ The model's commands run in Git Bash, and the gate reads each line as bash,
 placing its paths as Windows does, Git Bash's drive mounts (`/c/…`,
 `/cygdrive/c/…`) included. The line is run as written, never rewritten.
 
+A file path on a network share or a device (`\\server\share`) outside the
+workspace is judged by its spelling: nothing looks at it, previews it or opens
+it before you answer, since that alone sends the server your Windows
+credentials, and the file tools' call is asked in `manual` and `auto`. A link
+inside the workspace that leads to a share is followed, and `bypass` opens any
+share.
+
 The gate is stricter than on macOS and Linux. A write or delete spelled `/c/…`
 counts as outside the workspace even inside it (`manual` asks about a read
 too), `/tmp` is `C:\tmp` to it and not your temp folder, and a write or delete

@@ -107,6 +107,34 @@ pub fn slash_spelled(path: &Path) -> String {
     }
 }
 
+/// Whether `place` is spelled as Windows spells a network share or a device:
+/// two separators first (`\\server\share`, `//server/share`, `\\?\UNC\…`,
+/// `\\.\…`), or `\??\`. A drive's long spelling (`\\?\C:\…`) is a drive.
+#[must_use]
+pub fn is_share_or_device(place: &str) -> bool {
+    let separator = |byte: &u8| matches!(byte, b'/' | b'\\');
+    let drive = matches!(
+        place.as_bytes(),
+        [_, _, b'?', third, letter, b':', ..] if separator(third) && letter.is_ascii_alphabetic()
+    );
+    let two =
+        matches!(place.as_bytes(), [first, second, ..] if separator(first) && separator(second));
+    (two && !drive) || place.starts_with(r"\??\")
+}
+
+/// Whether looking at `place` on the disk may connect to a machine the user
+/// has not said yes to: on Windows a share or a device outside every folder of
+/// `known`. Opening `\\server\share`, or only asking the file system about it,
+/// sends that server the user's NTLM credentials, so nothing does before the
+/// user answered for the call. Never on another system, where `//x` is a
+/// folder of this disk.
+#[must_use]
+pub fn is_unasked_share(place: &Path, known: &[PathBuf]) -> bool {
+    cfg!(windows)
+        && is_share_or_device(&place.to_string_lossy())
+        && !known.iter().any(|folder| place.starts_with(folder))
+}
+
 /// How a result names a place so that the file tools take it as it stands:
 /// the inverse of [`tool_path`]. A place under the primary root is written
 /// relative to it (`.` for the root itself), whichever spelling of the root

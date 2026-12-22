@@ -741,3 +741,26 @@ fn the_file_guard_protects_lulus_folders() {
     }
     assert!(found(Access::Write, "src/main.rs").is_empty());
 }
+
+/// The disk's name of a share is `\\?\UNC\…`: the finding still names the path
+/// as written, so nothing asked the file system about it.
+#[cfg(windows)]
+#[test]
+fn a_file_call_on_a_share_is_judged_without_looking_at_it() {
+    let workspace = tempfile::tempdir().expect("a workspace");
+    let mut ctx = CapabilityContext::detached();
+    ctx.session.workspace_dirs = std::sync::Arc::from(vec![workspace.path().to_path_buf()]);
+    // The machine's own disk, reached as a share.
+    let path = "//localhost/c$/Windows/win.ini";
+    for tool in ["read", "write"] {
+        let args = serde_json::json!({ "path": path, "content": "x" });
+        for mode in [Mode::Manual, Mode::Auto] {
+            let judged = judge(&ctx, mode, tool, tool == "read", &args).expect("a finding");
+            assert_eq!(stance(mode, Some(&judged)), Stance::Ask, "{tool}");
+            for finding in judged.risks() {
+                let target = finding.target.unwrap_or_default();
+                assert!(!target.starts_with(r"\\?\"), "{target}");
+            }
+        }
+    }
+}

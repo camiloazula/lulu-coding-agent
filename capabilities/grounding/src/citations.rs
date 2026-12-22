@@ -16,7 +16,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use capabilities_core::workspace_fs::{self, slash_spelled, WalkEntryKind, WalkOptions};
+use capabilities_core::workspace_fs::{
+    self, is_unasked_share, slash_spelled, WalkEntryKind, WalkOptions,
+};
 
 use super::claims::is_test_path;
 use super::shown::{ends_with_components, Shown};
@@ -235,6 +237,10 @@ impl<'a> Resolver<'a> {
             let mut shown: Vec<String> = shown.into_iter().map(str::to_string).collect();
             shown.sort();
             return Resolved::Shown(shown);
+        }
+        // An answer that names a share is not followed there: nobody was asked.
+        if is_unasked_share(Path::new(path), self.roots) {
+            return Resolved::Unknown;
         }
         if Path::new(path).is_absolute() {
             return if Path::new(path).is_file() {

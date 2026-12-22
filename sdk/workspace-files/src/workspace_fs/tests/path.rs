@@ -279,3 +279,43 @@ fn the_anywhere_resolvers_reach_outside_and_refuse_a_last_link() {
         resolve_workspace_candidate(&roots, Path::new("src/new.rs")).unwrap()
     );
 }
+
+#[test]
+fn a_share_or_a_device_is_told_from_a_drive_by_its_spelling() {
+    for place in [
+        r"\\server\share\x",
+        "//server/share",
+        r"/\server\share",
+        r"\\?\UNC\server\share",
+        r"\\.\pipe\x",
+        r"\\.\UNC\server\share",
+        r"\??\UNC\server\share",
+    ] {
+        assert!(is_share_or_device(place), "{place}");
+    }
+    for place in [
+        r"C:\x",
+        "C:/x",
+        r"\\?\C:\x",
+        "//?/C:/x",
+        r"\x",
+        "/tmp/x",
+        "a//b",
+        "",
+    ] {
+        assert!(!is_share_or_device(place), "{place}");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_share_under_a_known_folder_is_one_the_user_reached_already() {
+    let known = [PathBuf::from(r"\\server\share\repo")];
+    assert!(!is_unasked_share(
+        Path::new("//server/share/repo/a.rs"),
+        &known
+    ));
+    assert!(is_unasked_share(Path::new("//server/share/other"), &known));
+    assert!(is_unasked_share(Path::new(r"\\evil\share\x"), &known));
+    assert!(!is_unasked_share(Path::new(r"C:\x"), &known));
+}
