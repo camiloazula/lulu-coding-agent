@@ -89,6 +89,10 @@ fn below(path: &[PathBuf], base: &Path, or_is: bool) -> bool {
 /// real file otherwise; a path with `..` in it may lead anywhere, so it is a
 /// real file; so is one with a variable in it, which is relative.
 pub(super) fn is_scratch(target: &str, scope: ShellScope<'_>, moves: bool) -> bool {
+    #[cfg(windows)]
+    if target.starts_with('/') && !target.starts_with("//") {
+        return is_shell_scratch(target, scope.roots);
+    }
     let path = Path::new(target);
     let path = if path.is_absolute() {
         path.to_path_buf()
@@ -114,6 +118,29 @@ pub(super) fn is_scratch(target: &str, scope: ShellScope<'_>, moves: bool) -> bo
         .map(Path::new)
         .any(|folder| below(&spelled, folder, false))
         || (temp_is_specific && below(&spelled, &temp, false))
+}
+
+/// Whether `target`, a path from `/` as Git Bash reads it, is scratch on
+/// Windows, where it is no Windows path: below a scratch folder. `/tmp` is the
+/// user's temp folder there, so a file under it that lands in a workspace root
+/// of `roots` is the workspace's.
+#[cfg(windows)]
+fn is_shell_scratch(target: &str, roots: &[PathBuf]) -> bool {
+    let path = Path::new(target);
+    if path.components().any(|part| part.as_os_str() == "..") {
+        return false;
+    }
+    let below_folder = SCRATCH_FOLDERS.iter().find_map(|folder| {
+        let rest = path.strip_prefix(folder).ok()?;
+        (!rest.as_os_str().is_empty()).then_some((*folder, rest))
+    });
+    let Some((folder, rest)) = below_folder else {
+        return false;
+    };
+    folder != "/tmp" || {
+        let spelled = spellings(&std::env::temp_dir().join(rest));
+        !roots.iter().any(|root| below(&spelled, root, true))
+    }
 }
 
 /// Words a command can start with that run the command after them: the
