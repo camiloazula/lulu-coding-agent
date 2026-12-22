@@ -30,8 +30,8 @@ mod turn_frozen;
 mod working_set;
 
 pub use capability::{
-    check_tool_display, check_tool_metadata, Capability, CapabilityGroup, CapabilityKind,
-    ToolMetadataError,
+    check_tool_display, check_tool_metadata, register_folder_programs, stop_programs_in,
+    Capability, CapabilityGroup, CapabilityKind, FolderPrograms, ToolMetadataError,
 };
 pub use code_intelligence::{
     AstSearchRequest, CodeIntelligence, DetectLanguagesRequest, RepoMapRequest,

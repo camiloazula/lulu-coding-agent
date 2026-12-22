@@ -234,6 +234,11 @@ impl Removal {
             return PluginFormNext::Refuse(error.to_string());
         }
         let skills_before = place.skill_names(place.config);
+        // Windows deletes no running program's file, and no folder a program
+        // runs in: the plugin's servers end first.
+        if cfg!(windows) {
+            capabilities_core::stop_programs_in(&self.dir);
+        }
         if let Err(error) = std::fs::remove_dir_all(&self.dir) {
             return PluginFormNext::Refuse(format!("Not removed: {error}."));
         }

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
@@ -12,7 +12,7 @@ use rmcp::model::{
 use rmcp::service::{RoleClient, RunningService};
 use rmcp::ClientHandler;
 
-use capabilities_core::PluginMcpServers;
+use capabilities_core::{FolderPrograms, PluginMcpServers};
 
 use super::error::McpError;
 use super::inventory::{DiscoveredTool, PublishedAlias};
@@ -66,6 +66,15 @@ pub(super) struct McpServers {
 }
 
 impl McpServers {
+    /// The servers of one capability, known to what removes a plugin's folder
+    /// ([`capabilities_core::stop_programs_in`]).
+    pub(super) fn shared() -> Arc<Self> {
+        let servers = Arc::new(Self::new());
+        let holder = Arc::downgrade(&servers);
+        capabilities_core::register_folder_programs(holder);
+        servers
+    }
+
     pub(super) fn new() -> Self {
         Self {
             runtime: OnceLock::new(),
@@ -191,6 +200,30 @@ impl Drop for McpServers {
         if let Some(Ok(runtime)) = self.runtime.take() {
             runtime.shutdown_background();
         }
+    }
+}
+
+impl FolderPrograms for McpServers {
+    fn stop_in(&self, folder: &Path) {
+        if !self.runtime_initialized() {
+            return;
+        }
+        let Ok(folder) = dunce::canonicalize(folder) else {
+            return;
+        };
+        // A thread of its own: the caller may be on another runtime's, which
+        // may not block on this one.
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let stopped = self.block_on(async {
+                    self.close_in(&folder).await;
+                    Ok(())
+                });
+                if let Err(error) = stopped {
+                    tracing::warn!("MCP servers were not stopped: {error}");
+                }
+            });
+        });
     }
 }
 

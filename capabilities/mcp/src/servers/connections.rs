@@ -2,6 +2,7 @@
 //! connection, and the lock a request holds while it connects.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -379,6 +380,24 @@ impl McpServers {
         true
     }
 
+    /// Close the connection of every plugin's server that runs from `folder`,
+    /// and return once their processes have ended: longer than rmcp gives a
+    /// server to exit by itself before it kills it and waits.
+    pub(super) async fn close_in(&self, folder: &Path) {
+        let running: Vec<ClientEntry> = {
+            let mut clients = self.connections.clients.lock().recover_poisoned();
+            let ids: Vec<String> = clients
+                .iter()
+                .filter(|(_, entry)| entry.config.runs_from(folder))
+                .map(|(id, _)| id.clone())
+                .collect();
+            ids.into_iter()
+                .filter_map(|id| clients.remove(&id))
+                .collect()
+        };
+        close_within(running, Duration::from_secs(10)).await;
+    }
+
     pub(crate) fn connection_snapshot(&self) -> BTreeMap<String, ConnectedServer> {
         self.connections
             .clients
@@ -395,13 +414,18 @@ impl McpServers {
 }
 
 pub(crate) async fn close_entries(entries: Vec<ClientEntry>) {
+    close_within(entries, Duration::from_secs(2)).await;
+}
+
+/// Close `entries` together, giving each `limit`.
+async fn close_within(entries: Vec<ClientEntry>, limit: Duration) {
     let mut pending = tokio::task::JoinSet::new();
     for mut entry in entries {
         pending.spawn(async move {
-            let _ = Box::pin(entry.client.close_with_timeout(Duration::from_secs(2))).await;
+            let _ = Box::pin(entry.client.close_with_timeout(limit)).await;
         });
     }
-    // Every service has its own two-second close timeout and all run together,
+    // Every service has its own close timeout and all run together,
     // so teardown remains below the agent's ten-second capability deadline
     // regardless of how many MCP servers were configured.
     while pending.join_next().await.is_some() {

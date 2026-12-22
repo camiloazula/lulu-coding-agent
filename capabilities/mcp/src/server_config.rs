@@ -515,6 +515,15 @@ impl ServerConfig {
         }
     }
 
+    /// Whether this is a plugin's server whose program runs out of `folder`, a
+    /// canonical path.
+    pub(super) fn runs_from(&self, folder: &Path) -> bool {
+        matches!(
+            self,
+            Self::Stdio { confine: Some(folders), .. } if folders.loaded_root.starts_with(folder)
+        )
+    }
+
     /// This server with the part of the user's `secret_env` that is its own
     /// (`id` is the server's id, which says whose it is): which variable of
     /// lulu's environment each secret is read from where the OS keyring is off.
