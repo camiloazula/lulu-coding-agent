@@ -297,6 +297,21 @@ async fn bash_runs_and_returns_output() {
     assert!(out.stdout.contains("hi"));
 }
 
+/// What a command starts by name is not taken from the folder it runs in.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_command_searches_no_current_folder_for_programs() {
+    let (root, _g) = temp_workspace();
+    let inner = inner_at(root);
+    let ctx = CapabilityContext::detached();
+    let line = "printenv NoDefaultCurrentDirectoryInExePath";
+    let out = inner
+        .bash(&ctx, line, Duration::from_secs(30))
+        .await
+        .unwrap();
+    assert_eq!(out.stdout.trim(), "1");
+}
+
 /// A line a command prints is reported while it still runs, whole lines only,
 /// and never the wrapper's working-directory line; the result still holds all
 /// of the output.

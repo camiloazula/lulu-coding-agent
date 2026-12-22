@@ -177,6 +177,11 @@ wherever you can and connect anywhere. Provider and search keys are still taken
 out of the model's command environment; token variables such as `GITHUB_TOKEN`
 stay in it.
 
+The model's commands, hooks and MCP servers run with
+`NoDefaultCurrentDirectoryInExePath` set, so that `cmd` does not take a program
+planted in the workspace for `node` or another found on `PATH`. A `.cmd` of
+your own `!` commands looks in the folder it runs in first, as Windows does.
+
 lulu sets no file permissions there: the Lulu home and `.lulu` folders have
 those of the folder they are in. Your profile keeps other users out; a folder
 elsewhere may not.

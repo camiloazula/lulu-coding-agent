@@ -90,5 +90,16 @@ pub fn no_window(command: &mut std::process::Command) {
     let _ = command;
 }
 
+/// Keep the programs `command`'s child starts by name out of the folder it
+/// starts in. On Windows `cmd.exe`, which runs every `.cmd` (`npx`, a package
+/// manager's shims), looks there before `PATH`, so a `node.exe` planted in the
+/// workspace would run; this variable stops it, for what the child starts too.
+/// Nothing elsewhere.
+pub fn no_current_folder_search(command: &mut std::process::Command) {
+    if cfg!(windows) {
+        command.env("NoDefaultCurrentDirectoryInExePath", "1");
+    }
+}
+
 #[cfg(test)]
 mod tests;

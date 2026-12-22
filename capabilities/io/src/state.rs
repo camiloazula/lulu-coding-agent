@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use capabilities_core::jobs::{JobBoard, JobOrigin, Output, Phase, ShellProcess, Sink};
 use capabilities_core::process::{spawn_group_leader, spawn_grouped};
+use capabilities_core::program_path::no_current_folder_search;
 use capabilities_core::sandbox::Refusal;
 use capabilities_core::RecoverPoisonedLock;
 use capabilities_core::{CapabilityContext, ShellFlavor, ShellLine};
@@ -401,6 +402,9 @@ impl Inner {
         if let Some(home) = std::env::home_dir() {
             process.env("HOME", home);
         }
+        // Nor does a `.cmd` the line starts (`npm`) take `node` from the
+        // workspace.
+        no_current_folder_search(process.as_std_mut());
         // The child inherits lulu's environment for PATH, HOME, locale and
         // the like — but not the provider/search credentials, which a
         // model-written `env` or `printenv` would otherwise read straight

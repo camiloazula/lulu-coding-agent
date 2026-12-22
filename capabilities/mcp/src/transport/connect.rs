@@ -8,7 +8,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
-use capabilities_core::program_path::{no_window, program_to_start};
+use capabilities_core::program_path::{no_current_folder_search, no_window, program_to_start};
 use capabilities_core::RecoverPoisonedLock;
 use rmcp::transport::{
     streamable_http_client::StreamableHttpClientTransportConfig, ConfigureCommandExt,
@@ -238,6 +238,7 @@ async fn connect_stdio(
             }
         }
         no_window(process.as_std_mut());
+        no_current_folder_search(process.as_std_mut());
     });
     // Spawn through the builder, NOT `TokioChildProcess::new`: rmcp's
     // builder defaults child stderr to `Stdio::inherit()` and overrides

@@ -30,7 +30,7 @@ use capabilities_core::plugin_wire::{DescribeReply, HookPoint, HookRequest};
 use capabilities_core::process::{
     spawn_group_leader, spawn_grouped, terminate_and_reap, KillGroupOnDrop, ProcessGroup,
 };
-use capabilities_core::program_path::{program_file, program_to_start};
+use capabilities_core::program_path::{no_current_folder_search, program_file, program_to_start};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::Value;
@@ -325,6 +325,7 @@ fn prepare(
         .env("LULU_HOOK", method)
         .env("PLUGIN_ROOT", &ctx.dir)
         .env("PLUGIN_DATA", &ctx.data_dir);
+    no_current_folder_search(command.as_std_mut());
     if let Some(launch) = &launch {
         launch.arm(&mut command);
     }

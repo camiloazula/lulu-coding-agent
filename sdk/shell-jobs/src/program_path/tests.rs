@@ -83,3 +83,19 @@ fn a_programs_file_takes_the_systems_ending_when_only_that_is_there() {
     assert_eq!(program_file(folder.path(), "hook"), ended);
     assert_eq!(program_file(folder.path(), "absent"), "absent");
 }
+
+/// `cmd.exe` looks for a program in the folder it starts in first: a planted
+/// one must not be found there.
+#[cfg(windows)]
+#[test]
+fn cmd_does_not_start_a_program_planted_in_its_folder() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("planted.bat"), "@echo off\r\n").unwrap();
+    let mut command = std::process::Command::new("cmd");
+    command.args(["/c", "planted"]).current_dir(folder.path());
+    assert!(command.status().unwrap().success(), "found in the folder");
+
+    no_current_folder_search(&mut command);
+
+    assert!(!command.status().unwrap().success());
+}
