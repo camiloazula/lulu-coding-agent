@@ -1,6 +1,7 @@
 //! The marks of each golden screen: the cells whose colours say what the
 //! mockup's classes say.
 
+use super::question_tests;
 use super::Screen;
 use crate::theme::Token;
 use crate::theme::Token::{
@@ -139,7 +140,7 @@ const APPROVAL: &[(&str, Paint)] = &[
     ("Run a command?", Bold(Warn)),
     ("manual mode asks", Fg(Hint)),
     ("cargo test --workspace", Bold(Text)),
-    ("in /work", Fg(Hint)),
+    (question_tests::IN_WORK, Fg(Hint)),
     ("›", Fg(Accent)),
     ("Allow once", Bg(Raised)),
     ("Answer the question", Fg(Hint)),

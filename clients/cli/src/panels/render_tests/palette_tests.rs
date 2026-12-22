@@ -271,6 +271,14 @@ pub(super) fn picker_app() -> crate::app::App {
     app
 }
 
+/// The picker's title words for [`picker_app`]'s folder, as this platform
+/// spells a folder.
+pub(super) const IN_PICKED_FOLDER: &str = if cfg!(windows) {
+    r"in ~\Development\lulu-coding-agent"
+} else {
+    "in ~/Development/lulu-coding-agent"
+};
+
 /// The files mockup: a list titled `Files` inside the box with the workspace, a folder
 /// ending in `/` with `folder` on the right, the folder a path sits in in
 /// `muted`, the typed part bold, and the picker's keys.
@@ -284,7 +292,7 @@ fn the_file_picker_is_a_sheet_titled_files() {
             .map(|row| inside(row).trim_end().to_string())
             .collect();
         assert!(
-            inner[0].starts_with(" Files   in ~/Development/lulu-coding-agent"),
+            inner[0].starts_with(&format!(" Files   {IN_PICKED_FOLDER}")),
             "{width}: {inner:#?}"
         );
         assert_eq!(inner[1], "");

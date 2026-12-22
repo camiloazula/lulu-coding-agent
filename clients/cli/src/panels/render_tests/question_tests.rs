@@ -42,6 +42,20 @@ fn card(width: u16, rows: &[(&str, &str)]) -> Vec<String> {
     out
 }
 
+/// The card's folder line for `/work`, as this platform spells a folder.
+pub(super) const IN_WORK: &str = if cfg!(windows) {
+    r"in \work"
+} else {
+    "in /work"
+};
+
+/// The same for the folder of [`run_tests`].
+pub(super) const IN_RUN_FOLDER: &str = if cfg!(windows) {
+    r"in \work\lulu-coding-agent"
+} else {
+    "in /work/lulu-coding-agent"
+};
+
 /// Where `text` starts on the rows of `buffer`: its row and column.
 fn find(buffer: &Buffer, text: &str) -> (u16, u16) {
     for y in 0..buffer.area.height {
@@ -75,7 +89,7 @@ fn an_approval_is_a_card_with_its_preview_and_three_choices() {
             &[
                 ("⊘ Run a command?", "manual mode asks before commands"),
                 ("  $ cargo test --workspace", ""),
-                ("  in /work/lulu-coding-agent", ""),
+                (&format!("  {IN_RUN_FOLDER}"), ""),
                 (" › Allow once", "y "),
                 ("   Allow cargo test for this session", "a "),
                 ("   Deny, and tell Lulu why", "n "),
@@ -123,7 +137,7 @@ fn the_approval_card_draws_from_its_tokens() {
             let command = style_of(&buffer, "cargo test --workspace");
             assert_eq!(command.fg, Some(theme.text));
             assert!(command.add_modifier.contains(Modifier::BOLD));
-            assert_eq!(style_of(&buffer, "in /work").fg, Some(theme.hint));
+            assert_eq!(style_of(&buffer, IN_WORK).fg, Some(theme.hint));
 
             let focus = style_of(&buffer, "›");
             assert_eq!(
@@ -240,7 +254,7 @@ fn a_risky_command_shows_its_findings_and_offers_no_session_choice() {
             .unwrap_or_else(|| panic!("{needle:?} is not drawn: {text:#?}"))
     };
     let command = at("$ rm -rf ~ && sudo reboot");
-    assert_eq!(at("in /work"), command + 1);
+    assert_eq!(at(IN_WORK), command + 1);
     assert!(text[command + 2].contains("deletes your home directory · ~"));
     assert!(text[command + 3].contains("restarts the computer"));
     assert!(!text[command + 3].contains('·'), "no target, no separator");
