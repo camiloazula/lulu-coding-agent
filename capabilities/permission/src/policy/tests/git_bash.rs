@@ -143,7 +143,37 @@ fn the_spellings_the_guard_misses() {
         ("echo x > '.lulu::$INDEX_ALLOCATION/x'", NONE),
         // A second home (`HOMEDRIVE` on `H:`), which nothing names.
         ("cat /h/.ssh/id_rsa", NONE),
+        // `.git` by its short name, which lulu asks about on its own.
+        ("echo x > GIT~1/hooks/pre-commit", NONE),
+        // A share: reading it sends the server the user's credentials.
+        ("cat //evil.com/share/x", NONE),
+        // Relative to the current folder of drive C.
+        ("echo x > C:.git/config", NONE),
+        ("echo x > C:.lulu/config.yaml", NONE),
     ]);
+}
+
+#[test]
+fn git_by_its_short_name_is_found() {
+    let paths = paths_with(&GIT_BASH_MOUNTS);
+    let found = |line: &str| short_names::findings(line, Shell::Posix, &paths).len();
+    for line in [
+        "echo x > GIT~1/hooks/pre-commit",
+        "cp hook /c/Users/me/repo/git~1/hooks/pre-commit",
+        "cd Git~2 && echo x > config",
+        r"rm -rf 'C:\Users\me\repo\GIT~1'",
+        "bash -c 'echo x > GIT~1./config'",
+    ] {
+        assert_eq!(found(line), 1, "{line}");
+    }
+    for line in [
+        "echo x > .git/config",
+        "cat GITIGN~1",
+        "cat digit~1 git~x",
+        "git log HEAD~1",
+    ] {
+        assert_eq!(found(line), 0, "{line}");
+    }
 }
 
 /// Without the mounts, `/c/…` is a folder of the current drive.

