@@ -103,7 +103,7 @@ fn every_shown_binding_is_what_its_keys_do() {
     }
 }
 
-/// Every key the input accepts is on the keys sheet (§6.3): its hint row is
+/// Every key the input accepts is on the keys sheet: its hint row is
 /// for a new session alone, so the sheet, which lists every key of the
 /// keymap, is where each one is found, under Input or Everywhere.
 #[test]
@@ -175,7 +175,7 @@ fn the_slot_offers_only_keys_the_input_accepts() {
     }
 }
 
-/// The slot is one key, the first that applies (§9.3): an armed second
+/// The slot is one key, the first that applies: an armed second
 /// press, nothing under a list, `esc stop` for a `!cmd` between turns (a turn's
 /// live line says it, a card has its own `esc`), `ctrl+o expand`, `? keys`,
 /// else nothing; and never a key the hint row draws.
@@ -284,7 +284,7 @@ fn the_slot_is_the_first_key_that_applies() {
     }
 }
 
-/// An empty input offers `? keys` in the slot (§9.3), a new session's as
+/// An empty input offers `? keys` in the slot, a new session's as
 /// any other's; `ctrl+o expand` comes first while there is a step to open,
 /// and an armed press before both.
 #[test]
@@ -356,7 +356,7 @@ fn every_bound_key_is_shown_or_an_app_key() {
             }
         }
     }
-    // The app keys themselves: quit and stop everywhere (§6.1), bar an
+    // The app keys themselves: quit and stop everywhere, bar an
     // input with text, where `ctrl+c` clears it; clear the screen and the
     // detail view only where the input has the keyboard.
     let quit = press(Key::ctrl('q'));

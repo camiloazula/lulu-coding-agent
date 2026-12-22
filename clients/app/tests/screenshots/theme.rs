@@ -1,4 +1,4 @@
-//! The two themes (`docs/design/app.md` §4): every element has the same role
+//! The two themes: every element has the same role
 //! in dark and light, and `ui.theme: auto` follows the system.
 use std::collections::HashMap;
 
@@ -7,7 +7,7 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{HeadlessAppContext, WindowAppearance};
 use lulu_app::theme::{self, AppearanceLook, Colour, Font, Role, TextSize, Tokens};
 
-/// The elements whose fill is a token, and the token (`app.md` §4's table
+/// The elements whose fill is a token, and the token (the table of colours
 /// names each role): the same table is read for both themes, so an element
 /// that took one token in dark and another in light fails.
 fn roles(tokens: &Tokens) -> [(&'static str, Colour); 4] {
@@ -416,7 +416,7 @@ impl gpui_kit::Render for Probe {
     }
 }
 
-/// `app.md` §5: an icon is drawn 14 px wide and high, in the window's own
+/// An icon is drawn 14 px wide and high, in the window's own
 /// rem (gpui-component's `small` size is 0.875 rem, 11.4 px at the theme's
 /// 13 px, which is why the size is set in pixels).
 pub(crate) fn icons_are_14_px(mut cx: HeadlessAppContext) {

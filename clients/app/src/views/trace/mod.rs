@@ -1,4 +1,4 @@
-//! The Trace view (`app.md` §16): the session as a plane of what ran, in the
+//! The Trace view: the session as a plane of what ran, in the
 //! centre column's place while it is on. Every turn is a frame, every
 //! request, call and wait a typed node, joined by edges, time running top to
 //! bottom, drawn from the turn reducer's trace (`agent::turn::trace`), which

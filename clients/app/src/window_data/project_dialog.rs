@@ -1,7 +1,7 @@
-//! What the Create project and Edit project dialog holds (`app.md` §9.20),
+//! What the Create project and Edit project dialog holds,
 //! without a window: a name and the folders, the first the primary, and why
 //! the last save was refused. The record and the rule are the SDK's
-//! (`agent::project`, `docs/design/projects.md`); the dialog only gathers
+//! (`agent::project`); the dialog only gathers
 //! what `agent::project::set` is handed.
 
 use std::path::{Path, PathBuf};

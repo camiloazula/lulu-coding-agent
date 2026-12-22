@@ -1,7 +1,6 @@
 //! The static floor of a request: what `lulu` sends on every request of every
 //! turn before the conversation adds anything, pinned so that a change that
-//! grows it shows in review (`docs/design/system-prompt.md`, "A request keeps
-//! its start").
+//! grows it shows in review.
 //!
 //! The real binary runs one-shot against the loopback fake
 //! (`common/fake_openai.rs`) in a workspace holding a `CLAUDE.md`, with the

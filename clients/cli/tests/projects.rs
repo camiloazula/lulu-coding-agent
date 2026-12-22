@@ -1,4 +1,4 @@
-//! `lulu -1` in a defined project (`docs/design/projects.md`), end to end.
+//! `lulu -1` in a defined project, end to end.
 //!
 //! The real binary runs one-shot against a loopback fake model whose tool
 //! call reads a file in the project's other source, with a throwaway `HOME`

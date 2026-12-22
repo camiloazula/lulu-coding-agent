@@ -1,4 +1,4 @@
-//! The light that crosses a line of text (`app.md` §5, §7): a short window of
+//! The light that crosses a line of text: a short window of
 //! letters in the `glint` colour that moves from the first letter to past the
 //! last, then rests before it comes round again. The live line's word and a
 //! running session's title in the sidebar both have it, so the rule is here,

@@ -284,13 +284,13 @@ pub fn check_tool_metadata(tools: &[Tool<CapabilityContext>]) -> Result<(), Tool
     Ok(())
 }
 
-/// Validate that every tool declares how a person sees its calls (design
-/// spec §9.6): a display whose verb is one word in sentence case (`Read`,
-/// `Map`; never an id like `repo_map`), and whose target reads only
-/// arguments the tool's schema has. Each capability's metadata test runs
-/// it over its tools, and the `lulu` binary over every tool it registers;
-/// agent assembly does not, so a tool built by hand without a display still
-/// loads (its name made readable stands in). Returns the first problem.
+/// Validate that every tool declares how a person sees its calls: a display
+/// whose verb is one word in sentence case (`Read`, `Map`; never an id like
+/// `repo_map`), and whose target reads only arguments the tool's schema has.
+/// Each capability's metadata test runs it over its tools, and the `lulu`
+/// binary over every tool it registers; agent assembly does not, so a tool
+/// built by hand without a display still loads (its name made readable stands
+/// in). Returns the first problem.
 pub fn check_tool_display(tools: &[Tool<CapabilityContext>]) -> Result<(), ToolMetadataError> {
     for tool in tools {
         let name = &tool.def.name;

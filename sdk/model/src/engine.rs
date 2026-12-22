@@ -1,4 +1,4 @@
-//! Which server is behind a `base_url` (`docs/design/engines.md`).
+//! Which server is behind a `base_url`.
 //!
 //! A provider is the wire protocol (Anthropic Messages, `OpenAI` Chat
 //! Completions); an engine is the server that speaks it. The same oMLX serves

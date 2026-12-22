@@ -1,4 +1,4 @@
-//! What the Steps tab says of a node of the Trace view (`app.md` §14, §16):
+//! What the Steps tab says of a node of the Trace view:
 //! the facts block over a step, and the page of a node that is no step (a
 //! request, your message, a fold, a wait, a hook or a cut, a saved answer, a
 //! whole turn). Every fact and word is the SDK's (`agent::turn::trace`'s

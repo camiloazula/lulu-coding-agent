@@ -1,7 +1,7 @@
-//! The settings sheet (§10 `/settings`, [`tabs`]) and its simplest pages
-//! (§9.12): the permission mode, the reasoning effort, the profile and the
-//! logs. Each builds its rows and answers the sheet's events; the sheet
-//! draws them and takes the keys.
+//! The settings sheet (`/settings`, [`tabs`]) and its simplest pages: the
+//! permission mode, the reasoning effort, the profile and the logs. Each builds
+//! its rows and answers the sheet's events; the sheet draws them and takes the
+//! keys.
 //!
 //! The mode, effort and profile apply to the session on `enter` and are saved
 //! as the default, so a new session starts with them. The App applies them

@@ -387,7 +387,7 @@ fn draw_screens(theme: Theme) -> Vec<Buffer> {
     })
 }
 
-// ── hint rows, drawn from the keymap (design spec §6, §9.2) ──
+// ── hint rows, drawn from the keymap ──
 
 fn live_app() -> crate::app::App {
     crate::app::App::new(
@@ -434,11 +434,11 @@ fn line_text(line: &ratatui::text::Line<'_>) -> String {
         .collect()
 }
 
-// ── the status line and the live line (design spec §9.3, §7) ──
+// ── the status line and the live line ──
 
 /// `cfg` with a key for the `openai` provider unless it sends to an address
 /// of its own, so the model's provider works whatever the machine's
-/// environment holds and the status row marks none (§9.3).
+/// environment holds and the status row marks none.
 pub(crate) fn with_openai_key(mut cfg: Config) -> Config {
     let openai = agent::ProviderName::openai();
     if cfg.provider_base_url(&openai).is_none() {
@@ -471,7 +471,7 @@ fn row_at(buffer: &Buffer, y: u16) -> String {
         .to_string()
 }
 
-/// The row of the status line: the last one inside the input box (§9.3),
+/// The row of the status line: the last one inside the input box,
 /// above its bottom border, which is the first one under the input's prompt.
 /// A sheet, the palette or the file picker takes the status line's place in
 /// the box, so with one open this is the last row of its list; a short
@@ -503,7 +503,7 @@ fn blank_sides(row: &str) -> String {
         .to_string()
 }
 
-// ── the input box (design spec §9.1) ──
+// ── the input box ──
 
 /// Put `text` in the input with the caret at its end, as typing it would.
 fn set_input(app: &mut crate::app::App, text: &str) {

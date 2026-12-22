@@ -1,4 +1,4 @@
-//! The context sheet (§10 `/context`, read-only): the model's context
+//! The context sheet (`/context`, read-only): the model's context
 //! window and what fills it.
 //!
 //! Opened by `/context`. Shows the live breakdown (messages / tool schemas /

@@ -1,4 +1,4 @@
-//! The colour picker of Settings › Appearance (`app.md` §10): the popover that
+//! The colour picker of Settings › Appearance: the popover that
 //! hangs under a colour's pill when its dot is pressed, a saturation and value
 //! square over a hue strip, each with a round handle at the colour it shows.
 //!

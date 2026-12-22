@@ -117,7 +117,7 @@ where
     /// cursor after scroll-region manipulation.
     last_known_cursor_pos: Position,
     /// The inline viewport's area while the alternate screen is shown (the
-    /// detail view, §9.15): where the live area goes back to.
+    /// detail view): where the live area goes back to.
     inline_area: Option<Rect>,
     /// What sets lulu's cursor ([`cursor::set_sequence`]); empty until
     /// [`Self::set_cursor_style`] (only on a terminal) and again once
@@ -210,7 +210,7 @@ where
     }
 
     /// Show the alternate screen, the whole of it the viewport: the detail
-    /// view (§9.15). The inline viewport's area is kept for
+    /// view. The inline viewport's area is kept for
     /// [`Self::leave_alternate_screen`]; scrollback and the live area stay
     /// on the main screen, untouched. Called every frame the view is open:
     /// a screen that changed size is cleared and redrawn whole.
@@ -702,7 +702,7 @@ where
     }
 
     /// Wipe the entire terminal screen, drop both diff buffers, and
-    /// re-anchor the inline viewport to row 0, for `ctrl+l` (§6.1). Without this, a previous
+    /// re-anchor the inline viewport to row 0, for `ctrl+l`. Without this, a previous
     /// bottom-anchored chrome would leave the input stranded mid-screen
     /// with stale rows bleeding through above — diff-based rendering only
     /// refreshes cells inside the viewport rect, so anything that lived

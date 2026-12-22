@@ -62,7 +62,7 @@ pub(crate) const RATCHET: &str = "word-collision";
 /// entry, and one that grows fails before a bless can write it; the only way
 /// one is added or raised is a review of this list.
 pub(crate) const KEPT: &[(&str, &str, usize)] = &[
-    // `foundations.md` §4: each field is the design's token by its name.
+    // Each field is the design's token by its name.
     ("wide-struct", "clients/app/src/theme.rs:Tokens", 29),
     // GUIDELINES, "A lint exception": `linker_messages` fires on some builds
     // and not under clippy, so an `expect` would fail where it is quiet.
@@ -73,7 +73,7 @@ pub(crate) const KEPT: &[(&str, &str, usize)] = &[
     ("inner-allow", "clients/cli/tests/common/mod.rs", 1),
     // `ToolFault::Words`, a tool's words for the model, and
     // `ToolFault::Unknown`, the run loop's sentence that lists what the
-    // request advertised (architecture.md, "Errors").
+    // request advertised.
     ("opaque-error", "sdk/model/src/error.rs", 2),
     // `Denied`: the person's or the policy's words.
     ("opaque-error", "capabilities/skills/src/error.rs", 1),

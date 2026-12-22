@@ -1,9 +1,9 @@
 //! The engine table: what lulu knows about each engine, each fact tagged with
-//! where it came from (`docs/design/engines.md`, "Engine profiles").
+//! where it came from.
 //!
-//! A fact is **measured** only where a `live` fixture or the design doc's
-//! measurements record it (oMLX's, vLLM's, `mlx_lm`'s and `SGLang`'s rows); **documented**
-//! where the engine's file in `docs/design/engines/` states it from docs or source; **unknown**
+//! A fact is **measured** only where a `live` fixture or a recorded
+//! measurement shows it (oMLX's, vLLM's, `mlx_lm`'s and `SGLang`'s rows); **documented**
+//! where the engine's docs or source state it; **unknown**
 //! otherwise, and unknown means today's behaviour: nothing here changes a
 //! request.
 
@@ -61,7 +61,7 @@ const fn omlx() -> EngineProfile {
 
 /// Ollama 0.35.0: trims the oldest messages by default; no count endpoint.
 /// Thinking: only the effort hint is documented (`reasoning_effort` becomes
-/// `think`, `docs/design/engines/ollama.md`, `openai/openai.go` 766-776); how
+/// `think`, `openai/openai.go` 766-776); how
 /// to turn it off through the OpenAI-compatible API is not, so that stays
 /// unknown in this row (one row serves every Ollama model). The off switch is
 /// read per model from `/api/show` (`listed_thinking::ollama_thinking`).
@@ -94,8 +94,7 @@ const fn lmstudio() -> EngineProfile {
 }
 
 /// llama.cpp `llama-server` b11960 (0.8.0), every fact measured on 2026-10-29
-/// (`docs/design/engines/llamacpp.md`, "Measured";
-/// `tests/fixtures/engines/llamacpp/`), over Chat Completions and Messages, on
+/// (`tests/fixtures/engines/llamacpp/`), over Chat Completions and Messages, on
 /// a Qwen-style template (`ornith-1.5:35b`) and gpt-oss's harmony template.
 /// It refuses a prompt that reaches a slot's window, and only the prompt: a
 /// prompt that fits with `max_tokens` past the window is taken, and the reply
@@ -127,7 +126,7 @@ const fn llamacpp() -> EngineProfile {
 }
 
 /// `mlx_lm.server` 0.32.0, every fact measured on 2026-10-10
-/// (`docs/design/engines/mlx-lm.md`, "Measured"; `tests/fixtures/engines/mlx-lm/`).
+/// (`tests/fixtures/engines/mlx-lm/`).
 /// It enforces no window: a 279,715-token prompt, 17,571 over the model's
 /// 262,144, was taken whole, recalled from its first line, and a reply ran on
 /// past the window until `max_tokens`. "Never cuts" is measured on Nemotron-H
@@ -155,8 +154,8 @@ const fn mlx_lm() -> EngineProfile {
     }
 }
 
-/// vLLM 0.31.0, measured live on 2026-10-08 (`docs/design/engines/vllm.md`,
-/// "Measured"; `tests/fixtures/engines/vllm/`). It rejects prompt plus
+/// vLLM 0.31.0, measured live on 2026-10-08
+/// (`tests/fixtures/engines/vllm/`). It rejects prompt plus
 /// `max_tokens` over the window, ends a reply at the window, cuts a prompt
 /// only when a request opts in with `truncate_prompt_tokens`, and counts a
 /// whole request at `/tokenize`. Its reply carries no `cached_tokens` unless
@@ -185,13 +184,13 @@ const fn vllm() -> EngineProfile {
 }
 
 /// `SGLang`, measured live on 2026-10-14 (a Metal-fork dev build with
-/// one model, `docs/design/engines/sglang.md` "Measured"): a prompt plus
+/// one model): a prompt plus
 /// `max_tokens` over the window is refused up front on both routes, and a
 /// prompt alone over it too; with no `max_tokens` a reply stops at the window
 /// (`finish_reason: length` at 32,766 of 32,768); `/tokenize` and
 /// `/v1/messages/count_tokens` both count a request. Those are the server's
-/// own checks, the same for every model this build serves (the spec was
-/// read from v0.5.21; the run was a Metal-fork dev build). The stop at the
+/// own checks, the same for every model this build serves (the source
+/// read was v0.5.21; the run was a Metal-fork dev build). The stop at the
 /// window was checked on Chat Completions only, so it stays unknown here.
 /// `--allow-auto-truncate` (off by default) makes it cut instead: documented,
 /// the flag was not toggled. No cap: Chat Completions has no field, and Messages accepts
@@ -216,7 +215,7 @@ const fn sglang() -> EngineProfile {
 }
 
 /// Splash 1.8.0, every fact documented from its source
-/// (`docs/design/engines/splash.md`; a live check on 2026-12-09 recorded its
+/// (a live check on 2026-12-09 recorded its
 /// model list, counts and window, and `tests/fixtures/engines/splash/` are
 /// `live` for those and `source` for the rest): a prompt at or over the window is refused with HTTP 400
 /// and only the prompt, generation stops at the window, nothing is cut, and
@@ -255,8 +254,8 @@ const fn anthropic() -> EngineProfile {
 
 /// The `OpenAI` API: rejects up front; whether `max_completion_tokens` counts
 /// toward the window is a live-check question, so it is read as the strict
-/// kind, as the design doc does. Its count endpoint takes the Responses
-/// shape only, so none is offered.
+/// kind. Its count endpoint takes the Responses shape only, so none is
+/// offered.
 const fn openai() -> EngineProfile {
     EngineProfile {
         enforcement: Fact::Documented(Enforcement::RejectsPromptAndReply),

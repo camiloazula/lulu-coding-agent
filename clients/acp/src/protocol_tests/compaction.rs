@@ -31,9 +31,9 @@ fn compacted_then_answered() -> Turn {
     compacting.then(Turn::says("Answered.")).done()
 }
 
-/// A compaction inside a turn reaches the editor as the TUI's notice
-/// (§9.9), after the answer; a `/compact` between turns says it in its own
-/// reply, and its event never opens the next prompt.
+/// A compaction inside a turn reaches the editor as the TUI's notice, after the
+/// answer; a `/compact` between turns says it in its own reply, and its event
+/// never opens the next prompt.
 #[tokio::test]
 async fn a_compaction_in_the_turn_reaches_the_editor_as_its_notice() {
     let (stop, harness) = run(
@@ -114,7 +114,7 @@ async fn a_compaction_inside_the_turn_reaches_the_editor_as_its_notice() {
 }
 
 /// The agent gone mid-prompt is the TUI's `✗ The agent stopped
-/// unexpectedly` (§9.10) with ACP's own cause, not a protocol error.
+/// unexpectedly` with ACP's own cause, not a protocol error.
 #[tokio::test]
 async fn a_gone_agent_reads_as_its_problem() {
     let (stop, harness) = run(

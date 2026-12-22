@@ -1,5 +1,5 @@
 //! The work a save sets going that must run whole whether or not the window
-//! that started it is still there (`tui.md` §9.12: leaving the form while a
+//! that started it is still there (leaving the form while a
 //! key write runs "changes none of that: it ends, or is undone, whole").
 //!
 //! A key job is the keyring's step on a thread of its own, then the loop's half

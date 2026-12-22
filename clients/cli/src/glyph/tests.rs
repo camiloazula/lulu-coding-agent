@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use super::{Glyph, SPINNER};
 use crate::theme::{theme, Token};
 
-/// Each glyph, its symbol and its one meaning, as design spec §5 lists them.
+/// Each glyph, its symbol and its one meaning.
 #[test]
 fn each_glyph_has_its_symbol_and_one_meaning() {
     use Token::{Accent, Err, Hint, ModeAuto, ModeBypass, ModeManual, Muted, Ok, Warn};
@@ -63,7 +63,7 @@ fn each_glyph_has_its_symbol_and_one_meaning() {
     }
 }
 
-/// The symbols two variants may share (spec §5), each pair always drawn
+/// The symbols two variants may share, each pair always drawn
 /// beside what tells it apart: the meter's empty and full rings are the
 /// unchosen and the chosen option's, and sit beside their figure. No other
 /// symbol is shared.
@@ -103,7 +103,7 @@ fn the_helpers_pick_the_glyph_for_the_state() {
     assert_eq!(Glyph::spinner(SPINNER.len() + 2), "⠹");
 }
 
-/// The meter's ring by the used share (§9.3): empty at 0%, a quarter up to
+/// The meter's ring by the used share: empty at 0%, a quarter up to
 /// 37%, a half to 62%, three quarters to 87%, full from 88%.
 #[test]
 fn the_meter_fills_with_the_used_share() {
@@ -159,7 +159,7 @@ fn each_mode_has_its_glyph_and_token() {
     assert_eq!(symbols.len(), 3, "the shapes alone tell the modes apart");
 }
 
-/// The overloaded symbols the redesign retired (spec §5): never drawn again.
+/// The overloaded symbols the redesign retired: never drawn again.
 const RETIRED: [char; 7] = ['◉', '◐', '☑', '⎿', '┃', '⚠', '⌕'];
 
 #[test]
@@ -252,8 +252,8 @@ fn the_scan_sees_a_literal_but_not_a_comment_or_a_test() {
     );
 }
 
-/// `↳` is the vocabulary's (§5): written as a literal anywhere else, the
-/// scan names it. Seven retired symbols, as §5 lists them.
+/// `↳` is the vocabulary's: written as a literal anywhere else, the
+/// scan names it. Seven symbols are retired.
 #[test]
 fn the_queued_glyph_is_a_status_literal_and_seven_symbols_are_retired() {
     assert_eq!(

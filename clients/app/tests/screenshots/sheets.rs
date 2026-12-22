@@ -1,4 +1,4 @@
-//! Settings and Help as a sheet over the main window (`app.md` §9.12, §10),
+//! Settings and Help as a sheet over the main window,
 //! headless: how they open and close, that one replaces the other, that the
 //! keys are the sheet's while it is up, and that closing leaves a field as
 //! `esc` does. A question arriving under a sheet is `cards.rs`'s.

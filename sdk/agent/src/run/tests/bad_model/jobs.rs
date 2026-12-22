@@ -4,8 +4,7 @@
 //! in one measured run), answers while the job still runs, forgets the job
 //! ended, and pipes a slow command through `tail`, whose output a kill would
 //! lose. Each test plays one habit through the real run loop and the real io
-//! tools with small real timings (`docs/design/weak-model-guards.md`,
-//! "Polling a job").
+//! tools with small real timings.
 //!
 //! A job here waits for a file the test's model creates ([`let_go`]), so what
 //! ends it is a step of the script and no clock decides a test: the step

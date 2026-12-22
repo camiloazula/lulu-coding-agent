@@ -1,11 +1,11 @@
-//! The aside card's state (design spec §9.17): a side question and its answer.
+//! The aside card's state: a side question and its answer.
 //!
 //! What an aside is (one card, replaced by the next question, an answer to a
 //! gone card dropped, keeping it as a notice and assistant text) is
 //! `agent::aside::Asides`, the same in every frontend. What stays here is the
 //! terminal's: the answer's rows as `tui::aside_card` last wrapped them, and where
 //! a kept card is printed. `tui::aside_card` draws the card above the input, and
-//! `esc` dismisses it (the esc ladder, §6.2).
+//! `esc` dismisses it (the esc ladder).
 
 use std::cell::RefCell;
 
@@ -18,7 +18,7 @@ use super::App;
 /// last drawn as.
 #[derive(Default)]
 pub(crate) struct AsideCard {
-    /// The side question on screen (§9.17), if any. It is never part of the
+    /// The side question on screen, if any. It is never part of the
     /// conversation.
     asides: Asides,
     /// The answer's rows as `tui::aside_card` last wrapped them, with the width
@@ -70,7 +70,7 @@ impl App {
     }
 
     /// `enter keep`: print the card into the terminal, a notice with the
-    /// question (§9.9) and the answer as assistant text (§9.8), and close it.
+    /// question and the answer as assistant text, and close it.
     /// The blocks are the view's: the transcript stays as it was. A card with
     /// no answer yet, or none at all, has nothing to keep and stays.
     pub(crate) fn keep_aside(&mut self) {

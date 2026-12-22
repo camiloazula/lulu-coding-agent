@@ -1,4 +1,4 @@
-//! The terminal's own progress bar (`docs/design/tui.md` §4): the `ConEmu`
+//! The terminal's own progress bar: the `ConEmu`
 //! "progress state" sequence (OSC 9;4) that Ghostty, iTerm2, Windows
 //! Terminal and `WezTerm` draw on the tab or the taskbar. It shows what the
 //! conversation does while the window is behind another: a turn running, a

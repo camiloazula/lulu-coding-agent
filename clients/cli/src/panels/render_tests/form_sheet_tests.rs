@@ -1,4 +1,4 @@
-//! The form sheets (design spec §9.12) drawn into a buffer:
+//! The form sheets drawn into a buffer:
 //! the model tab with its providers as groups, an MCP server's form, and every
 //! form on a 24-row terminal, scrolled, with the cursor on the edited field.
 
@@ -149,7 +149,7 @@ fn style_on(buffer: &Buffer, y: u16, text: &str) -> ratatui::style::Style {
     style_at(buffer, x, y)
 }
 
-/// `page` on the settings sheet (§10), as a command opens it.
+/// `page` on the settings sheet, as a command opens it.
 pub(super) fn on_settings(page: impl Into<crate::panels::Page>) -> crate::panels::SettingsSheet {
     crate::panels::SettingsSheet::with_page(crate::panels::SettingsContext::for_test(), page.into())
 }

@@ -1,4 +1,4 @@
-//! The terminal tab's colours and type (`docs/design/app.md` §14, The Terminal tab): the
+//! The Terminal tab's colours and type: the
 //! sixteen ANSI colours, the foreground, the ground and the cursor, all
 //! derived from the tokens in force, so they follow the preset, the mode and
 //! the person's own adjustments, and the cube and the greys of the 256-colour

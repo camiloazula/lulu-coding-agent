@@ -1,7 +1,7 @@
 //! Renders the window headlessly (macOS, Metal) from scripted sessions on a
 //! held clock, dark and light, and writes the PNGs to `target/screenshots/`
-//! for review. Each board of `app.md` §11 is compared with its reference under
-//! `docs/design/app-screens/` (`golden`; `-- bless` writes them again), and
+//! for review. Each board is compared with its reference under
+//! `tests/screens/` (`golden`; `-- bless` writes them again), and
 //! the checks around them assert that the frame renders and that the window's
 //! parts are there. Skipped on other platforms.
 
@@ -378,7 +378,7 @@ mod macos {
 
     /// A reader at the end who unfolds a run of reads sees the row they
     /// clicked stay where it was, its reads under it, rather than the view
-    /// following the new end (§9.4).
+    /// following the new end.
     pub(crate) fn an_unfolded_row_stays_under_the_pointer(mut cx: HeadlessAppContext) {
         let facts = Facts::new(agent::Config::default(), None);
         let mut workspace_entity = None;
@@ -438,7 +438,7 @@ mod macos {
     }
 
     /// A reader at the end follows what streams in; one who scrolled up to
-    /// read stays where they are, with a button to come back (§9.4).
+    /// read stays where they are, with a button to come back.
     pub(crate) fn a_reader_who_scrolled_up_stays_there(mut cx: HeadlessAppContext) {
         let facts = Facts::new(agent::Config::default(), None);
         let mut workspace_entity = None;
@@ -577,7 +577,7 @@ mod macos {
 
 fn main() {
     // First, as in the app's own `main`: the review pane's commit runs in the
-    // OS sandbox, whose launcher is this binary (`docs/design/sandbox.md`).
+    // OS sandbox, whose launcher is this binary.
     lulu_sdk::capabilities::io::sandbox::enter();
     // The words after `--`; a flag of cargo's (`--nocapture`) is not one.
     let words: Vec<String> = std::env::args()

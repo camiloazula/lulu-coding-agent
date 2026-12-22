@@ -48,7 +48,7 @@ pub(super) fn cases() -> Vec<Case> {
     #[cfg(unix)]
     cases.extend(outside_link_cases(none));
     // A link that stays inside the plugin is refused too: lulu follows no
-    // link in a plugin (stricter than §4.1, and said on the spec page).
+    // link in a plugin (stricter than Agent Plugins asks, on purpose).
     #[cfg(unix)]
     cases.extend(inside_link_cases());
     cases.extend(gate_closed_cases());

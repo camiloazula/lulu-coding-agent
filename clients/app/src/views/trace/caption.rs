@@ -1,4 +1,4 @@
-//! The caption a node of the plane shows (`app.md` §16, "Reading a node"):
+//! The caption a node of the plane shows:
 //! a small card beside it when the pointer rests on it for 350 ms or the
 //! keyboard arrives on it, with the type's tile and word, the title whole
 //! and up to four facts, the SDK's (`Caption::of`). It holds no

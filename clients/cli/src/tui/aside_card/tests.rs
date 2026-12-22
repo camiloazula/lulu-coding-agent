@@ -26,7 +26,7 @@ fn answered(question: &str, answer: &str) -> App {
     app
 }
 
-/// With the shell card up, `esc` is its (it skips the runs first, §6.2):
+/// With the shell card up, `esc` is its (it skips the runs first):
 /// the shell card's keys row says `esc skip`, and the aside card's does
 /// not say it again.
 #[test]
@@ -70,7 +70,7 @@ fn no_aside_takes_no_rows() {
     assert_eq!(height(&test_app(), 100), 0);
 }
 
-/// The question keeps the colours it was typed in (§9.17): a chip in its
+/// The question keeps the colours it was typed in: a chip in its
 /// own colour over the muted words.
 #[test]
 fn the_question_colours_its_chips() {
@@ -100,7 +100,7 @@ fn the_question_colours_its_chips() {
     );
 }
 
-/// The spec's card (§9.17): the title with `not saved`, the question in
+/// An answered card: the title with `not saved`, the question in
 /// the content column, a blank, the answer, the border, the keys row.
 #[test]
 fn an_answered_card_is_a_titled_box_with_its_keys_row_under_it() {
@@ -227,7 +227,7 @@ fn the_ellipsis_fits_when_the_last_row_is_full() {
 
 /// The keys row is the keymap's: `enter keep` only while the input binds
 /// it (an answer, nothing typed), and what `esc` does now: with a sheet
-/// over the card it closes the sheet first (the ladder, §6.2), and the
+/// over the card it closes the sheet first (the esc ladder), and the
 /// row says so.
 #[test]
 fn the_keys_row_follows_the_keymap() {

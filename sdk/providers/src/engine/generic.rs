@@ -1,5 +1,4 @@
-//! The generic adapter: how lulu reads a server it does not know
-//! (`docs/design/engines.md`, "Detection" and "Learning from errors").
+//! The generic adapter: how lulu reads a server it does not know.
 //!
 //! It looks for a window under the field names servers commonly use. A field
 //! that names the limit the server enforces (`max_model_len`, a slot's
@@ -73,8 +72,7 @@ pub(crate) const NATIVE_PROBES: [&str; 5] = [
 
 /// Error codes a server sends inside a stream when the model's tool call did
 /// not parse: oMLX's, cut off (`incomplete_tool_call`) or malformed
-/// (`invalid_tool_call`), over both of its protocols
-/// (`docs/design/engines/omlx.md`, "Error bodies"). The server keeps the
+/// (`invalid_tool_call`), over both of its protocols. The server keeps the
 /// call's text back, so nothing reaches lulu to repair; the stream is read
 /// as [`model::StreamErrorKind::BrokenCall`]. The run loop sends the request
 /// again once when a call it offered was delivered, and otherwise keeps the
@@ -92,7 +90,7 @@ pub(crate) const OVERFLOW_CODE_FIELDS: [&[&str]; 3] =
     [&["code"], &["error_type"], &["metadata", "error_type"]];
 
 /// Wordings that state a request is over a limit, from the engines that use
-/// them (`docs/design/engines/<engine>.md`, "Error bodies"). The shared
+/// them in their error bodies. The shared
 /// overflow rule (`http::error`) reads them field by field.
 pub(crate) const OVERFLOW_STATEMENTS: [&str; 14] = [
     // LiteLLM's own class for an overflow, whatever the upstream's words.

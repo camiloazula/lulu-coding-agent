@@ -1,4 +1,4 @@
-//! The buttons of a card (`app.md` §4): 30 px tall, 6 px radius, a 1 px
+//! The buttons of a card: 30 px tall, 6 px radius, a 1 px
 //! `line` border on `surface`; the primary one is `accent`.
 
 use gpui_kit::prelude::FluentBuilder as _;

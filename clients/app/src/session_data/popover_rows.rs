@@ -1,4 +1,4 @@
-//! The tray's popovers as plain data (`app.md` §9.12): a title row with its
+//! The tray's popovers as plain data: a title row with its
 //! scope, a filter, rows in groups, a detail
 //! line for the focused row, and a keys row. This holds what a popover shows
 //! and how its focus and filter move (its rows, filter and focus are an
@@ -6,7 +6,7 @@
 //! `popovers` builds one from the agent's facts. Nothing here touches a
 //! window, so its tests run without one.
 //!
-//! The rules are the TUI's sheet (`tui.md` §9.12), except for the filter: only
+//! The rules are the TUI's sheet, except for the filter: only
 //! a sheet that is `filterable` has one (the model list and the skills, whose
 //! length is the user's data), where letters filter (space is a letter,
 //! matching label, description or group in any case; the filter is matched

@@ -174,7 +174,7 @@ fn assert_the_text_reads_as_the_tuis(decision: &str, client: &ClientSide) {
         "\n↻ grounding rejected this draft: say what it printed\n\nIt printed something.\n",
         "{decision}: the rejected draft reaches the editor as a thought"
     );
-    // The turn footer is the turn's last thought (§9.8), after the
+    // The turn footer is the turn's last thought, after the
     // answer, and says the turn's one step first, as the TUI's does:
     // `1 step · <time> · 1 in · 1 out`.
     assert_eq!(thoughts.len(), 2, "{decision}: {thoughts:?}");
@@ -207,7 +207,7 @@ fn permission_options(
         .collect()
 }
 
-/// The question card's three choices (§9.11), in its words: once, this
+/// The question card's three choices, in its words: once, this
 /// session (the rule the request named), or deny and say why.
 fn card_choices() -> Vec<(String, String, serde_json::Value)> {
     vec![

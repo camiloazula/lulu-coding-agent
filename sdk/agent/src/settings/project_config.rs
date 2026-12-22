@@ -1,9 +1,8 @@
 //! The config of a folder, for a frontend with several workspaces: the user's
 //! config with the nearest project config at or above the folder, and the
-//! notices the TUI gives at its start for what that file may not set
-//! (`tui.md` §9.9). The loader reads the working directory's; this reads the
-//! folder it is given, so a second workspace runs on its own project config
-//! and says the same words.
+//! notices the TUI gives at its start for what that file may not set. The
+//! loader reads the working directory's; this reads the folder it is given, so
+//! a second workspace runs on its own project config and says the same words.
 
 use std::path::Path;
 

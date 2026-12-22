@@ -12,7 +12,7 @@ fn security_config() -> Config {
 
 /// Settings › Security, two boards: the top (the sandbox's switches and the
 /// permission mode) and, scrolled to its end, the guards, the protected
-/// places and the keys (`app-settings-security`, `-guards`, `app.md` §10).
+/// places and the keys (`app-settings-security`, `-guards`).
 pub(crate) fn security_boards(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -54,8 +54,8 @@ fn security_sandbox_off_config() -> Config {
     cfg
 }
 
-/// Settings › Security with Sandbox off (`app-settings-security-sandbox-off`,
-/// `app.md` §10, §11): the top of the page, where the switch is off, the four
+/// Settings › Security with Sandbox off (`app-settings-security-sandbox-off`):
+/// the top of the page, where the switch is off, the four
 /// settings under it are dimmed with their saved values, and "Applies when
 /// Sandbox is on." closes the group. (Where the platform has no sandbox its
 /// settings are not listed, and the board is the page without them.)

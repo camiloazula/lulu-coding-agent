@@ -164,7 +164,7 @@ fn whitespace_alone_is_not_writing() {
 }
 
 /// A new word starts a fresh sweep of the light; the same word, such as a
-/// second call being written, carries the sweep on (§7).
+/// second call being written, carries the sweep on.
 #[test]
 fn only_a_new_word_restarts_the_light() {
     let mut turn = crate::turn::Transcript::new();

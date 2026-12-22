@@ -1,6 +1,6 @@
-//! The detail view's state (design spec §9.15): the step it shows, how far
+//! The detail view's state: the step it shows, how far
 //! its content is scrolled, and its search. `ctrl+o` opens it on the last
-//! step; nothing printed to scrollback takes a focus (§2), so there is no
+//! step; nothing printed to scrollback takes a focus, so there is no
 //! other step to open it on, and `←` `→` reach the rest.
 //!
 //! The steps are read from the conversation on every frame and key, oldest
@@ -324,7 +324,7 @@ impl App {
         }
     }
 
-    /// Edit the search field around its caret (§6.1), then, when the query
+    /// Edit the search field around its caret, then, when the query
     /// changed, go to the first occurrence at or below the top row. A caret
     /// move alone keeps the occurrence the view is on.
     pub(crate) fn type_detail_search(&mut self, edit: FieldEdit) {

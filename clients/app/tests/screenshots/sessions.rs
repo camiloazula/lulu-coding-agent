@@ -1,4 +1,4 @@
-//! Sessions and workspaces (`app.md` §13), headless: the Empty session and
+//! Sessions and workspaces, headless: the Empty session and
 //! Approval boards with the sidebar of two workspaces, what each session's
 //! state shows, switching, a question or a finished turn in a session that is
 //! not in front announced, and its Allow once and Deny reaching that session's

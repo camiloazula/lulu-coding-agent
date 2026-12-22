@@ -1,4 +1,4 @@
-//! The detail view (design spec §9.15), drawn on the alternate screen:
+//! The detail view, drawn on the alternate screen:
 //!
 //! ```text
 //!   ✓ Edit    sdk/providers/src/http.rs          +2 −1 · 22ms  step 3 of 7

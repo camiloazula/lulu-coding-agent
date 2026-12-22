@@ -1,5 +1,4 @@
-//! Whose guide files a session names and holds the model to
-//! (`docs/design/projects.md`, "Guide files").
+//! Whose guide files a session names and holds the model to.
 
 use serde::{Deserialize, Deserializer, Serialize};
 

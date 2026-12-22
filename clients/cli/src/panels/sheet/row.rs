@@ -3,14 +3,14 @@
 
 use agent::sheet::ListRow;
 
-/// The six row kinds (§9.12), each with one rendering and one key.
+/// The six row kinds, each with one rendering and one key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum RowKind {
     /// One of a choose-one list: `●` chosen, `○` the others; enter chooses.
     Choice { chosen: bool },
     /// `on` / `off`; enter turns it on or off.
     Toggle { on: bool },
-    /// A value, or its §8 empty word (`unset`); enter edits it inline,
+    /// A value, or its empty word (`unset`); enter edits it inline,
     /// except in a [read-only](super::Sheet::read_only) sheet.
     Value {
         value: Option<String>,
@@ -39,10 +39,10 @@ pub(crate) struct Asked {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct LabelMarks {
     /// The label's characters (by index) a query matched: drawn bold, as
-    /// the palette and the file picker show what was typed (§9.13).
+    /// the palette and the file picker show what was typed.
     pub(crate) hits: Vec<usize>,
     /// How many of the label's first characters are drawn in `muted`: the
-    /// folder a path sits in (§9.14).
+    /// folder a path sits in.
     pub(crate) lead: usize,
 }
 

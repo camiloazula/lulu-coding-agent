@@ -1,7 +1,7 @@
 //! A connection test: ask a server for its models with a key and an address
 //! nothing has saved.
 //!
-//! The provider form's `Test connection` (design spec §9.12) uses it. It is the
+//! The provider form's `Test connection` uses it. It is the
 //! request `/model` makes ([`crate::resolver::list_models`]), given the pieces
 //! directly instead of a saved config, and it answers with words a person can
 //! act on instead of a transport error.

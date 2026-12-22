@@ -81,7 +81,7 @@ where
                 // when the turn (and earlier queued messages) finish, or
                 // once the load lands, under the session it loaded.
                 // Queueing is sending: a shell card up is saved, and its runs
-                // go with this message when it is sent (§9.18).
+                // go with this message when it is sent.
                 SubmitRoute::Queue => {
                     app.save_shell_runs();
                     app.turn
@@ -179,7 +179,7 @@ pub(crate) enum SubmitRoute {
 /// Where a message submitted now goes. A local command always runs. While a
 /// turn runs it is queued; so it is while a `/resume` load is pending, to be
 /// sent once the load lands, under the session it loaded, never under the
-/// one the screen still names (`tui.md` §10, `/resume`).
+/// one the screen still names.
 pub(crate) fn submit_route(app: &App, is_local: bool) -> SubmitRoute {
     if is_local {
         return SubmitRoute::Run;
@@ -199,7 +199,7 @@ pub(crate) fn submit_route(app: &App, is_local: bool) -> SubmitRoute {
 }
 
 /// What an approval's answer sends the agent: the answer, and after a deny
-/// a stop (`Deny, and tell Lulu why`, §9.11): the input is the user's, and
+/// a stop (`Deny, and tell Lulu why`): the input is the user's, and
 /// their next message resumes the turn. ACP sends the same
 /// (`AgentOp::answer_approval`).
 fn approval_ops(approval_id: u64, answer: agent::ApprovalAnswer) -> Vec<AgentOp> {
@@ -212,7 +212,7 @@ fn approval_ops(approval_id: u64, answer: agent::ApprovalAnswer) -> Vec<AgentOp>
 /// MCP await, or a live config apply). Single source of truth for
 /// what each [`PanelAction`] *does*.
 ///
-/// Every outcome is a notice or an error (§9.9), as the typed command's: a
+/// Every outcome is a notice or an error, as the typed command's: a
 /// panel selection and the typed `/name value` form are the same command
 /// and read the same in the transcript.
 pub(super) async fn dispatch_panel_action(
@@ -351,7 +351,7 @@ fn start_mcp_reload_or_warn(app: &mut App, pending_tx: &PendingReplySender) {
 /// How a panel-started background operation settled, in the words of the
 /// row that says so: its notice, like the "requested" one, or the words of
 /// its failure. It reaches the run loop over its own channel, no `!cmd`
-/// run's (§9.18).
+/// run's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum OperationNotice {
     /// It did what it was asked: a notice row.
@@ -361,7 +361,7 @@ pub(crate) enum OperationNotice {
 }
 
 /// Print how a panel-started background operation settled, as the notice or
-/// error it is (§9.9): a row, with no shell card and nothing to save.
+/// error it is: a row, with no shell card and nothing to save.
 pub(crate) fn settle_operation(app: &mut App, notice: OperationNotice) {
     match notice {
         OperationNotice::Done(text) => sys_msg(app, text),

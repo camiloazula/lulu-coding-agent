@@ -93,7 +93,7 @@ fn one_typed_letter_leads_with_the_command_it_starts() {
     ));
 }
 
-/// A typed name runs itself (§9.13): with a skill `pr`, `/pr` + `enter`
+/// A typed name runs itself: with a skill `pr`, `/pr` + `enter`
 /// submits `/pr`, though `/profile` leads the list; `↑` moves from it to
 /// the command above, and typing brings the focus back to it.
 #[test]

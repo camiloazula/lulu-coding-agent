@@ -2,7 +2,7 @@
 
 use super::{count_of, glyph, tokens, SessionSetting};
 
-/// The notice `/retry` leaves where the new turn begins (§9.9): the last
+/// The notice `/retry` leaves where the new turn begins: the last
 /// question is run again from scratch.
 pub const RETRYING: &str = "Running the last question again from scratch.";
 
@@ -47,7 +47,7 @@ pub const CONVERSATION_CLEARED: &str = "Conversation cleared.";
 pub const CLEARED_AGENT_GONE: &str = "The local view was cleared, but the agent is unavailable.";
 
 /// What an editor is told of a saved session `/resume load` points its
-/// thread at (`docs/design/sessions.md`): the load replays none of its turns,
+/// thread at: the load replays none of its turns,
 /// so no earlier turn's steps are drawn there; the steps are not gone (the
 /// session keeps a record of what each turn did, which the app, the TUI and
 /// an editor's `session/load` show, and the model can look up the journal).
@@ -106,7 +106,7 @@ pub fn earlier_turns(n: usize) -> String {
 pub const WAITING_ON_YOU: &str = "waiting on you";
 
 /// The notice words while a turn compacts the conversation to make room
-/// for its next request (§9.9); `Compacted …` follows.
+/// for its next request; `Compacted …` follows.
 pub const COMPACTING: &str = "Compacting the conversation to make room";
 
 /// What a "context full" refusal says once the turn's one in-turn
@@ -144,7 +144,7 @@ pub fn unknown_setting(
     )
 }
 
-/// A compaction's notice words (§9.9): `Compacted 42 messages → 6`.
+/// A compaction's notice words: `Compacted 42 messages → 6`.
 #[must_use]
 pub fn compacted(before: usize, after: usize) -> String {
     format!("Compacted {before} messages → {after}")
@@ -179,7 +179,7 @@ fn thinking_recovery(recovery: crate::ThinkingRecovery, lasting: bool) -> String
     }
 }
 
-/// A thinking cut-off's notice words (§9.9): `The model thought for 2.5k
+/// A thinking cut-off's notice words: `The model thought for 2.5k
 /// tokens, past its 2k limit; lowered the effort to high for the rest of this
 /// turn` (or `turned thinking off for the rest of this turn`), or, where there
 /// is nothing to lower, `...; stopped it and told the model to act or answer`. The run stopped the stream and dropped the half-reply,
@@ -195,7 +195,7 @@ pub fn thinking_cut(thought: usize, limit: usize, recovery: crate::ThinkingRecov
     )
 }
 
-/// A repeating thought's notice words (§9.9): `The model's thinking began to
+/// A repeating thought's notice words: `The model's thinking began to
 /// repeat itself after 1.2k tokens, about 300 of them the loop; asked again
 /// without thinking` (or `asked again at the high effort`, or `stopped it and
 /// told the model to act or answer`).
@@ -258,7 +258,7 @@ pub fn take_draft(text: &mut String, solid: usize) -> String {
     text.split_off(start)
 }
 
-/// A repeating reply's notice words (§9.9): `The reply began to repeat itself;
+/// A repeating reply's notice words: `The reply began to repeat itself;
 /// it was stopped and about 600 tokens of the loop dropped`. The loop is taken
 /// off every frontend's text; the saved reply ends where it began.
 #[must_use]
@@ -269,7 +269,7 @@ pub fn repeat_cut(dropped: usize) -> String {
     )
 }
 
-/// The note the request after a revert carries (`system-prompt.md`), one
+/// The note the request after a revert carries, one
 /// line for a file put back: the model's next edit must not build on content
 /// that is gone. A revert is the person's, not the model's.
 #[must_use]
@@ -287,7 +287,7 @@ pub fn removed(path: &str) -> String {
     )
 }
 
-/// A silent cut's notice words (§9.9): `The server read 4k of 9.1k tokens
+/// A silent cut's notice words: `The server read 4k of 9.1k tokens
 /// and dropped the rest; old tool output was shed to fit`. The server cut the
 /// conversation without an error (some engines do), so the person
 /// learns the model answered without part of it.
@@ -339,7 +339,7 @@ pub fn memory_limit_learned(limit: usize) -> String {
     )
 }
 
-/// A notice as plain text (§9.9): `→ ` and its words.
+/// A notice as plain text: `→ ` and its words.
 #[must_use]
 pub fn notice(words: &str) -> String {
     format!("{} {words}", glyph::NOTICE)

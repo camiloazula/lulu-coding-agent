@@ -3,7 +3,7 @@
 //! [`run_hook`] spawns the hook's `command` (argv exactly as the manifest lists
 //! it, never through a shell) in the plugin's folder, writes one JSON-RPC 2.0
 //! request line on stdin, closes it, and reads one response line from stdout,
-//! validated by the order of `docs/design/plugins.md` ("The wire"). Every way
+//! validated in the order the wire protocol sets. Every way
 //! it can go wrong is a [`Reason`]; a failure is logged once at warn and is
 //! never returned as anything the model could read.
 //!
@@ -11,7 +11,7 @@
 //! never awaited, at most [`MAX_ASYNC`] at once, each killed after
 //! [`ASYNC_LIFETIME`].
 //!
-//! Hooks run in the OS sandbox (`docs/design/sandbox.md`, "Plugins") when
+//! Hooks run in the OS sandbox when
 //! [`RunContext::sandbox`] says so: through the io capability's launcher,
 //! reading the plugin's folder, writing its data folder, with no network. A
 //! sandbox that cannot be applied runs nothing, and the hook fails safe.
@@ -85,7 +85,7 @@ pub enum Reason {
     #[error("the program could not start")]
     Spawn,
     /// The OS sandbox is on and could not be applied, so the program did
-    /// not start (`docs/design/sandbox.md`, "When it cannot be applied").
+    /// not start.
     #[error("the sandbox could not be applied: {0}")]
     Sandbox(String),
     /// It ran past its timeout and was killed.
@@ -153,15 +153,14 @@ pub struct RunContext {
     /// The variables the credential store names (`Config::secret_env_vars`),
     /// removed from the environment on top of `config::SECRET_ENV_VARS`.
     pub secret_env: Vec<String>,
-    /// The OS sandbox's settings, under which every hook runs
-    /// (`docs/design/sandbox.md`, "Plugins"); `None` runs it as it is, on a
-    /// host that isolates its programs itself (a test binary, which cannot
-    /// be the sandbox's launcher).
+    /// The OS sandbox's settings, under which every hook runs; `None` runs it
+    /// as it is, on a host that isolates its programs itself (a test binary,
+    /// which cannot be the sandbox's launcher).
     pub sandbox: Option<capabilities_core::sandbox::Settings>,
 }
 
 /// The argument list with `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` expanded in
-/// every argument after `command[0]` (spec §9.2: never in `command`).
+/// every argument after `command[0]` (never in `command`).
 fn expand_args(command: &[String], dir: &Path, data_dir: &Path) -> Vec<String> {
     let root = dir.to_string_lossy();
     let data = data_dir.to_string_lossy();

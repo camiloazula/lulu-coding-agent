@@ -1,4 +1,4 @@
-//! What the window keeps between launches (`app.md` §7): its state as last
+//! What the window keeps between launches: its state as last
 //! written, the pane as the last launch left it, the window's size, and the
 //! write that waits for a burst of changes to end.
 

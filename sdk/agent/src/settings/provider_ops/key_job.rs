@@ -1,4 +1,4 @@
-//! A provider's key written off the event loop (§9.12).
+//! A provider's key written off the event loop.
 //!
 //! The OS keyring can wait as long as the person does (a Keychain prompt), so
 //! a form never calls it on the loop. It hands out a [`KeyJob`] instead

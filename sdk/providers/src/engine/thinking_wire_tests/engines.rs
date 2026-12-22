@@ -136,7 +136,7 @@ async fn omlx_messages_is_told_thinking_is_off_and_how_much_it_may_use() {
 /// request for every instruction.
 #[tokio::test]
 async fn an_engine_with_no_recorded_fact_sends_todays_request() {
-    // Every engine whose spec records no control a profile can hold: Ollama,
+    // Every engine whose docs record no control a profile can hold: Ollama,
     // LM Studio and the three clouds among them.
     for engine in [
         None,

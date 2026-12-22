@@ -1,4 +1,4 @@
-//! The window over several sessions (`app.md` §13): the sidebar, the session
+//! The window over several sessions: the sidebar, the session
 //! in front, the notifications of the others, and what is kept between
 //! launches.
 //!
@@ -101,7 +101,7 @@ pub struct Env {
     pub state_path: Option<PathBuf>,
 }
 
-/// What the sidebar draws (`app.md` §7): the Needs you section and the Pinned
+/// What the sidebar draws: the Needs you section and the Pinned
 /// section, each row with the workspace it is listed under, then every
 /// workspace's list, or in the By time view every workspace's rows under the
 /// day groups.
@@ -365,7 +365,7 @@ impl Shell {
         self.lists.new_session_folder(front)
     }
 
-    /// The branch the strip shows (`app.md` §5): the front session's own, a
+    /// The branch the strip shows: the front session's own, a
     /// worktree's, else its workspace's (the one the sidebar's header shows).
     #[must_use]
     pub fn front_branch(&self) -> Option<String> {
@@ -402,9 +402,8 @@ impl Shell {
         self.keyboard_in_rows(window, cx) || field(self.search.input())
     }
 
-    /// Every workspace's sessions in one list each, newest activity first
-    /// (`app.md` §7): open or saved, nothing sorted by whether an agent is
-    /// loaded.
+    /// Every workspace's sessions in one list each, newest activity first: open
+    /// or saved, nothing sorted by whether an agent is loaded.
     pub(super) fn all_entries(&self, cx: &App) -> Vec<(usize, Vec<directory::DirectoryEntry>)> {
         let opens = self.sessions.opens(&self.lists, cx);
         self.lists

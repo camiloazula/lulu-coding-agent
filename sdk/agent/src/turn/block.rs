@@ -70,9 +70,8 @@ impl Failure {
     }
 }
 
-/// What `enter` on an empty input does after a turn ended on a problem
-/// (design spec §9.10), and what `/retry` does: the way forward the problem
-/// offers.
+/// What `enter` on an empty input does after a turn ended on a problem, and
+/// what `/retry` does: the way forward the problem offers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Redo {
     /// The turn stopped before finishing: send a message that resumes it.

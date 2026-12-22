@@ -15,7 +15,7 @@
 //!      / GFM constructs that ended at that boundary. The block's `text`
 //!      field is then trimmed down to whatever sits after the boundary
 //!      — the block still being written, which the live area draws with
-//!      the same markdown render until it closes (§9.8), so every row
+//!      the same markdown render until it closes, so every row
 //!      reaches scrollback exactly once.
 //!
 //!      Thinking blocks never stream: they land as one `✻ Thought for Xs`
@@ -62,7 +62,7 @@ impl Combined {
 
     /// Inserts a blank line when the incoming block's kind differs from
     /// the last kind pushed to scrollback, and before every problem state and
-    /// diff (each is a block of its own, §7). Shared by `pending_lines` and
+    /// diff (each is a block of its own). Shared by `pending_lines` and
     /// `reflow_now` so spacing is identical for live and rebuilt output.
     fn separate(&mut self, new_kind: BlockKind) {
         let own_block = matches!(new_kind, BlockKind::Problem | BlockKind::Diff);

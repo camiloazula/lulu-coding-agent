@@ -23,8 +23,7 @@ folders:
   `compaction` and more), each a `capability-*` crate in a folder named
   without the prefix.
 
-[docs/design/architecture.md](docs/design/architecture.md) says what each
-crate owns.
+[docs/architecture.md](docs/architecture.md) says what each crate owns.
 
 ## Before you change code
 
@@ -52,8 +51,9 @@ Plain `just` lists every recipe.
   gates, what is built on each platform, the app bundle, submitting a change.
 - [docs/configuration.md](docs/configuration.md): settings, config files,
   providers, permission modes, profiles and environment variables.
-- [docs/design/](docs/design/): the specs, one page per area, from the
-  architecture to the terminal UI, the app and ACP.
+- [docs/architecture.md](docs/architecture.md): how the code is laid out and
+  why, and what to know before changing each area.
+- [docs/glossary.md](docs/glossary.md): what each word means.
 - [docs/plugins.md](docs/plugins.md): writing and installing plugins.
 - [SECURITY.md](SECURITY.md): what lulu guarantees, and how to report a
   vulnerability.

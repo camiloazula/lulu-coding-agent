@@ -1,4 +1,4 @@
-//! The question a turn waits on (design spec §9.11), for every frontend: an
+//! The question a turn waits on, for every frontend: an
 //! approval the permission capability asks (`AgentEvent::ApprovalRequest`),
 //! what it previews of the call, its three choices, the safe one, and what
 //! answering does.
@@ -35,7 +35,7 @@ const PREVIEW_MAX_BYTES: u64 = 1024 * 1024;
 /// A command shows at most this many lines in its preview.
 pub const COMMAND_ROWS: usize = 3;
 
-/// One choice of an approval, in the card's order (§9.11).
+/// One choice of an approval, in the card's order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ApprovalChoice {
     /// `Allow once` (`y`).
@@ -102,7 +102,7 @@ pub struct Prompt {
     /// What `Allow … for this session` covers (`cargo test`); `None`: that
     /// choice is not offered.
     pub session_rule: Option<String>,
-    /// The call as its step row says it (§9.6): the label the tool declared
+    /// The call as its step row says it: the label the tool declared
     /// on `ToolStart` when the frontend has it ([`Self::with_label`]), else
     /// a canonical tool's own or the name made readable.
     pub label: ToolLabel,
@@ -223,7 +223,7 @@ impl Prompt {
         self.session_rule.as_deref().map(present::allow_for_session)
     }
 
-    /// The title (design spec §9.11): `Run a command?`, `Edit a file?`,
+    /// The title: `Run a command?`, `Edit a file?`,
     /// `Create a file?`, `Use a skill?`, else the step's own words as a
     /// question (`Fetch docs.rs/ratatui?`, `Describe shot.png?`).
     #[must_use]

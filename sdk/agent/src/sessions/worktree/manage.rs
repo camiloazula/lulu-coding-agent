@@ -41,7 +41,7 @@ fn command(dir: &Path, args: &[&str]) -> Command {
         .env("GIT_OPTIONAL_LOCKS", "0")
         // lulu runs git on its own (the app's git state, every 20 s); a
         // repository's `core.fsmonitor` is a program, and lulu runs none of
-        // a repository's programs (docs/design/sandbox.md).
+        // a repository's programs.
         .args(["-c", "core.fsmonitor=false"])
         .args(args);
     command

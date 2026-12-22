@@ -4,8 +4,7 @@
 //! The run marks the end of such a call with a [`Held`] (`agent::RunEvent::ToolEnd`,
 //! `agent::AgentEvent::ToolEnd`), a typed marker the reducer reads
 //! (`agent::turn`); nothing ever looks for it in the text. The model's own
-//! result is the guard's text, written for the model
-//! (`docs/design/weak-model-guards.md`); a person reads [`Held::notice`]
+//! result is the guard's text, written for the model; a person reads [`Held::notice`]
 //! instead, which says what lulu did and why in words that need no knowledge
 //! of the guard.
 //!

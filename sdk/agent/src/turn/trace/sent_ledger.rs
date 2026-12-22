@@ -1,11 +1,10 @@
-//! What each request was sent (`docs/design/system-prompt.md`, "What the
-//! trace shows of a request"), as the reducer keeps it: every distinct system
-//! prompt, tool and block once, to a bound in bytes, and each request by the
-//! versions it was sent. A request whose system prompt, tool set or blocks
-//! differ from the request before it (or the conversation's first) gets a
-//! Prompt node ([`super::NodeKind::Prompt`]) just before it on the spine;
-//! the blocks added at a request's end change on most requests and make no
-//! node: its own page lists them.
+//! What each request was sent, for the trace, as the reducer keeps it: every
+//! distinct system prompt, tool and block once, to a bound in bytes, and each
+//! request by the versions it was sent. A request whose system prompt, tool set
+//! or blocks differ from the request before it (or the conversation's first)
+//! gets a Prompt node ([`super::NodeKind::Prompt`]) just before it on the
+//! spine; the blocks added at a request's end change on most requests and make
+//! no node: its own page lists them.
 //!
 //! A version the bound let go is said to be gone (`present::SENT_NOT_KEPT`),
 //! never shown as another.

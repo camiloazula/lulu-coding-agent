@@ -1,4 +1,4 @@
-//! The `/` palette (§9.13): with `/` at the start of the input, the
+//! The `/` palette: with `/` at the start of the input, the
 //! commands and skills the word after it matches, drawn as the palette's
 //! sheet inside the input box, in the status row's place. The input keeps the keyboard, so the sheet's hint
 //! row is the input's keymap (`↑↓ move · enter run · tab complete …`), and
@@ -39,13 +39,13 @@ fn commands_sheet(app: &App) -> Option<Sheet> {
 }
 
 /// The rows the palette asks for (its own borders included), its share of the screen
-/// at most (§9.12); 0 while it is closed.
+/// at most; 0 while it is closed.
 pub(crate) fn palette_height(app: &App) -> u16 {
     commands_sheet(app).map_or(0, |sheet| sheet.height_on(app.screen_rows))
 }
 
 /// The rows the palette keeps before the rest of the live area gives up its
-/// own (§7): all of them on a short screen; 0 while it is closed.
+/// own: all of them on a short screen; 0 while it is closed.
 pub(crate) fn palette_least_height(app: &App) -> u16 {
     commands_sheet(app).map_or(0, |sheet| sheet.least_height_on(app.screen_rows))
 }

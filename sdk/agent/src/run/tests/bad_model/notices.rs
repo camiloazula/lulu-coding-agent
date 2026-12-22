@@ -4,7 +4,7 @@
 //! into each, sends requests in which every text of a user-role message that
 //! is neither the user's own words nor a tool result is one whole
 //! `<lulu_notice kind="…">…</lulu_notice>` block, so the model can tell lulu
-//! from the user (`docs/design/weak-model-guards.md`, "lulu's notes").
+//! from the user.
 use super::*;
 use crate::NudgeKind;
 use capabilities_core::{FinishHooks, RequestEdit, RequestHooks};

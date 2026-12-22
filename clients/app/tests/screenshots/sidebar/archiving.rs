@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The Archived board (`app.md` §11): the column lists the archived sessions
+/// The Archived board: the column lists the archived sessions
 /// of both workspaces by time under the day groups, each row's meta its time
 /// and its workspace, `← Back to sessions` on top, Needs you not drawn though
 /// a session waits, and a row with its menu open (Restore, Reveal folder,

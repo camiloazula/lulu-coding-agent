@@ -10,7 +10,7 @@
 //! first start writes the capabilities' defaults into the user's config, as
 //! the TUI's does (`lulu_sdk::boot::write_capability_defaults`). The agents
 //! themselves are started by the [`Fleet`], the first one here and the others
-//! as sessions open (`app.md` §13).
+//! as sessions open.
 
 use std::path::PathBuf;
 use std::sync::Arc;

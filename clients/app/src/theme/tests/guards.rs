@@ -128,7 +128,7 @@ fn sets_type_by_value(code: &str) -> bool {
     WAYS.iter().any(|way| code.contains(way))
 }
 
-/// `app.md` §4: type is a slot, and nothing outside this module writes a
+/// Type is a slot, and nothing outside this module writes a
 /// size, a line, a face or a weight.
 #[test]
 fn no_other_module_sets_type_by_value() {
@@ -147,7 +147,7 @@ fn no_other_module_sets_type_by_value() {
     );
 }
 
-/// `app.md` §4: every colour is a token, and nothing outside the theme
+/// Every colour is a token, and nothing outside the theme
 /// module names one.
 #[test]
 fn no_other_module_names_a_colour() {

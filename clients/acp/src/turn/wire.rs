@@ -145,7 +145,7 @@ impl Wire {
                     );
                     last.push(SessionUpdate::AgentThoughtChunk(text_chunk(footer)));
                 }
-                // The TUI's problem block (§9.10): glyph and title, the
+                // The TUI's problem block: glyph and title, the
                 // cause, the way forward; no resume on a second strike.
                 Block::Incomplete { ending } => {
                     let problem = present::TurnProblem::incomplete(&ending);

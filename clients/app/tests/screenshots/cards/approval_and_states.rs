@@ -116,7 +116,7 @@ pub(crate) fn approval_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     assert!(!has(&mut cx, handle, "question"));
 }
 
-/// A command the gate judged risky (§9.11): a row under it for each reason,
+/// A command the gate judged risky: a row under it for each reason,
 /// and the question offering allow once and deny only.
 pub(crate) fn approval_risky_card(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
@@ -393,7 +393,7 @@ fn painted_in_roles(
 ) -> usize {
     // The icons and words are painted in their roles in either theme: the
     // bypass mode in the tray, a problem's title, a failed run's icon and a
-    // stopped turn's notice (§5).
+    // stopped turn's notice.
     let count = cx.update(|cx| session_view.read(cx).transcript.row_count());
     let problems = rows_of(cx, handle, "problem", count);
     crate::theme::drawn_in_roles(

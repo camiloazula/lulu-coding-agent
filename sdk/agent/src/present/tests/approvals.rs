@@ -2,7 +2,7 @@
 
 use super::allow_for_session;
 
-/// An approval's choices read as the question card's (§9.11).
+/// An approval's choices read as the question card's.
 #[test]
 fn an_approvals_choices_are_the_question_cards_words() {
     assert_eq!(super::ALLOW_ONCE, "Allow once");

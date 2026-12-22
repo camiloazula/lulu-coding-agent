@@ -22,7 +22,7 @@ fn laid_out(focused: bool, mark: &str, label: &str, description: &str, value: &s
 }
 
 /// The box, the title row with its scope and way out, the filter and its
-/// rule, the group headings and one rendering per row kind, in §9.12's
+/// rule, the group headings and one rendering per row kind, in the sheet's
 /// rhythm: a blank row between the parts and between the groups, and
 /// above the destructive action. Drawn tall enough for its whole list.
 #[test]
@@ -171,7 +171,7 @@ fn the_detail_line_and_the_hint_row_follow_the_focused_row() {
 }
 
 /// Editing a value: the field follows the label, underlined, with the
-/// cursor after its text; the hint row is the field editor's (§9.12).
+/// cursor after its text; the hint row is the field editor's.
 #[test]
 fn editing_a_value_draws_the_field_its_cursor_and_its_keys() {
     let theme = Theme::default();
@@ -284,7 +284,7 @@ fn a_long_field_scrolls_to_its_caret() {
 }
 
 /// A destructive action asks on the detail line: `⊘` and the action in
-/// `warn`, then `enter delete · esc keep` (§9.11, §9.12).
+/// `warn`, then `enter delete · esc keep`.
 #[test]
 fn a_destructive_action_asks_on_the_detail_line() {
     let theme = Theme::default();

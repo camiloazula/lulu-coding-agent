@@ -1,4 +1,4 @@
-//! The `@` list (`app.md` §9.14): an `@` that starts a word shows the
+//! The `@` list: an `@` that starts a word shows the
 //! workspace's files and folders that what follows it matches, in a list
 //! over the composer's top edge ([`super::composer_list`], the `/` list's),
 //! while the text keeps the keyboard and is the filter. It follows the caret:

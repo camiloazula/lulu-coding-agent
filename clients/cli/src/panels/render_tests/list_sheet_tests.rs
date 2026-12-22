@@ -1,4 +1,4 @@
-//! The list sheets (design spec §9.12, §10) drawn into a
+//! The list sheets drawn into a
 //! buffer: sessions, skills, capabilities, context, status and keys.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -480,7 +480,7 @@ fn the_keys_sheet_names_the_clear_and_esc_keys() {
         press(&mut sheet, KeyEvent::from(KeyCode::Backspace));
     }
 
-    // The detail view's keys have their group (§9.15).
+    // The detail view's keys have their group.
     for ch in "search".chars() {
         press(&mut sheet, KeyEvent::from(KeyCode::Char(ch)));
     }

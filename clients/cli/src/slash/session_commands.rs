@@ -127,7 +127,7 @@ async fn start_new_session(app: &mut App, op_tx: &mpsc::Sender<AgentOp>) -> bool
     reset_sent
 }
 
-/// `/copy` and `/copy N` (§10): the answer `plan::copy` picks, with terminal
+/// `/copy` and `/copy N`: the answer `plan::copy` picks, with terminal
 /// controls, bidi overrides and zero-width characters stripped, so a paste
 /// into a shell cannot carry an escape sequence the TUI never showed.
 pub(crate) fn copy(app: &mut App, arg: &str) {
@@ -141,7 +141,7 @@ pub(crate) fn copy(app: &mut App, arg: &str) {
     }
 }
 
-/// `/resume` (§10; `/session` and `/sessions` are its aliases): the
+/// `/resume` (`/session` and `/sessions` are its aliases): the
 /// sessions sheet, the pinned ones first and archived sessions left out;
 /// `/resume --archived` lists those alone, and loading one restores it.
 /// `/resume <id>` loads that session. The old sub-commands (`list`,
@@ -169,7 +169,7 @@ pub(crate) async fn resume(app: &mut App, senders: &LoopSenders, arg: &str) {
     }
 }
 
-/// `/resume delete <id>`: a destructive action always asks first (§9.11).
+/// `/resume delete <id>`: a destructive action always asks first.
 /// The question card names the session and its title; `enter` deletes it
 /// (`delete_session`), `esc` keeps it.
 async fn ask_to_delete(app: &mut App, session_id: &str) {

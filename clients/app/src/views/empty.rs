@@ -1,4 +1,4 @@
-//! The welcome, the empty session (`app.md` §9.16): no version, no tagline, no
+//! The welcome, the empty session: no version, no tagline, no
 //! path. While the session is drawn empty the centre column holds one block,
 //! in the middle of it and a little above (the composer is at the bottom in
 //! every other state): lulu's **mark** (the outlined neuron, [`super::brand`]),
@@ -106,7 +106,7 @@ impl Room {
 /// the keyboard's place among them, its setup row's places, and how many
 /// times its composer's text changed.
 pub struct Welcome {
-    /// What the empty session offers (`app.md` §9.16).
+    /// What the empty session offers.
     starters: Starters,
     /// The keyboard's place among them.
     room: Room,
@@ -372,7 +372,7 @@ impl WelcomeShown {
 
 /// One starter, a chip: content-wide, on `surface` with a `line` border and
 /// `raised` under the pointer; the one the keyboard is on has a `hint`
-/// border (§4's focus).
+/// border (the focus border).
 fn chip(
     id: impl Into<gpui_kit::ElementId>,
     icon: Icon,

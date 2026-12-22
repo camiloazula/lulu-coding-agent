@@ -1,4 +1,4 @@
-//! Settings › Appearance (`app.md` §10): the colour mode as three pictures,
+//! Settings › Appearance: the colour mode as three pictures,
 //! a preset with its adjustments, a colour typed for the mode on show, the
 //! theme copied and imported, the font; and the page's boards.
 use crate::Settle as _;

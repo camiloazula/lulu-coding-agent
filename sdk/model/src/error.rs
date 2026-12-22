@@ -39,7 +39,7 @@ pub enum ModelError {
     },
     /// The request is over the server's window. `window` is the window the
     /// server named in its error, when it named one: a measurement lulu
-    /// learns from (`docs/design/engines.md`, "Learning from errors").
+    /// learns from.
     #[error("context overflow")]
     ContextOverflow { window: Option<usize> },
     /// The server had no memory (or capacity) for the request: a local

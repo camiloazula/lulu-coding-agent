@@ -16,6 +16,7 @@ set. What lulu guarantees about keys, the sandbox and a project's config is in
 - [Reasoning effort](#reasoning-effort)
 - [Permission modes](#permission-modes)
 - [The sandbox](#the-sandbox)
+- [Projects](#projects)
 - [Profiles](#profiles)
 - [Capabilities](#capabilities)
 - [MCP servers](#mcp-servers)
@@ -38,7 +39,7 @@ edit the file by hand.
 | `capabilities_active`, `capabilities`, `capability_slots`, `tools` | Which capabilities are on, their settings, which backend fills a slot, and tools switched off by name ([Capabilities](#capabilities)). |
 | `instructions` | Text that replaces lulu's built-in instruction list. |
 | `system_prompt` | Text that replaces lulu's built-in one-line definition. |
-| `projects` | Named groups of folders a session may work in ([projects.md](design/projects.md)). |
+| `projects` | Named groups of folders a session may work in ([Projects](#projects)). |
 | `ui` | `theme` and `diff_palette` of the terminal UI ([Appearance, logs and telemetry](#appearance-logs-and-telemetry)). |
 | `app` | The desktop app's own settings: `editor`, `notifications`, `sound` and `appearance`. |
 | `agent` | `max_iterations`: how many model requests one turn may take before it is asked to report and ends (100 when unset). |
@@ -159,6 +160,28 @@ contribute. These reach a setting:
 | `/logger`, `/telemetry` | Local logging and span export. |
 | `/project` | This project's folders (terminal and app). |
 
+### In the terminal
+
+| Type or press | What it does |
+| --- | --- |
+| `?` on an empty input, `/keys` | Lists every key and command. |
+| `ctrl+k` | The palette: commands, settings, skills and recent sessions. |
+| `ctrl+o`, `/expand` | The last step in full: output, diff, reasoning. |
+| `!<command>` | Runs your own shell command, without the approval gate and outside the sandbox. `enter` then saves its output into the conversation, `esc` leaves it out. |
+| `/aside <question>` | A side question, answered once on a card without touching the conversation. |
+| `/resume`, `/clear` | Browse saved sessions; start over. |
+| `/compact`, `/retry` | Free context; run the last question again from scratch. |
+
+A turn that stops before finishing says so, and your next message resumes it.
+
+### In an editor
+
+An editor that speaks the Agent Client Protocol launches `lulu acp`. It shows
+each step, an edit as a diff, and lulu's permission questions; rejecting one
+stops the turn. The permission mode, model, reasoning effort and profile are
+session settings there, most slash commands work under the same names, and saved
+sessions reopen from the editor's thread list.
+
 ## Environment variables
 
 | Variable | Effect |
@@ -212,7 +235,10 @@ typed or saved for.
 A model's own settings, under `providers.<name>.models.<id>`: `temperature`,
 `max_tokens`, `top_p`, `top_k`, `seed`, `stop_sequences`, `presence_penalty`,
 `frequency_penalty`, `context_window`, `reasoning_budget` and `stream_watchdog`;
-`/model` › `Model settings` edits them. A provider's own `allow_insecure_http`
+`/model` › `Model settings` edits all but the last. `stream_watchdog` is set in
+the file only, on a provider or a model: `{silence_secs: 180, hard_limit_secs:
+600}` are the defaults. `silence_secs: 0` never cuts a silent stream; raise it
+for a server that hides its reasoning. A provider's own `allow_insecure_http`
 accepts an `http` `base_url` beyond loopback and private addresses.
 
 ![The settings sheet on its Providers tab: each provider you named with its protocol, its address and whether it has an API key](screenshots/providers.png)
@@ -315,8 +341,12 @@ usual address fills an empty base URL with it. `/model` › `Engine and limits`
 (and `/status`) shows the engine, the window, input limit and output cap, each
 with where it came from, and the engine's own setting for its window, with the
 model's training maximum on a row of its own where the engine names one (LM
-Studio, llama.cpp and Ollama). What lulu knows of each engine is in
-[engines.md](design/engines.md).
+Studio, llama.cpp and Ollama).
+
+Two servers need care. Ollama drops the oldest messages of a prompt that does
+not fit, without saying so: raise its `num_ctx` (or `OLLAMA_CONTEXT_LENGTH`)
+for longer conversations. mlx_lm.server enforces no window at all: set
+`context_window` yourself.
 
 To cap the window by hand, for a machine that runs out of memory before the
 window does, set `context_window` in `/model` › `Model settings`. A configured
@@ -324,7 +354,7 @@ value wins over anything the engine reports (an implausible one, 0 or above 100
 million, is ignored).
 
 oMLX ignores `tool_choice` `required` and `any` on both protocols, so on oMLX a
-retry that asks for a tool call is a plain request ([omlx.md](design/engines/omlx.md)).
+retry that asks for a tool call is a plain request.
 
 ### `lulu engine check`
 
@@ -395,8 +425,8 @@ applies to the session at once and is kept as the default for new sessions;
 in the config file it is `capabilities.permission.configurations.mode`. A
 spelling lulu does not know reads as `manual`. For one one-shot run,
 `--permission-mode` sets it without changing the default. A project's config
-cannot set the mode. Which line each mode asks about is in
-[approvals.md](design/approvals.md).
+cannot set the mode. What each mode runs, asks about and refuses is in
+[SECURITY.md](../SECURITY.md#what-counts).
 
 ## The sandbox
 
@@ -424,8 +454,57 @@ capabilities:
 `sandbox: false` is the way through on a machine that cannot apply a sandbox (a
 Linux kernel without Landlock, a container under emulation) for a one-shot run,
 which takes no `/sandbox` command. Windows has no sandbox. A project's config
-cannot change any of these. What the sandbox covers and what it does not is in
-[sandbox.md](design/sandbox.md).
+cannot change any of these.
+
+With `sandbox` off, the four settings under it change nothing. With network off,
+a command on macOS makes no connection at all, local ones included; on Linux it
+makes no TCP connection, but Unix sockets, and on newer kernels UDP, still work.
+A folder in `sandbox_writable` must be absolute (or start with `~/`) and exist; the disk's root, your home
+folder and a folder that holds it or the Lulu home are skipped, and `/status`
+says so. What
+the sandbox covers and what it does not is in
+[SECURITY.md](../SECURITY.md#what-the-sandbox-does-not-stop).
+
+Some commands fail in the sandbox by design: `cargo install` and `rustup`, which
+write outside the build caches; tools whose login is hidden (`gh`, `aws`,
+`kubectl`); and on macOS, at a repository's root, `git init`, `git config`,
+`git remote add` and `git push -u`. Run them yourself with `!`.
+
+`bash_foreground_secs`, beside the sandbox's keys (60; 1 to 300), is how long a
+command runs before it carries on as a background job.
+
+## Projects
+
+A project is a name and the folders a session may work in: a **primary** folder
+and any number of other sources. Without one, lulu works in the folder it
+starts in alone.
+
+```yaml
+projects:
+  - name: app
+    folders:
+      - /home/me/app          # the primary
+      - /home/me/shared-lib   # a source
+    guides: primary           # or all
+```
+
+lulu finds a project by its primary folder, or a git worktree of it
+(`<primary>/.lulu/worktrees/<name>`). Starting it in one of the other sources,
+or in a subfolder, does not. The sources are part of the workspace: the model
+may write them, and the search tools cover them all. The shell starts in the
+folder lulu started in.
+
+`guides` says whose guide files count: the primary's (the default), or every
+folder's with `all`. lulu names them to the model and asks it to read the guide
+before it changes files under it. The project config (`.lulu/config.yaml`) is
+always the primary's alone.
+
+Edit a project with `/project` (`add <path>`, `remove <path>`, `new <name>`) in
+the terminal UI, or **Open project…** (`⌘O`) in the desktop app. A running
+session keeps the folders it started with. An entry lulu cannot use (no name,
+no folders, a relative folder, one folder inside another, a primary already
+taken) is skipped, and lulu says so at start. Only your own config holds
+`projects`; a repository cannot add a folder.
 
 ## Profiles
 
@@ -437,9 +516,15 @@ skills). Set it with `/profile agents|claude|off`, on the Profile tab or as
 named in each request, not copied into it, so the model reads it when it needs
 it. A project's config may set the profile.
 
+A folder with no guide of the profile's convention but one of the other's (a
+`CLAUDE.md` under `agents`) uses that one.
+`capabilities.workspace-context.configurations.guide_fallback: false` turns that
+off.
+
 ## Capabilities
 
-Features are capabilities, listed in [architecture.md](design/architecture.md).
+Features are capabilities ([architecture.md](architecture.md#the-crates) lists
+them).
 `/capabilities` (Settings › Capabilities) turns each on or off and shows the
 settings of the ones that have any. In the file:
 

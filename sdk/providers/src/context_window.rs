@@ -117,7 +117,7 @@ pub(crate) fn relabel_listed_windows(
 
 /// Remember a window a model list advertised. Discovery reads it as the
 /// server's own window (`LimitSource::Engine`); telling a training maximum
-/// apart is the engine adapters' job (`docs/design/engines.md`).
+/// apart is the engine adapters' job.
 pub(crate) fn remember_context_window(
     protocol: BackendProtocol,
     endpoint: &str,
@@ -188,8 +188,7 @@ pub(crate) fn cached_context_window(
         .map(|window| window.tokens)
 }
 
-/// A model's limits, by precedence (`docs/design/engines.md`, "`ModelLimits`
-/// and `LimitSource`"): what the person configured, then what the endpoint
+/// A model's limits, by precedence: what the person configured, then what the endpoint
 /// reported, then the official cloud's published facts (`cloud`, `UNKNOWN`
 /// for any other endpoint). A configured
 /// value has to be plausible, as a discovered one always has.

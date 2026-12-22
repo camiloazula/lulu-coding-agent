@@ -1,4 +1,4 @@
-//! The `@` file picker (§9.14): a sheet titled `Files` with the workspace
+//! The `@` file picker: a sheet titled `Files` with the workspace
 //! it lists from, inside the input box in the status row's place. Each row is a path: the folder it sits
 //! in in `muted`, the part the typed query matched bold, a folder ending in
 //! `/` with `folder` on the right. The input keeps the keyboard (typing
@@ -39,13 +39,13 @@ fn row(pick: &Pick) -> Row {
 }
 
 /// The rows the picker asks for (its own borders included), its share of the screen
-/// at most (§9.12); 0 while it is closed.
+/// at most; 0 while it is closed.
 pub(crate) fn file_picker_height(app: &App) -> u16 {
     picker_sheet(app).map_or(0, |sheet| sheet.height_on(app.screen_rows))
 }
 
 /// The rows the picker keeps before the rest of the live area gives up its
-/// own (§7): all of them on a short screen; 0 while it is closed.
+/// own: all of them on a short screen; 0 while it is closed.
 pub(crate) fn file_picker_least_height(app: &App) -> u16 {
     picker_sheet(app).map_or(0, |sheet| sheet.least_height_on(app.screen_rows))
 }

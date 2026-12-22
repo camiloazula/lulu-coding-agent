@@ -1,13 +1,13 @@
 //! A page of a sheet's list: which items it shows and the cues for the
-//! rows it hides (§9.12), and the one scroller.
+//! rows it hides, and the one scroller.
 
 use super::Item;
 
-/// The fewest rows of its list a scrolled page shows beside its cues
-/// (design spec §9.12); short of them the cues go before the rows do.
+/// The fewest rows of its list a scrolled page shows beside its cues; short of
+/// them the cues go before the rows do.
 const LEAST_CUED_ROWS: usize = 3;
 
-/// What a page of the list shows (design spec §9.12): the items from
+/// What a page of the list shows: the items from
 /// `first`, `count` of them, with the rows hidden `above` and `below` them,
 /// each a cue row (`… N above`, `… N more`) when there are any. The cues
 /// count rows, not headings or blank rows, and are never focused.
@@ -23,7 +23,7 @@ impl ListPage {
     /// The page of `rows` rows that keeps `items[at]` on screen. A list
     /// that fits has no cues; a scrolled one gives a row of its page to
     /// each cue it needs, unless that would leave it fewer than
-    /// [`LEAST_CUED_ROWS`] rows: then the cues go before the rows (§7's
+    /// [`LEAST_CUED_ROWS`] rows: then the cues go before the rows (the
     /// rule for a short sheet). A scrolled page never starts on a blank
     /// row, which would stand under the rhythm's own: it starts on the
     /// heading after it.

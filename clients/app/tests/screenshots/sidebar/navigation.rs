@@ -382,7 +382,7 @@ fn rig_of_four(cx: &mut HeadlessAppContext) -> Rig {
     })
 }
 
-/// Back and Forward (`app.md` §7): `⌘[` and `⌘]`, the title row's buttons and
+/// Back and Forward: `⌘[` and `⌘]`, the title row's buttons and
 /// the mouse's buttons walk the sessions that were in front; a session opened
 /// after Back drops what was ahead; a `ctrl-tab` cycle records only where it
 /// ends; closing a session takes it out of the walk; the composer and a sheet

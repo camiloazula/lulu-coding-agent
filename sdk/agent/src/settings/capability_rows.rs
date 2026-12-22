@@ -1,4 +1,4 @@
-//! The capabilities page (design spec §9.12, Settings › Capabilities): what a
+//! The capabilities page (Settings › Capabilities): what a
 //! frontend lists and how a change to it is made, the same for the terminal's
 //! sheet and the app's window.
 //!

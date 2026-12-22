@@ -1,4 +1,4 @@
-//! What the detail view shows of each kind of step (§9.15).
+//! What the detail view shows of each kind of step.
 
 use super::*;
 use crate::turn::render::block_to_lines;
@@ -48,7 +48,7 @@ fn failed_run() -> TurnBlock {
     )
 }
 
-/// A failed run's row keeps 3 lines of its output (§9.6); the detail view
+/// A failed run's row keeps 3 lines of its output; the detail view
 /// has the whole command, then the error and every line it printed.
 #[test]
 fn a_run_shows_its_whole_command_and_output() {

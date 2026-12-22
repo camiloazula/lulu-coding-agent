@@ -1,5 +1,5 @@
 //! What the run says of the session's background job, which no tool call of
-//! the model carries (`docs/design/tool-metadata.md`, "Jobs"): that a job
+//! the model carries: that a job
 //! ended while the model looked elsewhere, that the model is about to answer
 //! with one still running, and that a one-shot run ends with one. The job is
 //! the session's ([`JobBoard`](capabilities_core::jobs::JobBoard)); the run only reads it.

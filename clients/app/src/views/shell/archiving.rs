@@ -1,4 +1,4 @@
-//! Putting sessions away and bringing them back (`app.md` §7, §13): Archive on
+//! Putting sessions away and bringing them back: Archive on
 //! a row, in the strip's menu and on `⇧⌘A`, Archive all done on a workspace's
 //! header, Restore in the Archived view, and the views of the column.
 //!

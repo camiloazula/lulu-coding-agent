@@ -1,9 +1,9 @@
-//! Typed text, classified the same wherever it is shown (tui.md §9.1, app.md
-//! §9.1): the input, your message once sent, the queued row and the aside
-//! card's question. A known `/command` is the verb, a `!cmd` is a shell
-//! command (the `!` and its word bold), an `@path` is a path, an `[Image #N]`
-//! an image chip and a `[Pasted text #N · …]` a paste chip; the rest is the
-//! surface's own plain style.
+//! Typed text, classified the same wherever it is shown: the input, your
+//! message once sent, the queued row and the aside card's question. A known
+//! `/command` is the verb, a `!cmd` is a shell command (the `!` and its word
+//! bold), an `@path` is a path, an `[Image #N]` an image chip and a
+//! `[Pasted text #N · …]` a paste chip; the rest is the surface's own plain
+//! style.
 //!
 //! This decides *what* each char is; a frontend decides how that looks (the
 //! TUI's `Style`, the app's `HighlightStyle`), from its own tokens.

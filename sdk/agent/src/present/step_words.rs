@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use super::{duration, plural, FACT_SEPARATOR};
 
-/// What ran a step, which decides the words its result gives (§9.6).
+/// What ran a step, which decides the words its result gives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StepSource {
     /// The model's call to a tool: its canonical identity, `None` for a
@@ -137,7 +137,7 @@ fn failing_stage(stages: impl Iterator<Item = i64> + Clone) -> Option<i64> {
 /// (`SIGPIPE`, 128 + 13).
 const BROKEN_PIPE: i64 = 141;
 
-/// A settled step's meta (§9.6): its size, then its time, `112 lines ·
+/// A settled step's meta: its size, then its time, `112 lines ·
 /// 12ms`, a failed run's `exit 101 · 2.1s`; either alone when the other is
 /// unknown (a replayed step has no time), empty when both are.
 #[must_use]
@@ -167,7 +167,7 @@ pub struct OutputRow {
     pub error: bool,
 }
 
-/// Why a step settled without its own end (§9.6, §9.11): the user denied
+/// Why a step settled without its own end: the user denied
 /// the call.
 pub const STEP_DENIED: &str = "Denied by you";
 
@@ -209,7 +209,7 @@ pub const STARTED_BY: &str = "Started by";
 /// before the steps.
 pub const WAITED_BY: &str = "Waited on by";
 
-/// The words a turn you stopped closes on (§9.10), before how long it ran:
+/// The words a turn you stopped closes on, before how long it ran:
 /// a choice of yours, not a failure.
 pub const STOPPED_BY_YOU: &str = "Stopped by you";
 
@@ -236,7 +236,7 @@ pub fn is_unfinished_step(result: &str) -> bool {
         .any(|why| result == unfinished_step(why))
 }
 
-/// The rows under a settled step (§9.6): only for a failure, where they say
+/// The rows under a settled step: only for a failure, where they say
 /// why. A failed run shows the last 3 lines of its output (else of its
 /// error), any other failed step its whole error. The user's own `!cmd`
 /// keeps its output: all of it when it worked, its whole error when it
@@ -299,7 +299,7 @@ fn last_lines(text: &str, keep: usize, error: bool) -> Vec<OutputRow> {
         .collect()
 }
 
-/// The file an `edit` or `write` changed, as its result reports it (§9.7).
+/// The file an `edit` or `write` changed, as its result reports it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileChange {
     pub path: String,

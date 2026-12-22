@@ -596,9 +596,9 @@ async fn argument_whitespace_does_not_evade_the_repeat_guard() {
     );
 }
 
-/// A call's `ToolStart` carries the label its tool declares (design spec
-/// §9.6), and a call of a tool that does not exist its name made readable:
-/// every frontend shows this, never the raw id.
+/// A call's `ToolStart` carries the label its tool declares, and a call of a
+/// tool that does not exist its name made readable: every frontend shows this,
+/// never the raw id.
 #[tokio::test]
 async fn a_tool_start_carries_the_label_its_tool_declares() {
     fn call(id: &str, name: &str, args: &str) -> [StreamEvent; 3] {

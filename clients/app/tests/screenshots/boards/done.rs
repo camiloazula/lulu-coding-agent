@@ -26,7 +26,7 @@ fn done_with(mut cx: HeadlessAppContext, out: &Path, dark: bool, diff_inline: bo
 }
 
 /// The finished turn is the last, and its work is folded to its one row like
-/// an earlier turn's (§9.4, §15): a click opens its steps in place, a second
+/// an earlier turn's: a click opens its steps in place, a second
 /// shuts them, and the reader is back at the end afterwards.
 fn the_last_turns_work_opens_and_shuts(
     cx: &mut HeadlessAppContext,
@@ -87,7 +87,7 @@ fn done_scene(
     let mut beats = third_turn_to_the_run();
     beats.extend(answer_beats());
     // The board with no diff open is the one whose last message carries a
-    // dropped PNG (§9.4).
+    // dropped PNG.
     let (handle, session_view) = if diff_inline {
         session(cx, beats)
     } else {

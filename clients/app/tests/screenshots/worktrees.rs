@@ -1,4 +1,4 @@
-//! A session in a worktree (`app.md` §7, §13), headless: its row and strip in
+//! A session in a worktree, headless: its row and strip in
 //! a scripted window, then the flows on a real repository and real memory:
 //! `⌥⌘N` makes a worktree and starts a session in it, the session is listed
 //! under its workspace and not as a workspace of its own, a title renames its

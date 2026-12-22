@@ -1,4 +1,4 @@
-//! A loaded session's turns, printed (design spec §9.4, Resume): on
+//! A loaded session's turns, printed: on
 //! `/resume` and `lulu --session`, the last [`RESUME_TURNS`] turns are
 //! printed as finished turns, each already folded the way every frontend
 //! folds one (`agent::turn::folds_work`): your message, its work as one row
@@ -31,7 +31,7 @@ use crate::turn::render::{block_to_lines, work_row};
 use crate::turn::{BlockKind, TurnBlock};
 
 /// How many of a loaded session's last turns are printed; those before are
-/// one line, `… N earlier turns`. The default (`tui.md` §9.4): the
+/// one line, `… N earlier turns`. A default, since the
 /// terminal's scrollback holds the rest of a long session poorly, and the
 /// agent, `↑` and `ctrl+o` have every turn.
 pub(crate) const RESUME_TURNS: usize = 10;
@@ -81,7 +81,7 @@ pub(crate) enum FoldRow {
 }
 
 impl FoldRow {
-    /// The block kind the row joins as, for the blank rows around it (§7):
+    /// The block kind the row joins as, for the blank rows around it:
     /// a work row stands with steps, the others with notices.
     pub(crate) fn kind(&self) -> BlockKind {
         match self {
@@ -181,7 +181,7 @@ pub(crate) fn print_saved(app: &mut App, saved: &Saved) {
         }
         let transcript = &mut app.conversation.transcript;
         transcript.replay_turn(turn.said, turn.answer, turn.run.as_deref(), &saved.recorded);
-        // Reads fold as they did live (§9.6), before the next turn begins.
+        // Reads fold as they did live, before the next turn begins.
         let pending = transcript.take_pending();
         let blocks = transcript.fold_settle(pending);
         let ids: Vec<u64> = blocks.into_iter().map(|block| take(app, block)).collect();

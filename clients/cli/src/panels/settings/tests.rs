@@ -1,6 +1,6 @@
-//! The four settings sheets answer their keys as the typed commands do
-//! (§6): `enter` uses the focused option for the session, `ctrl+s` also
-//! saves it, letters filter, and a bare letter is never an action.
+//! The four settings sheets answer their keys as the typed commands do: `enter`
+//! uses the focused option for the session, `ctrl+s` also saves it, letters
+//! filter, and a bare letter is never an action.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 

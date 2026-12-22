@@ -18,9 +18,9 @@ fn open(tab: SettingsTab, focus: Option<&str>) -> SettingsSheet {
     SettingsSheet::open(SettingsContext::for_test(), tab, focus, &cfg, &cfg)
 }
 
-/// §10's tabs, in order, with their names.
+/// The settings tabs, in order, with their names.
 #[test]
-fn the_tabs_are_the_specs() {
+fn the_tabs_keep_their_names_and_order() {
     let names: Vec<&str> = SettingsTab::ALL.iter().map(|tab| tab.name()).collect();
     assert_eq!(
         names,

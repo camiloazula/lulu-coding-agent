@@ -1,4 +1,4 @@
-//! The tray's popovers, built from the agent's facts (`app.md` §9.12): the
+//! The tray's popovers, built from the agent's facts: the
 //! mode, the provider, the model, the reasoning and the profile, each a
 //! [`PopoverSheet`]. The
 //! words are the SDK's: `agent::choices` for the Effort groups and what a
@@ -245,7 +245,7 @@ pub fn clear_ask() -> PopoverSheet {
     sheet
 }
 
-/// The Add menu's rows (§9.1): what the composer's `+` opens.
+/// The Add menu's rows: what the composer's `+` opens.
 pub const ADD_FILES: &str = "add-files";
 pub const ADD_FOLDER: &str = "add-folder";
 pub const ADD_COMMANDS: &str = "add-commands";

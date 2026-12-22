@@ -99,7 +99,7 @@ impl Render for SessionView {
                 beside.then(|| pane::PaneShown::of(self, window, cx).draw(self, window, cx, true)),
             )
             .children(pane::commit::render(self, window, cx))
-            // The overlays (§9.12), over the conversation and the pane beside
+            // The overlays, over the conversation and the pane beside
             // it: a popover, the meter's card, the picker and the lightbox are
             // exclusive (each closes the others as it opens), the palette closes
             // them and draws above.

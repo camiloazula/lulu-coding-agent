@@ -1,4 +1,4 @@
-//! The keys sheet (§10 `/keys`, alias `/help`, `?` on an empty input):
+//! The keys sheet (`/keys`, alias `/help`, `?` on an empty input):
 //! every key of the keymap, grouped by where it works, then every command
 //! of the catalog.
 //! Nothing here is kept by hand: the keys come from the keymap's contexts
@@ -56,7 +56,7 @@ impl KeysSheet {
 fn contexts() -> Vec<(&'static str, Vec<Binding>)> {
     let inputs: Vec<Keymap> = InputState::every().into_iter().map(Keymap::input).collect();
     // `esc` answers a question with its safe choice, or first closes the
-    // sheet open over it (the esc ladder, §6.2). An approval offers the
+    // sheet open over it (the esc ladder). An approval offers the
     // session choice when a rule can cover the call.
     let questions: Vec<Keymap> = [Action::Deny, Action::Close]
         .into_iter()
@@ -122,7 +122,7 @@ fn key_rows() -> Vec<Row> {
                     .in_group(group),
             );
         }
-        // A field's caret moves are typing keys (§6.1); no binding names
+        // A field's caret moves are typing keys; no binding names
         // them. The input, a sheet's filter and field, the detail's search.
         if [Context::Input, Context::Sheet, Context::Detail]
             .iter()
@@ -145,7 +145,7 @@ fn key_rows() -> Vec<Row> {
                 );
             }
         }
-        // Typing narrows a sheet's list (§6.1); no binding names it.
+        // Typing narrows a sheet's list; no binding names it.
         if group == Context::Sheet.name() {
             rows.push(
                 Row::fact(&format!("{group}/letters"), "letters", None)

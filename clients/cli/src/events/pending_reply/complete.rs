@@ -451,7 +451,7 @@ async fn finish_session_load(
     if let Some(said) = restored {
         sys_msg(app, said);
     }
-    // Its last turns, under the notices, as they ended (§9.4).
+    // Its last turns, under the notices, as they ended.
     if loaded {
         crate::scrollback::resume::print_saved(app, &saved);
     }

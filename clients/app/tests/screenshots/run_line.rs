@@ -1,4 +1,4 @@
-//! The running line over the content (`docs/design/app.md` §7, §11): its
+//! The running line over the content: its
 //! three boards on a held clock (a running turn's still line, a question
 //! waiting with the pane open beside, a failed turn under Trace), where it
 //! lies and how wide it is, and what it costs: it alone asks for frames, and

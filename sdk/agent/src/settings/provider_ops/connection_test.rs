@@ -1,4 +1,4 @@
-//! `Test connection` (§9.12): a form asks the server for its models, with
+//! `Test connection`: a form asks the server for its models, with
 //! the key and address as the form has them, and says what came back.
 //!
 //! It runs as a task of its own, so the screen goes on drawing and answering

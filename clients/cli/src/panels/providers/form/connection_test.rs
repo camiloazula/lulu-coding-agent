@@ -1,4 +1,4 @@
-//! `Test connection` (§9.12) on the form: the row that shows the test. The
+//! `Test connection` on the form: the row that shows the test. The
 //! test itself — what it asks, with which key and for which address, and the
 //! words of its answer — is [`agent::provider_ops::connection_test`], the
 //! same for every frontend.

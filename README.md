@@ -149,8 +149,7 @@ it did and its size and time, an edit as a diff, a failed run with its last line
 of output. It offers most of the TUI's commands under the same names,
 exposes the permission mode, model, reasoning effort and profile as session
 settings, and reopens saved sessions from the editor's thread list. A rejected
-permission request stops the turn. [acp.md](docs/design/acp.md) maps each part of
-a turn to what the editor receives.
+permission request stops the turn.
 
 ### Providers and local models
 
@@ -192,7 +191,7 @@ of the configuration.
 | [docs/configuration.md](docs/configuration.md) | Settings and config files, providers and keys, permission modes, the sandbox, profiles, MCP servers, environment variables, a project's config. |
 | [SECURITY.md](SECURITY.md) | How to report a vulnerability, what counts as one, and what lulu guarantees. |
 | [docs/plugins.md](docs/plugins.md) | Writing and installing plugins. |
-| [docs/design/](docs/design/) | The specs: [architecture](docs/design/architecture.md), the [terminal UI](docs/design/tui.md), [ACP](docs/design/acp.md), the [app](docs/design/app.md). |
+| [docs/architecture.md](docs/architecture.md) | How the code is laid out, for contributors. |
 | [docs/glossary.md](docs/glossary.md) | What each word means in the docs and the code. |
 | [sdk/lulu-sdk](sdk/lulu-sdk/README.md) | Building an agent of your own on the SDK. |
 | [GUIDELINES.md](GUIDELINES.md), [CONTRIBUTING.md](CONTRIBUTING.md) | The rules the code follows; how to build, test and submit. |

@@ -32,14 +32,17 @@ A shell command runs as you and starts in the workspace. On macOS
 (Seatbelt) and Linux (Landlock, through the `nono` crate) it runs in an OS
 sandbox: it may read the whole disk, but write only the workspace, the temp
 folders, the build caches and the folders you add, never a `.lulu` folder,
-the Lulu home or a source's `.git/config` and hooks; the network, the
+the Lulu home or a source's `.git/config` and hooks (Linux cannot hold the
+`.lulu` and `.git` part, [below](#what-the-sandbox-does-not-stop)); the network, the
 credential files and signals to other processes are settings of their own.
 A sandbox that cannot be applied runs no command. The sandbox is a setting
 (`sandbox`, on by default, which a project's config cannot change) and you
 can turn it off; Windows has none, and there a command can reach any
-file you can. Your own `!cmd` and the MCP servers your config names run
-outside it. What it does not stop is listed in
-[docs/design/sandbox.md](docs/design/sandbox.md#limits).
+file you can. Your own `!cmd`, the app's Terminal tab and the MCP servers your
+config names run outside it. A plugin's hooks and servers run inside it, except
+a server the plugin declares outside it, which `lulu plugin add` and the
+plugin's row name. See [What the sandbox does not
+stop](#what-the-sandbox-does-not-stop).
 
 Reading is not confined to the workspace, sandbox or not, and writing is
 not where the sandbox is off. The permission gate is what stands between
@@ -55,8 +58,7 @@ guards find safe and asks about a risky one, and uses a classifier only for a
 tool no guard reads, falling back to asking you. Bypass never asks: it runs a
 command unless the shell guard finds a kind that wipes a disk, stops the
 system, deletes, changes system settings, sends a secret off the machine, drops
-data or destroys deployed resources, which it refuses
-([approvals.md](docs/design/approvals.md)).
+data or destroys deployed resources, which it refuses.
 
 On WSL the guards also name the Windows drives' mount (`/mnt`, and each root
 `/etc/wsl.conf` sets), so `cat /mnt/c/Users/me/.ssh/id_rsa` is a read of a key
@@ -130,6 +132,41 @@ after every capability hook. A failure is lulu's own text and is not marked.
 Like the system prompt's rule on tool results, it makes a model less likely to
 obey a page, not unable to: the permission gate, not the model, decides what
 runs.
+
+## What the sandbox does not stop
+
+With credential hiding on (the default), a sandboxed command cannot read the
+Lulu home, `~/.ssh` (except `known_hosts` and `config`, so `git push` over SSH
+works through your agent), GnuPG and password stores, the macOS Keychains,
+cloud logins (AWS, Azure, Google Cloud, Kubernetes, Vault, Terraform), the
+Docker, git, GitHub, registry and database credential files, or the logins of
+other coding agents. Token variables such as `GITHUB_TOKEN` and `*_API_KEY` are
+removed from its environment. A token kept in `~/.npmrc` or in a shell start-up
+file is not hidden. The model's commands are what this covers, not your own.
+
+The limits:
+
+- **Build caches are writable** (`~/.cargo/registry`, `~/.cargo/git`, `~/.npm`,
+  `~/.cache`, and on macOS `~/Library/Caches` and `~/Library/Logs`). A command
+  could change a cached source that a later build in your own terminal runs.
+- **With the network on, a command reaches local sockets**: a Docker daemon, a
+  tmux server, `ssh-agent`. Those can start programs outside the sandbox. On
+  macOS, turning the network off closes these too. On Linux it does not: it
+  blocks TCP, but Unix sockets stay reachable, and so does UDP where Landlock
+  does the filtering (kernel 6.7 or later).
+- **Programs that start others for you** are refused on macOS for Launch
+  Services (`open`) and Apple Events (`osascript`). Other system services stay
+  reachable.
+- **Linux** cannot deny a path inside a folder a command may write, so a
+  command can write a workspace's `.lulu` folder and its `.git/config` and
+  hooks there. On a kernel without Landlock ABI 3, truncating a file outside
+  the writable folders is not refused.
+- **A command you approve** because it writes or deletes outside the workspace
+  may write the paths named in the question, for that one run.
+  On Linux, approving a file that does not exist yet opens the folder it goes in.
+
+macOS uses Seatbelt and Linux uses Landlock (kernel 5.13 or later). Windows has
+no sandbox: commands run without one, whatever the settings say.
 
 ## Where keys live
 
@@ -241,7 +278,24 @@ carrying that provider's key and no other provider's: a key from the
 environment is never sent to another provider's endpoint. lulu writes no model
 provider's key to a log or a file. Search queries go to the plugin you
 installed, fetched URLs to their hosts, and MCP calls to the servers you added.
-Nothing else leaves. Telemetry is off until you set an OTLP endpoint, and only
+Adding or updating a plugin clones its git repository, and the plugin registry
+when you give a bare name. `lulu plugin search`, and opening or refreshing
+Settings › Plugins in the desktop app, clone the registry too. A plugin's own
+servers may reach the network. A command the model runs, or one you type after
+`!`, may reach any host, unless the sandbox's network setting is off for the
+model's (on Linux that blocks TCP, [not
+everything](#what-the-sandbox-does-not-stop)).
+
+Before the model's command installs packages by name (`pip`, `uv`, `poetry`,
+`pdm`, `npm`, `pnpm`, `yarn` or `cargo`), lulu asks PyPI, npm or crates.io
+whether each name exists, so an invented name is refused. Only the name is
+sent. Nothing is asked when the command, an environment variable or a config
+file lulu checks names a private index. One set elsewhere, such as a
+`.cargo/config.toml` above the workspace, is not seen, and the name is sent. A
+registry that does not answer blocks nothing. Switching the `grounding` capability off stops
+these lookups.
+
+lulu itself sends nothing else. Telemetry is off until you set an OTLP endpoint, and only
 your own config file can (see below); prompts and tool data are exported only
 with `capture_payloads` on. An exporter that cannot start (a machine without a
 system certificate store, say) never stops a run: lulu says export is off for

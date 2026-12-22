@@ -31,16 +31,16 @@ pub(crate) struct TurnState {
     pub(crate) context_used_tokens: usize,
     pub(crate) context_window_tokens: usize,
     /// What the turn is doing now, from the last event that says so: the
-    /// live line's label and the pending step row (§7). Reset when a turn
+    /// live line's label and the pending step row. Reset when a turn
     /// starts and ends.
     pub(crate) phase: Phase,
     /// When the live line's word last changed: the light's sweep counts
-    /// its frames from here, so a new word starts a fresh sweep (§7).
+    /// its frames from here, so a new word starts a fresh sweep.
     pub(crate) phase_at: Instant,
     pub(crate) approval_prompt: Option<ApprovalPrompt>,
     pub(crate) suppress_agent_events_until_session_cleared: bool,
     /// What `enter` on the empty input does: the last turn ended on a problem
-    /// with an `enter` key (§9.10). Cleared when the next turn starts.
+    /// with an `enter` key. Cleared when the next turn starts.
     pub(crate) redo: Option<crate::keymap::Redo>,
 }
 
@@ -117,7 +117,7 @@ impl App {
     pub(crate) fn finish_stream(&mut self) {
         self.conversation.transcript.finish();
         self.turn.is_streaming = false;
-        // The `!cmd` runs saved while it ran, after its own rows (§9.18).
+        // The `!cmd` runs saved while it ran, after its own rows.
         self.print_saved_shell_runs();
         self.turn.phase = Phase::default();
         self.turn.stream_start = None;
