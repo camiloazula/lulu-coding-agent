@@ -30,7 +30,7 @@ pub(in crate::run) struct PreparedCall<'c> {
     pub(super) decision: Option<&'c ResumeDecision>,
 }
 
-/// What a person sees of a call of `name` (design spec §9.6): the label
+/// What a person sees of a call of `name`: the label
 /// its definition declares, a canonical tool's own, else its name made
 /// readable (a hallucinated tool). Every frontend shows this.
 pub(in crate::run) fn tool_label<D: Deps>(
@@ -66,7 +66,7 @@ fn start_label<D: Deps>(run: &OpenRun<'_, D>, name: &str, args: &serde_json::Val
 }
 
 /// The verb a call of `name` shows while its arguments stream: the one
-/// its tool declares (design spec §9.6), after the same alias resolution
+/// its tool declares, after the same alias resolution
 /// dispatch applies. `None` for a name that is not one of the run's own
 /// tools, and for an MCP tool, whose label needs its arguments: what is
 /// not known is not guessed.

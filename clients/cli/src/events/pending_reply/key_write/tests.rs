@@ -1,4 +1,4 @@
-//! The key write against stores that wait, refuse or panic (§9.12): the run
+//! The key write against stores that wait, refuse or panic: the run
 //! loop keeps drawing and answering keys while the keyring waits, and the
 //! result lands once, whatever became of the form or the wait meanwhile.
 //!

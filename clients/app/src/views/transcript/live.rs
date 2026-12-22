@@ -1,4 +1,4 @@
-//! The live area (`app.md` §9.4, §7): under the transcript, while a turn
+//! The live area: under the transcript, while a turn
 //! runs, its line (the critter doing the phase's scene, the word for what the
 //! turn does with the light crossing it, the time and the tokens),
 //! and the messages queued behind it, each with edit and remove. The line
@@ -192,7 +192,7 @@ fn facts(line: &LiveLine<'_>) -> String {
     facts.join(present::FACT_SEPARATOR)
 }
 
-/// `↳ then update @docs/design/tui.md`, and the icons that edit it or take
+/// `↳ then update @src/lib.rs`, and the icons that edit it or take
 /// it out.
 fn queued(
     at: usize,

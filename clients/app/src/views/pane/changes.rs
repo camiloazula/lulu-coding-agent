@@ -1,4 +1,4 @@
-//! The Changes tab (`app.md` §14): a row per file the session's tools wrote
+//! The Changes tab: a row per file the session's tools wrote
 //! (a chevron, `M`, `A` or `D`, the path, `+N −M`, and a `…` menu), each
 //! opening its own diff against its base under it, any number open at once.
 //! The `…` menu holds what is done to one file (Open in editor, Revert file…,

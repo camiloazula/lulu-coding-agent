@@ -523,7 +523,7 @@ impl<'w, 'a> TwoWorkspaces<'w, 'a> {
         let (cx, handle, shell) = (&mut *self.live.cx, self.live.handle, &self.live.shell);
         // A session saves your message and the answer only: its turns have no
         // work row where a live one says its steps and time, and the
-        // saved-session notice is said once, above them (`sessions.md`).
+        // saved-session notice is said once, above them.
         let count = cx.update(|cx| {
             shell
                 .read(cx)

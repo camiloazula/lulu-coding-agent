@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The field editor types around a caret, as the input does (§6.1): `←` `→`
+/// The field editor types around a caret, as the input does: `←` `→`
 /// move it, `ctrl+a` / `ctrl+e` take it to the ends, a character goes in at
 /// it, `backspace` and `delete` remove the characters on either side, a
 /// paste lands at it, and `ctrl+u` puts it back at the start. The value can
@@ -87,7 +87,7 @@ fn the_field_editor_moves_its_caret_and_edits_around_it() {
 }
 
 /// `←` `→` move the caret in a field and switch no section there; in the
-/// list they switch the section as ever (§6.1).
+/// list they switch the section as ever.
 #[test]
 fn arrows_move_the_caret_in_a_field_and_switch_sections_in_the_list() {
     let mut sheet = every_kind().with_tabs(&["Model", "Providers"], 1);
@@ -102,7 +102,7 @@ fn arrows_move_the_caret_in_a_field_and_switch_sections_in_the_list() {
 }
 
 /// A destructive action asks first: esc keeps, enter runs. While it asks,
-/// `←→` switch no tab (§10: from any level but a field or a confirmation).
+/// `←→` switch no tab: they do from any level but a field or a confirmation.
 #[test]
 fn a_destructive_action_asks_before_it_runs() {
     let mut sheet = every_kind().with_tabs(&["Model", "Logs"], 0);
@@ -256,7 +256,7 @@ fn a_paste_on_a_secret_row_is_dropped() {
     assert_eq!(sheet.filter(), Some("Na"));
 }
 
-/// The sheet asks for its rows in §9.12's rhythm: its borders; the title
+/// The sheet asks for its rows in the sheet's rhythm: its borders; the title
 /// and a blank row; the tabs and a blank row; the filter, its rule and a
 /// blank row; a list of at most twelve rows (group headings and the blank
 /// rows between groups count); a blank row and the detail line, when it

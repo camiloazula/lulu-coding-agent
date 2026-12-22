@@ -2,7 +2,7 @@
 
 use super::*;
 
-// -- selecting sessions (`app.md` §7, §13) -----------------------------------
+// -- selecting sessions -----------------------------------
 
 /// The saved sessions of [`memory`] by the title their row says.
 const SELECTABLE: [(&str, &str); 5] = [

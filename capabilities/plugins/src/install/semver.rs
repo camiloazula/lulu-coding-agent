@@ -1,5 +1,5 @@
 //! Semantic versions, only as far as `lulu plugin add` needs them: is the
-//! incoming `version` greater than the installed one (§10.2 of the spec).
+//! incoming `version` greater than the installed one.
 //!
 //! The order is `SemVer` 2.0.0's: the three numbers first, then a version with a
 //! pre-release is lower than the same version without one, and pre-release

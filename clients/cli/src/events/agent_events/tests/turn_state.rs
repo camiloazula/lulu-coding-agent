@@ -182,7 +182,7 @@ async fn a_message_opens_the_turn_the_transcript_lists() {
     ));
 }
 
-/// The meter follows the turn (§9.3): a count mid-turn moves it, and the
+/// The meter follows the turn: a count mid-turn moves it, and the
 /// turn keeps streaming.
 #[tokio::test]
 async fn a_count_mid_turn_moves_the_meter() {
@@ -365,7 +365,7 @@ fn agent_disconnect_settles_stream_and_discards_unrunnable_queue() {
 
     assert!(!app.turn.is_streaming);
     assert!(app.turn.pending_user_msgs.is_empty());
-    // The §9.10 problem row: title, what to do, and the key out.
+    // The problem row: title, what to do, and the key out.
     let Some(block @ TurnBlock::AgentGone) = app.conversation.transcript.pending_blocks.last()
     else {
         panic!("{:?}", app.conversation.transcript.pending_blocks);
@@ -382,7 +382,7 @@ fn agent_disconnect_settles_stream_and_discards_unrunnable_queue() {
 
 /// A call whose block left the active area before its end (a text delta
 /// opened a block of its own) stays live, running, while the text
-/// streams (§7), and is printed once when it settles, in its
+/// streams, and is printed once when it settles, in its
 /// `ToolStart`'s words: never a running row and then a settled one.
 #[tokio::test]
 async fn a_tool_end_after_a_text_delta_prints_its_step_once_settled() {
@@ -424,7 +424,7 @@ async fn a_tool_end_after_a_text_delta_prints_its_step_once_settled() {
     .await;
     printed.extend(flush(&mut app));
     // A settled read waits in the live area while the run may fold more
-    // reads into it (§9.6); the turn's end releases it.
+    // reads into it; the turn's end releases it.
     apply_agent_event(
         &mut app,
         AgentEvent::Done {
@@ -585,7 +585,7 @@ async fn a_rejected_draft_collapses_printed_and_live_text_into_one_row() {
     assert!(copied.contains("All in src."), "{copied:?}");
 }
 
-/// A question closes the detail view (§9.15): the card waits in the live
+/// A question closes the detail view: the card waits in the live
 /// area, which the full-screen view would hide.
 #[tokio::test]
 async fn an_approval_closes_the_detail_view() {

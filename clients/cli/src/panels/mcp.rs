@@ -1,4 +1,4 @@
-//! The MCP sheet (§10 `/mcp`): the Model Context Protocol servers in the
+//! The MCP sheet (`/mcp`): the Model Context Protocol servers in the
 //! global config, and a sub-screen editing one of them.
 //!
 //! The list shows each server as a link (its transport and trust, and how

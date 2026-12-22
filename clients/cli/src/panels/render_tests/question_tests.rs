@@ -1,6 +1,6 @@
-//! The question card as the `approval` and `states` mockups draw it (design
-//! spec §9.11): an approval with its preview and three choices, an edit's
-//! diff, a confirmation, in dark and light, with the status line under it.
+//! The question card as the `approval` and `states` mockups draw it: an
+//! approval with its preview and three choices, an edit's diff, a confirmation,
+//! in dark and light, with the status line under it.
 
 use std::path::Path;
 
@@ -267,7 +267,7 @@ fn a_skill_trust_prompt_offers_its_skill_for_the_session() {
     assert!(!text.contains("Allow use_skill"), "{text}");
 }
 
-/// An edit shows its diff (§9.7's rows) under the file and its counts,
+/// An edit shows its diff (a step's diff rows) under the file and its counts,
 /// folded after six rows so the card fits a short terminal; a new file
 /// shows its first three rows.
 #[test]

@@ -1,4 +1,4 @@
-//! What the Help sheet lists (`docs/design/app.md` §10): its four sections
+//! What the Help sheet lists: its four sections
 //! and their rows, all read from the places that own them: the keymap
 //! ([`crate::keymap::BINDINGS`]), the builtin commands
 //! (`agent::commands::Builtin`), the tools' own metadata

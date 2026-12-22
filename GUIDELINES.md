@@ -8,8 +8,8 @@ degrade gracefully and never block the offline path.
 This page holds every rule. A rule with more to it than its line links to the
 page that explains it, and these rules win on any conflict with other guidance.
 The layers and crates are described in
-[docs/design/architecture.md](docs/design/architecture.md); how to build, test
-and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
+[docs/architecture.md](docs/architecture.md); how to build, test and submit a
+change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Rules
 
@@ -18,72 +18,72 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Add a feature as a capability, not as an agent edit.** A `capability-*`
   crate implementing `Capability`; its `#[tool]` crate needs `serde_json` as a
   real dependency, never a dev-dependency.
-  [Architecture](docs/design/architecture.md#capabilities-and-the-sdk)
+  [Architecture](docs/architecture.md#capabilities-and-the-sdk)
 - **Layers only point one way**, and a test enforces it. The app depends on
   `sdk/` and `capabilities/` only, never on `clients/cli`.
-  [Architecture](docs/design/architecture.md#the-layers)
+  [Architecture](docs/architecture.md#the-layers)
 - **A capability crate keeps one layout**: `lib.rs` a map, the type and its
   impls in `capability.rs` (its hook and resource impls in `capability/*.rs`
   when it would pass 800 lines), every hook trait it implements named in its
   `hooks`; a test enforces it.
-  [Architecture](docs/design/architecture.md#a-capability-crate)
+  [Architecture](docs/architecture.md#a-capability-crate)
 - **The SDK picks no location**: a client chooses where files live.
-  [Architecture](docs/design/architecture.md#capabilities-and-the-sdk)
+  [Architecture](docs/architecture.md#capabilities-and-the-sdk)
 - **One capability may own each singleton resource**; alternatives share a
-  `Slot`. [Architecture](docs/design/architecture.md#capabilities-and-the-sdk)
+  `Slot`. [Architecture](docs/architecture.md#capabilities-and-the-sdk)
 - **A capability owns its config defaults**; boot writes the global doc only,
   never a project-scoped key back.
-  [Architecture](docs/design/architecture.md#capabilities-and-the-sdk)
+  [Architecture](docs/architecture.md#capabilities-and-the-sdk)
 - **Keep the structured-output path** (`Runner<D, O>`, `_return_output`, the
   repair ladder), though only tests use it today.
-  [Architecture](docs/design/architecture.md#capabilities-and-the-sdk)
+  [Architecture](docs/architecture.md#capabilities-and-the-sdk)
 - **An enum is the single source of truth for its variants**: no parallel
   `const` arrays of its values (use `ALL` and `as_str`), and tables keyed by the
   variant, not by magic strings.
 - **Logic keys on protocol and tool-identity variants** (`BackendProtocol`,
   `ToolIdentity`), never on a raw string or a provider name.
-  [Architecture](docs/design/architecture.md#types-and-providers)
+  [Architecture](docs/architecture.md#types-and-providers)
 - **Two transports, any number of named providers.**
-  [Architecture](docs/design/architecture.md#types-and-providers)
+  [Architecture](docs/architecture.md#types-and-providers)
 - **A capability with hooks or resources stays in-tree**; one that is only
   tools may leave as a first-party plugin behind lulu's egress proxy.
-  [Architecture](docs/design/architecture.md#the-crates)
+  [Architecture](docs/architecture.md#the-crates)
 
 ### Behaviour
 
 - **Hook order belongs to the dispatcher**, not to a capability, and tests pin
-  it. [Capability hooks](docs/design/capability-hooks.md)
+  it. [Capability hooks](docs/architecture.md#capability-hooks)
 - **A plugin hook can make a call stricter, never grant it**: no `allow`, no
   interactive phase, and a broken hook is a panicking hook.
-  [Plugins](docs/design/plugins.md)
+  [Plugins](docs/plugins.md#what-a-plugin-can-and-cannot-do)
 - **Per-session state lives in `SessionState`**, never in process statics.
-  [Capability hooks](docs/design/capability-hooks.md)
+  [Capability hooks](docs/architecture.md#capability-hooks)
 - **`configure` never waits on the network or a process**; teardown is async and
   bounded.
-  [Capability hooks](docs/design/capability-hooks.md)
+  [Capability hooks](docs/architecture.md#capability-hooks)
 - **A session has one owner: the memory capability.** Never build a session
-  path by hand. [Sessions](docs/design/sessions.md)
+  path by hand. [Sessions](docs/architecture.md#sessions)
 - **The agent only appends to turn history**; compaction rewrites memory's
-  store, and the session layer only drives it. [Sessions](docs/design/sessions.md)
+  store, and the session layer only drives it. [Sessions](docs/architecture.md#sessions)
 - **Context-budget thresholds come from `WindowPlan`**, never a free-standing
-  constant. [Sessions](docs/design/sessions.md)
-- **Permission is fail-safe, never fail-open.** [Approvals](docs/design/approvals.md)
+  constant. [Sessions](docs/architecture.md#sessions)
+- **Permission is fail-safe, never fail-open.** [Approvals](docs/architecture.md#approvals)
 - **Weak-model guards are structural** and the bad-model suite pins each one.
-  [Weak-model guards](docs/design/weak-model-guards.md)
+  [Weak-model guards](docs/architecture.md#weak-model-guards)
 - **Every frontend shows a turn the same way**: the rules of a turn live once,
   in `agent::turn`, and a change is one PR there plus a drawing test per client.
   What two frontends would each write (typed text, provider and key
   operations, the question, shell and aside behaviour, the esc ladder) lives in
   the SDK too; a client keeps how a thing looks and which key reaches it.
-  [Frontends](docs/design/frontends.md)
+  [Frontends](docs/architecture.md#frontends)
 - **A project is found by its primary folder, in the SDK** (`agent::project`):
   a client passes the project's sources to the io capability and never keeps a
-  folder list of its own. [Projects](docs/design/projects.md)
+  folder list of its own. [Projects](docs/architecture.md#projects)
 - **The system prompt states each fact once**, and a request keeps its start.
-  [System prompt](docs/design/system-prompt.md)
+  [System prompt](docs/architecture.md#the-system-prompt)
 - **Every tool describes its arguments and result with derived metadata**,
   and names the result fields only a frontend shows.
-  [Tool metadata](docs/design/tool-metadata.md)
+  [Tool metadata](docs/architecture.md#tool-metadata)
 
 ### Safety
 
@@ -91,27 +91,27 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **The model's commands run in the OS sandbox** where the platform has one,
   and a sandbox that cannot be applied runs nothing. Every program built on
   the SDK calls `capability_io::sandbox::enter()` first in `main`. The user's
-  `!cmd` is not sandboxed. [Sandbox](docs/design/sandbox.md)
+  `!cmd` is not sandboxed. [The sandbox](docs/architecture.md#the-sandbox)
 - **Redaction is mandatory and final**, applied where a request is serialized.
-  [Architecture](docs/design/architecture.md#redaction-and-file-traversal)
+  [Architecture](docs/architecture.md#redaction-and-file-traversal)
 - **All workspace file traversal goes through
   `capabilities_core::workspace_fs`**; never hand-roll symlink handling.
-  [Architecture](docs/design/architecture.md#redaction-and-file-traversal)
+  [Architecture](docs/architecture.md#redaction-and-file-traversal)
 - **Dependencies are permissive, from crates.io, with no git dependency.** A
   crate must carry a licence on the allow list in `deny.toml` (permissive ones
   and MPL-2.0, a file-level copyleft that asks for attribution only); no GPL,
   AGPL, LGPL or source-available licence. The notices travel with each binary:
   a dependency change runs `just notices` in the same pull request.
-  [Architecture](docs/design/architecture.md#dependencies-and-licences)
+  [Architecture](docs/architecture.md#dependencies-and-licences)
 
 ### Tests
 
 - **Extend the existing harnesses before mocking a neighbour**, and the
   coverage floor in the `justfile` never goes down.
-  [Frontends](docs/design/frontends.md)
+  [Frontends](docs/architecture.md#frontends)
 - **An app test waits for the window with `bridge::settle`**, and what
   reaches the window from another thread crosses in `bridge::channel`.
-  [Architecture](docs/design/architecture.md#the-crates)
+  [Frontends](docs/architecture.md#frontends)
 - **A test file mirrors the module it tests**: `x.rs` and `x/tests.rs`, and
   past 800 lines `x/tests.rs` is the map and its tests are
   `x/tests/<topic>.rs`; a scenario across modules is `tests/<topic>.rs`. An
@@ -122,22 +122,21 @@ and submit a change is in [CONTRIBUTING.md](CONTRIBUTING.md).
 - **A test's setup sits beside it or in a named fixture, and no shared fake
   branches on what a test sends it**: the ACP fake plays the script each test
   declares. Review holds this; nothing counts it.
-  [Frontends](docs/design/frontends.md#harnesses-to-extend-before-mocking-a-neighbour)
+  [Frontends](docs/architecture.md#frontends)
 - **A long scenario is a fixture with a method for each part** (the app's
   `TwoWorkspaces` and `ProjectWorkspace`), not one function past the line
   limit: clippy's `too_many_lines` holds the limit, and the
   `expect-too_many_lines` limit takes no exception (below).
-  [Frontends](docs/design/frontends.md#harnesses-to-extend-before-mocking-a-neighbour)
+  [Frontends](docs/architecture.md#frontends)
 - **A test holds no claim inside a real-time limit**: what can be waited for
   by its own signal (a request seen, a file written, a process gone) is waited
   for that way; a limit a test must run past is followed only by what is
   certain by then, and one it must stay inside is 30 s or more. Review holds
   this; nothing counts it.
   [Contributing](CONTRIBUTING.md#where-a-test-goes)
-- **A change to what the TUI draws updates [its spec](docs/design/tui.md) and
-  its golden screens**, and a change to what the app draws updates
-  [its spec](docs/design/app.md) and its screenshot references; a change to
-  what ACP sends updates [acp.md](docs/design/acp.md).
+- **A change to what the TUI draws updates its golden screens**, one to what
+  the app draws its screenshot references, and one to what ACP sends its
+  protocol tests. [Contributing](CONTRIBUTING.md#golden-files-and-screenshots)
 
 ### Names
 
@@ -290,8 +289,7 @@ Eight rules, one line each; the limits a machine holds are spelled out under
   and no ticket number in a comment (`#388`; a code span quotes what the code
   shows, `[Image #10]`, and is not read): a comment says what the code
   guards against, and the history is `git log`'s *(limit: `audit-tag`,
-  `rule-number`, `ticket-number`)*. A doc's section number (`§9.12`) points
-  into the repository and stays.
+  `rule-number`, `ticket-number`)*.
 - **The app matches keys only in its keymap** (`clients/app/src/keymap.rs`
   and `clients/app/src/keymap/`): no `.key.as_str()`, `.key == "…"` or
   `.key_char` outside the app's keymap *(limit: `raw-key`, production
@@ -318,7 +316,7 @@ Eight rules, one line each; the limits a machine holds are spelled out under
 
 An error is a type a caller can match: what a variant holds, where a `String`
 is fine and where `anyhow` is are in
-[Architecture](docs/design/architecture.md#errors).
+[Architecture](docs/architecture.md#errors).
 
 - **An error is never text**: no `Result<_, String>` or `Result<_, &str>`
   (nor `Box<str>`, `Cow<str>`) in production code, in a signature, a field,
@@ -343,11 +341,10 @@ is fine and where `anyhow` is are in
 
 ## Where to look
 
-- Design pages: [docs/design/](docs/design/). The ones above, plus
-  [engines](docs/design/engines.md) (what lulu knows about each local
-  engine) and [model references](docs/design/model-ref.md).
-- Design docs describe what is built. The repository holds no backlog,
-  roadmap or list of future work.
+- How the code is laid out and why: [docs/architecture.md](docs/architecture.md).
+  What each word means: [docs/glossary.md](docs/glossary.md).
+- The docs describe what is built. The repository holds no backlog, roadmap or
+  list of future work.
 - What belongs here: only what the code and `cargo`/`clippy` cannot tell you.
 - A convention a coding agent gets wrong: add the fix here, as one line, with
-  its detail on a design page.
+  its detail in [docs/architecture.md](docs/architecture.md).

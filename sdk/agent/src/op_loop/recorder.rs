@@ -1,5 +1,4 @@
-//! What a turn did, kept with the session (`docs/design/sessions.md`, "What
-//! a turn did is kept beside the transcript").
+//! What a turn did, kept with the session, beside the transcript.
 //!
 //! Every event the session layer sends a frontend passes an [`EventSink`],
 //! which folds it into a reducer of its own for the session the turn runs in

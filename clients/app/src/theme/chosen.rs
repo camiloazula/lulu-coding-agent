@@ -12,7 +12,7 @@ use gpui_kit::{px, App, Global, SharedString, Window, WindowAppearance};
 use super::library_theme::theme_config;
 use super::{presets, tokens, AppearanceLook};
 
-/// The embedded faces (`app.md` §4: Inter for the window, Geist Mono for
+/// The embedded faces (Inter for the window, Geist Mono for
 /// code), Regular and Medium of each, both under the SIL Open Font License
 /// 1.1 (the texts sit next to the files in `assets/fonts/`). Embedded, as
 /// Coco embeds them, so every Mac draws the same and no system face is
@@ -138,7 +138,7 @@ pub fn choose(
     set_dark(dark_for(choice, system_is_dark(appearance)), window, cx);
 }
 
-/// The system went to `appearance`: an `auto` theme goes with it (§4), a
+/// The system went to `appearance`: an `auto` theme goes with it, a
 /// `dark` or `light` one stays. Whether the windows must draw again.
 pub fn follow_system(
     appearance: WindowAppearance,
@@ -153,7 +153,7 @@ pub fn follow_system(
 }
 
 /// Make `window` follow the system's appearance: when it changes, an `auto`
-/// theme goes with it (§4) and every window is drawn again. Registered on the
+/// theme goes with it and every window is drawn again. Registered on the
 /// main window, whose closing ends the app.
 pub fn watch_system(window: &mut Window) {
     window
@@ -204,7 +204,7 @@ pub fn set_dark(dark: bool, window: Option<&mut Window>, cx: &mut App) {
         window,
         cx,
     );
-    // The box that has the keyboard draws its border in `hint` (§4), not an
+    // The box that has the keyboard draws its border in `hint`, not an
     // outer ring; shadows only under popovers, which set their own.
     let theme = Theme::global_mut(cx);
     theme.focus_ring = false;

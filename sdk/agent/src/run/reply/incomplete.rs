@@ -175,7 +175,7 @@ pub struct TurnIncomplete {
 }
 
 impl TurnIncomplete {
-    /// The problem's title every frontend shows (design spec §9.10):
+    /// The problem's title every frontend shows:
     /// `Stopped before finishing`, or `Stopped again before finishing` once
     /// recovery is spent. [`Self::notice`] starts with it.
     #[must_use]

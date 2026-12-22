@@ -52,8 +52,8 @@ impl App {
 
     /// Leave the conversation: empty the reducer and everything that reads
     /// it or was about it. `/copy`, `/copy N`, the detail view and the
-    /// reflow's source of truth read the reducer; an aside (§9.17) and the
-    /// `!cmd` runs asking or saved (§9.18) were about the conversation. Both
+    /// reflow's source of truth read the reducer; an aside and the
+    /// `!cmd` runs asking or saved were about the conversation. Both
     /// ways out of one, `/clear` and a load of another session, do this; a
     /// load does it alone, as what it keeps (the screen's spacing, the
     /// messages queued for it, which go out under the session loaded) is

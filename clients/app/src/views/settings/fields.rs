@@ -186,7 +186,7 @@ impl SettingsSheet {
             return;
         };
         // What a secret's eye showed is part of the edit: leaving the box,
-        // saved or not, masks it again (tui.md §6, `ctrl+r show`).
+        // saved or not, masks it again (`ctrl+r show`).
         if field.secret {
             field
                 .state

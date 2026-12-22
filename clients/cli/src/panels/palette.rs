@@ -1,4 +1,4 @@
-//! The palette (§9.13): a sheet listing what the input can
+//! The palette: a sheet listing what the input can
 //! reach, in four groups: Commands, Settings (every settings row as `Tab ›
 //! Row` with its value), Skills and Recent sessions. A fuzzy match narrows
 //! it and the typed part is bold ([`fuzzy`]).
@@ -73,7 +73,7 @@ impl PaletteCandidate {
             return Some((found.rank, row.matched(hits)));
         }
         // A command found by another name shows it: `/keys · /help`. It
-        // ranks below every match of a name (§9.13: starts with, holds,
+        // ranks below every match of a name (starts with, holds,
         // letters apart, then an alias).
         for alias in &self.aliases {
             if let Some(found) = fuzzy::fuzzy(alias, query) {

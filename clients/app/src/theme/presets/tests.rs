@@ -29,7 +29,7 @@ fn nineteen(tokens: &Tokens) -> [String; 19] {
     .map(hex)
 }
 
-/// Each preset's colours as `app.md` §4 writes them, dark then light, in
+/// Each preset's colours, written out by hand, dark then light, in
 /// the order `bg sunk surface line text muted hint accent glint ok warn
 /// err ahead mode_manual mode_auto mode_bypass tag_path chip_image
 /// chip_paste`. A new preset is one more row here.
@@ -89,7 +89,7 @@ const TABLES: &[(ThemePreset, [&str; 19], [&str; 19])] = &[
 ];
 
 /// A transcription check: every preset's colours are the ones its table
-/// in `app.md` §4 gives, and every preset has a table here.
+/// here gives, and every preset has a table here.
 #[test]
 fn a_preset_is_its_table() {
     for preset in ThemePreset::ALL {
@@ -103,7 +103,7 @@ fn a_preset_is_its_table() {
     assert_eq!(TABLES.len(), ThemePreset::ALL.len(), "a row for no preset");
 }
 
-/// The tints are one rule for every preset (`app.md` §4): white 8% or
+/// The tints are one rule for every preset: white 8% or
 /// black 6% raised, the accent at 16% or 12%, `ok` and `err` at 12% and
 /// 32% or 10% and 28%, black 35% or 20% for the scrim and 45% or 18% for
 /// the shadow.

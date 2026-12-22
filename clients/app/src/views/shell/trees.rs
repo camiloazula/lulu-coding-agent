@@ -1,4 +1,4 @@
-//! A session in a worktree of its own (`app.md` §7, §13): starting one,
+//! A session in a worktree of its own: starting one,
 //! opening a saved one, and what leaving one asks.
 //!
 //! The checkout, the branch and the words are `agent::worktree`'s (the

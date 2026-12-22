@@ -1,4 +1,4 @@
-//! `/security` (§10, `docs/design/sandbox.md`, `docs/design/approvals.md`): the
+//! `/security`: the
 //! page that answers "what keeps the agent from hurting this machine", the
 //! same in every frontend. It collects, in one place, what was spread over
 //! Permissions, Capabilities and `/status`: the sandbox and its switches, the

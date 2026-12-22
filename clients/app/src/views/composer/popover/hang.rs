@@ -85,7 +85,7 @@ fn natural_height(sheet: &PopoverSheet, tokens: &Tokens) -> f32 {
 /// composer's box, so the menu stands over (or under) the box, not the `+`,
 /// and never covers its edge. It opens above unless that would cut it and
 /// there is more room below: the composer is not always at the bottom of the
-/// window (`app.md` §9.16).
+/// window.
 pub(super) fn hang(
     session_view: &SessionView,
     open: &OpenPopover,

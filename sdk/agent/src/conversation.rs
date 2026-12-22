@@ -131,8 +131,7 @@ impl AgentBundle {
     }
 
     /// The agent moved to no session (`keep` `None`, a `NewSession`) or to
-    /// `keep`: let go of the writer lock of every other session it holds
-    /// (`docs/design/sessions.md`, "One agent writes a session").
+    /// `keep`: let go of the writer lock of every other session it holds.
     pub fn let_go_sessions(&self, keep: Option<&str>) {
         if let Some(memory) = self.session_memory() {
             memory.let_go_sessions(keep);

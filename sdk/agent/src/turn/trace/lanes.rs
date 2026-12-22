@@ -1,5 +1,4 @@
-//! A turn as four lanes of time (`docs/design/app.md` §16,
-//! "Zoom in three steps"): what a frontend draws of a turn from far away,
+//! A turn as four lanes of time: what a frontend draws of a turn from far away,
 //! every node a bar against the turn's own clock in the lane of what it was
 //! (your message, the model, the tools, waiting on you). It is read from the
 //! turn's nodes, so it says what they say and nothing more.

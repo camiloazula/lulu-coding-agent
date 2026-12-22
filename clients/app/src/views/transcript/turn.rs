@@ -1,4 +1,4 @@
-//! A turn's two rows of its own (`app.md` §9.4, §15): your message, a bubble
+//! A turn's two rows of its own: your message, a bubble
 //! at the column's right, and the one row a finished turn's work folds to.
 
 use agent::present;
@@ -21,7 +21,7 @@ use crate::theme::{TextRole, Type as _, STRONG};
 const BUBBLE_SHARE: f32 = 0.78;
 
 /// Your message shows at most this many lines; a longer one shows one fewer,
-/// then `… N more lines` (the terminal's rule, `tui.md`).
+/// then `… N more lines` (the terminal's rule).
 const MESSAGE_MAX_LINES: usize = 6;
 
 /// The finished turn's work as one row: `▸`, then `N steps · +A −D · time` in

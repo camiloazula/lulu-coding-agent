@@ -1,5 +1,4 @@
-//! Interactive overlay panels, every one a [`sheet::Sheet`] (design spec
-//! §9.12).
+//! Interactive overlay panels, every one a [`sheet::Sheet`].
 //!
 //! When a slash command opens a panel (e.g. /capabilities), its sheet takes
 //! the keyboard below the input until the user presses Esc; the status row

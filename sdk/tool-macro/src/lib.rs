@@ -34,7 +34,7 @@
 //! ship without a name or description (and the explicit name decouples the
 //! model-facing tool name from the Rust method name).
 //!
-//! So is how a person sees a call (design spec §9.6): `verb = "Map"`, one
+//! So is how a person sees a call: `verb = "Map"`, one
 //! word in sentence case (checked here: `repo_map` or `Look up` will not
 //! compile), with an optional `target`: a string is a `model::ToolTarget::Text`
 //! template (`"web: {query}"`), anything else a `model::ToolTarget`

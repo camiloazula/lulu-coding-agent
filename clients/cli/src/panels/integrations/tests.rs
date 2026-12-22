@@ -54,7 +54,7 @@ fn ids(page: &IntegrationsSheet) -> Vec<String> {
         .collect()
 }
 
-/// One link per integration (§10's `/mcp`), then the web search section
+/// One link per integration (`/mcp`), then the web search section
 /// (`/websearch`): with no search plugin installed, one row that says so and
 /// names the command that adds one; lulu ships no provider of its own.
 #[test]
@@ -139,7 +139,7 @@ fn an_integration_opens_as_a_sub_screen_and_esc_comes_back() {
     );
 }
 
-/// `enter` on a form's toggle (§9.12) turns it on or off and saves it, in
+/// `enter` on a form's toggle turns it on or off and saves it, in
 /// place: an MCP server's trusted flag. `space` toggles nothing; it is
 /// filter text.
 #[test]

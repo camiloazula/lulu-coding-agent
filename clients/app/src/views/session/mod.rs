@@ -59,16 +59,14 @@ pub struct SessionView {
     pub conversation: Conversation,
     /// The transcript's list and what the person opened in it.
     pub transcript: TranscriptState,
-    /// The Trace view: whether it is on, where its plane is, the node chosen
-    /// (`app.md` §16).
+    /// The Trace view: whether it is on, where its plane is, the node chosen.
     pub(in crate::views) trace: TraceState,
-    /// The turn rail at the centre column's right edge, in either view
-    /// (`app.md` §7).
+    /// The turn rail at the centre column's right edge, in either view.
     pub(in crate::views) rail: rail::RailState,
     /// How many files the session's tools have changed, from the io
     /// capability's record: the last turn's footer says so.
     pub files_changed: usize,
-    /// The review pane: Steps and Changes (`app.md` §14).
+    /// The review pane: Steps and Changes.
     pub(in crate::views) pane: Pane,
     /// The session's tick and clock, and what the running line shows (see
     /// [`ticker`]).
@@ -295,7 +293,7 @@ impl SessionView {
             .see(self.conversation.activity(), self.conversation.now());
     }
 
-    /// What the running line shows for this session now (`app.md` §7), by the
+    /// What the running line shows for this session now, by the
     /// SDK's rule.
     #[must_use]
     pub fn signal(&self) -> agent::turn::Signal {
@@ -413,7 +411,7 @@ impl SessionView {
         }
     }
 
-    /// What the session is doing, from its agent's state (`app.md` §5, §13):
+    /// What the session is doing, from its agent's state:
     /// the sidebar shows it, and the dock badge counts the ones waiting.
     #[must_use]
     pub fn state(&self) -> SessionActivity {
@@ -458,8 +456,7 @@ impl SessionView {
             .map_or_else(|| "New session".to_string(), str::to_string)
     }
 
-    /// Whether the session has said nothing yet: the empty session of
-    /// `app.md` §9.16.
+    /// Whether the session has said nothing yet (the empty session).
     #[must_use]
     pub fn is_empty(&self) -> bool {
         !self.conversation.has_turns() && self.notices.is_empty()

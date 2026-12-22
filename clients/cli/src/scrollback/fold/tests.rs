@@ -1,4 +1,4 @@
-//! Reads and searches fold as the run goes (design spec §9.6): driven by the
+//! Reads and searches fold as the run goes: driven by the
 //! agent's events through the real handler, printed through the real flush.
 
 use agent::AgentEvent;

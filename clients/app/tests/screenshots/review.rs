@@ -1,4 +1,4 @@
-//! The review pane against the real agent (`app.md` §14): a fake model
+//! The review pane against the real agent: a fake model
 //! writes three files through the io capability's tools, then the pane's
 //! Changes tab lists them from the io record; Revert file removes the file a
 //! session created and shows as a step in the transcript; Commit commits only

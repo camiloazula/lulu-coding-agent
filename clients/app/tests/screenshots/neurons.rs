@@ -1,4 +1,4 @@
-//! The neurons under an empty session (`docs/design/app.md` §9.16): they lie
+//! The neurons under an empty session: they lie
 //! under the session only while it is empty, they move on a moving clock in
 //! front of the active window and draw only themselves and the shell when
 //! they do, a key typed lights a cell, and a held clock or a window behind

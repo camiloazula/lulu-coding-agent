@@ -11,7 +11,7 @@ pub(crate) enum Context {
     Sheet,
     /// A question waiting on you: an approval or a confirmation.
     Question,
-    /// The full-screen detail view of a step (§9.15).
+    /// The full-screen detail view of a step.
     Detail,
     /// The `@` file picker.
     FilePicker,
@@ -57,7 +57,7 @@ impl Key {
     pub(crate) const ENTER: Self = Self::plain(KeyCode::Enter);
     pub(crate) const SHIFT_ENTER: Self = Self::new(KeyCode::Enter, KeyModifiers::SHIFT);
     pub(crate) const ESC: Self = Self::plain(KeyCode::Esc);
-    /// `esc` pressed twice: clear the input (§6.2).
+    /// `esc` pressed twice: clear the input.
     pub(crate) const ESC_TWICE: Self = Self::ESC.twice();
     pub(crate) const TAB: Self = Self::plain(KeyCode::Tab);
     pub(crate) const SHIFT_TAB: Self = Self::plain(KeyCode::BackTab);
@@ -182,16 +182,14 @@ pub(crate) enum Action {
     CycleMode,
     ClearInput,
     Stop,
-    /// `esc` closes the aside card (§9.17).
+    /// `esc` closes the aside card.
     Dismiss,
-    /// `enter` on an empty input keeps the aside's answer in the terminal
-    /// (§9.17).
+    /// `enter` on an empty input keeps the aside's answer in the terminal.
     KeepAnswer,
     /// `enter` on an empty input saves the shell card's runs into the
-    /// conversation (§9.18).
+    /// conversation.
     SaveRun,
-    /// `esc` skips the shell card's runs: they stay out of the conversation
-    /// (§9.18).
+    /// `esc` skips the shell card's runs: they stay out of the conversation.
     Skip,
     Resume,
     TryAgain,
@@ -225,7 +223,7 @@ pub(crate) enum Action {
     HideField,
     Open,
     Keep,
-    // ── the detail view (§9.15) ──
+    // ── the detail view ──
     Step,
     Search,
     Copy,
@@ -340,7 +338,7 @@ impl Binding {
 pub(crate) enum Typing {
     /// No text field has the keyboard.
     Off,
-    /// A one-line field (§6.1): the input box, a sheet's filter, a sheet's
+    /// A one-line field: the input box, a sheet's filter, a sheet's
     /// field being edited and the detail view's search. Characters,
     /// backspace and delete, `←` `→` to move the caret, `ctrl+a` / `ctrl+e`
     /// for the start and end of the line.
@@ -378,14 +376,14 @@ pub(crate) fn sheet_caret_words(key: Key, words: &'static str) -> &'static str {
     }
 }
 
-/// A field's caret moves (§6.1): typing keys, not actions, so no hint row
+/// A field's caret moves: typing keys, not actions, so no hint row
 /// shows them; the keys sheet lists them under Input, Sheets and Detail.
 pub(crate) const CARET_KEYS: [(Key, &str); 2] = [
     (Key::ctrl('a'), "start of line"),
     (Key::ctrl('e'), "end of line"),
 ];
 
-/// The edit a typing key makes to a one-line field (§6.1): a sheet's filter
+/// The edit a typing key makes to a one-line field: a sheet's filter
 /// or field being edited, the detail view's search. The input box reads the
 /// same keys itself, around its chips and history. `None` for a key that
 /// edits nothing.

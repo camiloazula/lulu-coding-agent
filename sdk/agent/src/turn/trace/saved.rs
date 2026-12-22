@@ -1,8 +1,8 @@
-//! A turn's trace kept on disk (`docs/design/sessions.md`, "What a turn did
-//! is kept beside the transcript"): what [`Transcript::trace`] needs to draw
-//! a turn again as it ran, written as one line of the session's trace record
-//! when the turn ends ([`RecordWriter`]), and read back into the
-//! reducer when the session is opened ([`Transcript::replay_recorded`]).
+//! A turn's trace kept on disk, beside the transcript: what
+//! [`Transcript::trace`] needs to draw a turn again as it ran, written as one
+//! line of the session's trace record when the turn ends ([`RecordWriter`]),
+//! and read back into the reducer when the session is opened
+//! ([`Transcript::replay_recorded`]).
 //!
 //! The record is the reducer's own state at the turn's end, not the events
 //! that led to it: the blocks (bounded) and the trace's log, times in

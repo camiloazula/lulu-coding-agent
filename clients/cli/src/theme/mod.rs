@@ -30,7 +30,7 @@ macro_rules! tokens {
             pub(crate) const ALL: [Token; [$(stringify!($variant)),*].len()] =
                 [$(Token::$variant),*];
 
-            /// The token's name in the design spec (`docs/design/tui.md` §4).
+            /// The token's design name.
             #[cfg(test)]
             pub(crate) const fn as_str(self) -> &'static str {
                 match self {
@@ -140,7 +140,7 @@ impl Theme {
 }
 
 impl Theme {
-    /// A box's border in the live area (§4): `hint` for the one box that
+    /// A box's border in the live area: `hint` for the one box that
     /// has the keyboard, `line` for every other. Accent never borders a box;
     /// the question card's `warn` asks for attention and is not focus.
     pub(crate) const fn border(&self, has_keyboard: bool) -> Color {

@@ -1,4 +1,4 @@
-//! Projects in the window (`app.md` §7, §9.20, `docs/design/projects.md`),
+//! Projects in the window,
 //! headless: the Create project / Edit project dialog's board, and the acts
 //! that reach it through the dispatcher, on scripted sessions.
 

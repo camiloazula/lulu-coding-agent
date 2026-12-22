@@ -1,5 +1,4 @@
-//! Recognising the engine behind an endpoint from what it answers
-//! (`docs/design/engines.md`, "Detection").
+//! Recognising the engine behind an endpoint from what it answers.
 //!
 //! The rules the research forced:
 //! - **shape, never status**: LM Studio answers `200` to unknown paths, and
@@ -36,7 +35,7 @@ pub(crate) fn from_models(models: &Value, headers: &HeaderMap) -> Option<Engine>
             .to_ascii_lowercase()
     };
 
-    // Servers lulu knows but handles generically (`docs/design/engines/others.md`),
+    // Servers lulu knows but handles generically,
     // settled here so no rule below claims them and no probe is sent:
     // TabbyAPI copies llama.cpp's `/props`; Docker Model Runner and Lemonade
     // front llama.cpp; vllm-mlx is its own MLX server; a proxy that names its

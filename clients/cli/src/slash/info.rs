@@ -1,4 +1,4 @@
-//! `/settings` and the commands that open one of its tabs (§10), `/keys`
+//! `/settings` and the commands that open one of its tabs, `/keys`
 //! and `/expand`.
 
 use std::sync::Arc;
@@ -14,7 +14,7 @@ pub(crate) fn keys(app: &mut App) {
     app.panel = ActivePanel::Keys(panels::KeysSheet::new(&super::palette(app)));
 }
 
-/// `/expand`: the detail view on the last step (§9.15), as `ctrl+o` opens
+/// `/expand`: the detail view on the last step, as `ctrl+o` opens
 /// it; a notice when there is no step to open yet.
 pub(crate) fn expand(app: &mut App) {
     if !app.open_detail() {

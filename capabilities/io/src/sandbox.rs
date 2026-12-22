@@ -1,4 +1,4 @@
-//! The OS sandbox a `bash` child runs in (`docs/design/sandbox.md`).
+//! The OS sandbox a `bash` child runs in.
 //!
 //! lulu never sandboxes its own process: applying a sandbox is irreversible,
 //! and the frontend has to keep writing its sessions, its config and its logs.
@@ -15,7 +15,7 @@
 //! program as the launcher, so a program cannot be named the launcher without
 //! being able to act as one. A program that never calls it has no launcher,
 //! and with the sandbox on its commands are denied, not run bare
-//! (fail-safe, `docs/design/approvals.md`).
+//! (fail-safe).
 //!
 //! On Windows nothing here applies: nono has no backend there, the settings
 //! are absent and commands run without a sandbox ([`Support::Unavailable`]).

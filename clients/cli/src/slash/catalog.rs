@@ -159,7 +159,7 @@ const fn table() -> [BuiltinCommand; Builtin::ALL.len()] {
 
 const TABLE: [BuiltinCommand; Builtin::ALL.len()] = table();
 
-/// The builtin commands under their canonical names (§10), each with the
+/// The builtin commands under their canonical names, each with the
 /// old names it keeps as aliases: `agent::commands::Builtin`'s table, with
 /// the key the TUI gives each. A command is a place or an action, never a
 /// provider: a slot with alternatives (web search) has one command.
@@ -219,7 +219,7 @@ pub(crate) fn requires_idle(app: &App, verb: &str) -> bool {
         || is_agent_verb(app, verb)
 }
 
-/// What the `/` palette lists (§9.13): with the input starting with `/`
+/// What the `/` palette lists: with the input starting with `/`
 /// and no space yet, the commands then the skills that the word after the
 /// slash matches, best first ([`crate::panels::palette::matching`]).
 /// Nothing while `esc` has closed the list at this text, or a sheet is

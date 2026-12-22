@@ -1,4 +1,4 @@
-//! What the composer holds besides its text (`app.md` §9.1): the images
+//! What the composer holds besides its text: the images
 //! attached, the long pastes held behind their chips, and the history of what
 //! was sent. The rules are the SDK's and the TUI's: an image is `[Image #N]`
 //! in the text and a `Part::Image` when sent, a long paste is a

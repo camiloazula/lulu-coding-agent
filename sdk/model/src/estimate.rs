@@ -7,7 +7,7 @@
 //! `capabilities_core::budget::RequestCount` corrects these numbers; they
 //! stand alone only for a request with nothing reported before it.
 //!
-//! Measured on lulu's own text (`docs/design/engines.md`, "Measurements"):
+//! Measured on lulu's own text:
 //! Rust code runs ~5 bytes a token, prose ~4, JSON 3.5–3.8 and search output
 //! 3.1–3.4, and each message adds ~8 tokens of chat-template framing. The
 //! constants sit at the generous end of those (estimate high), so any

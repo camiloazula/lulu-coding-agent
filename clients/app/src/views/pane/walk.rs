@@ -1,4 +1,4 @@
-//! The walk and the one selection (`app.md` §14, §16): the pane's previous
+//! The walk and the one selection: the pane's previous
 //! and next, the place it says (`7 of 27 · turn 2`) and the Steps tab's
 //! count go through the trace's one reading order (`WalkStop::all`, the
 //! SDK's), and whatever chooses a stop (a press on the plane, its arrows, a

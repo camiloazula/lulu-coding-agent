@@ -1,5 +1,5 @@
-//! A session that is not in front, announced in the window (`app.md` §9.11,
-//! the Approval board): a card at the top right with the workspace and the
+//! A session that is not in front, announced in the window (the Approval
+//! board): a card at the top right with the workspace and the
 //! session's name, what it asks, and Allow once / Deny / Open session. It is
 //! the window's version of the system's notification, which is what the same
 //! notice becomes when the window is behind (`notify`); the three answers are

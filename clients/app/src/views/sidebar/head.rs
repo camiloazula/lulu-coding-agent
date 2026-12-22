@@ -1,4 +1,4 @@
-//! The sidebar's head (`app.md` §7): the search field with New session and
+//! The sidebar's head: the search field with New session and
 //! the view menu's button beside it, and the title bar's buttons (the
 //! sidebar's toggle, Back and Forward).
 

@@ -1,5 +1,5 @@
-//! Settings › Context (`app.md` §10) and the meter card's `Context details…`
-//! row (§9.19), headless. The window is a real `SessionView` over a link whose
+//! Settings › Context and the meter card's `Context details…`
+//! row, headless. The window is a real `SessionView` over a link whose
 //! agent end is a few lines of the test: it answers the context report with
 //! the reference's figures, `Compact` with a count and `ReloadConfig` with the
 //! model it was given, and remembers what it was asked. Everything else is

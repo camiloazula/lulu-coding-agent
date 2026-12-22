@@ -1,4 +1,4 @@
-//! The small parts of the pane: a 30 px button (`app.md` §4: 6 px radius),
+//! The small parts of the pane: a 30 px button (6 px radius),
 //! and the toolbar under a tab with its icon buttons.
 
 use gpui_kit::component::{h_flex, Sizable as _};
@@ -28,7 +28,7 @@ pub(super) enum ButtonLook {
     Danger,
 }
 
-/// A button (§4: 30 px tall, 6 px radius). A disabled one answers no click.
+/// A button (30 px tall, 6 px radius). A disabled one answers no click.
 pub(super) fn button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,

@@ -32,7 +32,7 @@ pub(crate) use tool::diff_counts;
 use tool::{render_folded_steps, render_tool_call_block};
 
 /// Your message shows at most this many rows; a longer one shows one row
-/// fewer, then `… N more lines` (§9.4).
+/// fewer, then `… N more lines`.
 const MESSAGE_MAX_ROWS: usize = 6;
 
 /// Inner-content margins for "turn content" blocks (thinking, tools,
@@ -95,10 +95,10 @@ pub(crate) fn block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line<'stati
     })
 }
 
-/// Your message (§9.4): every row behind `▌ ` in accent, in the content
+/// Your message: every row behind `▌ ` in accent, in the content
 /// column, wrapped and never cut to one row. A message longer than six rows
 /// shows five, then `▌ … N more lines`.
-/// Your message (§9.4): each wrapped row behind `▌`, in the colours the input
+/// Your message: each wrapped row behind `▌`, in the colours the input
 /// drew it in (`tui::typed`: the command, a `!cmd`, each `@path` and chip),
 /// the first five rows then `… N more lines` past six.
 fn render_user_bar(text: &str, verb_len: Option<usize>, width: usize) -> Vec<Line<'static>> {
@@ -156,7 +156,7 @@ fn render_user_bar(text: &str, verb_len: Option<usize>, width: usize) -> Vec<Lin
     out
 }
 
-/// A settled thinking block (§9.5): one row, `✻ Thought for 3s  ▸`. The
+/// A settled thinking block: one row, `✻ Thought for 3s  ▸`. The
 /// reasoning itself opens in the detail view (`ctrl+o`).
 fn render_thinking_block(text: &str, elapsed_ms: Option<u64>) -> Vec<Line<'static>> {
     if text.trim().is_empty() {
@@ -187,7 +187,7 @@ pub(crate) fn thinking_row(elapsed_ms: Option<u64>, expanded: bool) -> Line<'sta
     ])
 }
 
-/// An answer a capability sent back (§9.10): one row in `hint` naming the
+/// An answer a capability sent back: one row in `hint` naming the
 /// capability and the first line of its reason:
 ///   `↻ Draft rejected by grounding: <reason>  ▸`
 /// The detail view (`ctrl+o`) shows the draft, under the row with `▾`.
@@ -308,7 +308,7 @@ pub(crate) fn buffer_rows_to_lines(buf: &Buffer) -> Vec<Line<'static>> {
     out
 }
 
-/// The turn footer (§8, §9.8) in hint: what the turn's work came to, then its
+/// The turn footer in hint: what the turn's work came to, then its
 /// time and tokens, `6 steps · +3 −3 · 24.8s · 6.1k in · 412 out`
 /// (`agent::present::work_footer`); a turn that ran no step says its time
 /// and tokens alone, and one that counted no tokens its time.
@@ -327,7 +327,7 @@ fn render_stats_block(
     ))]
 }
 
-/// The one row a resumed turn's work is printed as (§9.4, Resume): `▸ 6
+/// The one row a resumed turn's work is printed as: `▸ 6
 /// steps · +3 −3 · 24.8s`, the glyph in `hint` where a step's glyph stands,
 /// the facts in `muted` with `+A` in `ok` and `−D` in `err`, in the words of
 /// `agent::present::WorkFacts`. `ctrl+o` opens the steps it stands for.
@@ -364,7 +364,7 @@ pub(crate) fn work_row(facts: &agent::present::WorkFacts) -> Line<'static> {
     Line::from(spans)
 }
 
-/// A notice (design spec §9.9): `→ ` and one line in `muted`. No producer
+/// A notice: `→ ` and one line in `muted`. No producer
 /// of a `System` block writes markdown, so none is rendered.
 fn render_system_block(text: &str) -> Vec<Line<'static>> {
     // First row carries the notice glyph; every later row gets a matching
@@ -405,7 +405,7 @@ fn live_text_lines(text: &str, width: usize) -> Vec<Line<'static>> {
 
 // ── active block rendering (live viewport) ────────────────────────────────────
 //
-// Assistant text streams here as it arrives (§9.8): the markdown block still
+// Assistant text streams here as it arrives: the markdown block still
 // being written, drawn as it will be printed. Blocks that closed are already
 // in scrollback (`scrollback::collect_streaming_lines` peels them off the
 // active block's text), so no row is ever both here and there. Reasoning
@@ -449,7 +449,7 @@ pub(crate) fn active_block_to_lines(block: &TurnBlock, width: usize) -> Vec<Line
     })
 }
 
-/// Rows of reasoning drawn live under `✻ Thinking…` (§9.5): the sentence
+/// Rows of reasoning drawn live under `✻ Thinking…`: the sentence
 /// being written and some of the one before. More would push the input down
 /// for text that is gone once the block settles.
 pub(crate) const REASONING_TAIL_ROWS: usize = 3;
@@ -495,14 +495,14 @@ pub(crate) fn reasoning_tail(text: &str, width: usize) -> Vec<Line<'static>> {
         .collect()
 }
 
-/// The call the model is writing, while its arguments stream (§9.6):
+/// The call the model is writing, while its arguments stream:
 /// `⊙ Edit    …    writing 4s`. Only the live area draws it; the step's own
 /// row takes its place once the call is whole and dispatched.
 pub(crate) fn pending_call_lines(verb: &str, elapsed_ms: u64, width: usize) -> Vec<Line<'static>> {
     sanitize_lines(vec![tool::render_pending_call(verb, elapsed_ms, width)])
 }
 
-/// The stream gone quiet, while a call may be written (§9.6):
+/// The stream gone quiet, while a call may be written:
 /// `⊙ Call    writing a tool call, no output yet    14s`. Only the live area
 /// draws it, in the place of the pending call's row.
 pub(crate) fn pending_quiet_lines(elapsed_ms: u64, width: usize) -> Vec<Line<'static>> {

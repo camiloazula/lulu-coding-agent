@@ -1,4 +1,4 @@
-//! The turn rail (`app.md` §7, §15, §16): a quiet column of dots at the
+//! The turn rail: a quiet column of dots at the
 //! centre column's right edge, one a turn, that says where the reader is
 //! in the session and walks its turns. It is the column's, not a view's: the
 //! conversation and the Trace plane mount the same rail in the same place, so

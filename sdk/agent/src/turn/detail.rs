@@ -1,4 +1,4 @@
-//! What the detail view shows of a step (design spec §9.15), with no colour,
+//! What the detail view shows of a step, with no colour,
 //! glyph, width or key in it: which steps exist, what a step opens on, where
 //! it is among the steps (`step 3 of 7`), how `←` `→` move between them, how
 //! the search finds and steps through occurrences, and what `y` copies.
@@ -434,7 +434,7 @@ fn fold_case(ch: char) -> char {
     ch.to_lowercase().next().unwrap_or(ch)
 }
 
-/// The search field (§9.15 `/ search`): what was typed, with its caret, and
+/// The search field (`/ search`): what was typed, with its caret, and
 /// the occurrence the view is on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Search {

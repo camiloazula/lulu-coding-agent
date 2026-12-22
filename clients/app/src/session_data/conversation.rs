@@ -63,7 +63,7 @@ pub struct Conversation {
     /// The instant a still clock reads, for every turn and event.
     still_at: Option<Instant>,
     /// The images each turn's message carried, by turn: the reducer holds
-    /// the words, not the images (`app.md` §9.4). One entry for every turn
+    /// the words, not the images. One entry for every turn
     /// the reducer has.
     pictures: Arc<Vec<Vec<Picture>>>,
     /// Since when the critter has played the scene it plays now.
@@ -253,7 +253,7 @@ impl Conversation {
     /// with (a `!cmd` saved into its message is a step before it, as it was
     /// live), and what it did as its record (`recorded`, by the run its
     /// messages carry) keeps it; a turn with no record is your words and
-    /// the answer alone, and says so (`sessions.md`). Nothing runs.
+    /// the answer alone, and says so. Nothing runs.
     pub fn replay(
         &mut self,
         turns: impl IntoIterator<Item = SavedTurn>,

@@ -1,9 +1,8 @@
 //! Which `bash` step started a background job, and which `wait` and `stop`
-//! steps are about it (`docs/design/tool-metadata.md`, "What a wait and a stop
-//! show"). A `wait` takes no arguments, so a step that read only its call
-//! could say nothing of the command it waits for: this is derived once, here,
-//! from the steps the conversation holds, and every frontend draws what it
-//! says.
+//! steps are about it, so that a `wait` or a `stop` can show it. A `wait` takes
+//! no arguments, so a step that read only its call could say nothing of the
+//! command it waits for: this is derived once, here, from the steps the
+//! conversation holds, and every frontend draws what it says.
 //!
 //! The ties are read from results. A `bash` result that started, adopted or
 //! re-met a job has `data.job`; a `wait` or a `stop` result has `data.of_job`

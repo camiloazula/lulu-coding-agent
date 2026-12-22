@@ -1,4 +1,4 @@
-//! Arranging the sidebar (`app.md` §7): the width of what the window draws
+//! Arranging the sidebar: the width of what the window draws
 //! left of the session in front, whether the sidebar docks beside the session
 //! or floats over the window, and whether it is shown.
 //!
@@ -285,7 +285,7 @@ impl Shell {
 }
 
 /// Whether a sidebar `sidebar` wide docks beside the session in a window
-/// `viewport` wide (`app.md` §7): it leaves the transcript its least and a
+/// `viewport` wide: it leaves the transcript its least and a
 /// pane its least beside it, so opening the pane never moves the sidebar.
 /// Narrower, the sidebar floats over the window when it is shown.
 #[must_use]

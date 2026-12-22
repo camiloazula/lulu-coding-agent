@@ -43,11 +43,15 @@ fn the_turn_footer_reads_time_then_tokens_in_and_out() {
     );
     assert_eq!(footer(0, 0, 900), "  900ms");
     let line = render_stats_block(1_800, 312, 5_400, none).remove(0);
-    assert_eq!(line.spans[0].style.fg, Some(theme().hint), "§9.8: in hint");
+    assert_eq!(
+        line.spans[0].style.fg,
+        Some(theme().hint),
+        "the footer is in hint"
+    );
 }
 
 /// A turn that ran steps says them and the lines its edits changed first,
-/// then its time once, then its tokens, all in `hint` (§8).
+/// then its time once, then its tokens, all in `hint`.
 #[test]
 fn the_turn_footer_says_the_work_before_its_time() {
     let work = agent::turn::Tally {
@@ -108,7 +112,7 @@ fn status_glyphs_are_distinct_per_tool_state() {
     );
 }
 
-/// Each state's glyph takes its own token (§5): only a finished step is `ok`.
+/// Each state's glyph takes its own token: only a finished step is `ok`.
 #[test]
 fn each_status_glyph_takes_its_token() {
     use crate::theme::theme;
@@ -193,7 +197,7 @@ fn a_wait_row_names_its_job_and_is_cut_to_the_width() {
     assert!(cut.ends_with('…'), "{cut}");
 }
 
-/// A running step shows how long it has run (§9.6, the working mockup's
+/// A running step shows how long it has run (the working mockup's
 /// `running 4s`), and nothing when no start was stamped.
 #[test]
 fn a_running_row_says_how_long_it_has_run() {
@@ -208,7 +212,7 @@ fn a_running_row_says_how_long_it_has_run() {
     );
 }
 
-/// The verbs (§9.6): a step reads as what it did, in the words its tool
+/// The verbs: a step reads as what it did, in the words its tool
 /// declares, never the tool's id; an MCP tool reads as its own name made
 /// readable, on its server.
 #[test]

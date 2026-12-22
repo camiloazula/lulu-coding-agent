@@ -121,7 +121,7 @@ async fn the_temp_folder_and_dev_null_are_writable() {
 async fn reads_reach_the_whole_disk() {
     let session = Session::new();
     // On Linux a folder split around a hidden path (`/`, `~`) cannot itself
-    // be listed (`docs/design/sandbox.md`), so the case lists one beside it.
+    // be listed, so the case lists one beside it.
     let listed = if cfg!(target_os = "linux") {
         "/usr"
     } else {

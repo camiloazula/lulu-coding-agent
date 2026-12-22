@@ -1,4 +1,4 @@
-//! The reading column (`app.md` §15, "The column"): the measure the
+//! The reading column: the measure the
 //! transcript, the live area and the composer share, and its side margin.
 
 use gpui_kit::{div, px, IntoElement, ParentElement as _, Styled as _};
@@ -7,10 +7,10 @@ use super::empty;
 
 /// The side margin of the centre column: the composer's box sits this far
 /// from the column's edges, and the transcript's rows this far from its left
-/// edge (at its right they keep the turn rail's gutter, `app.md` §7).
+/// edge (at its right they keep the turn rail's gutter).
 pub(super) const COLUMN_MARGIN: f32 = 16.;
 /// The most the reading column spans, centred: the transcript, the live area
-/// and the composer share it (`app.md` §15, "The column"). It is the welcome's
+/// and the composer share it. It is the welcome's
 /// block ([`empty::WIDTH`]), so the composer keeps its width when the first
 /// message is sent. In a centre column narrower than it plus its margins
 /// nothing is capped.

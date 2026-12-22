@@ -6,10 +6,9 @@ fn busy(result: &Result<bool, capabilities_core::MemoryError>) -> bool {
     matches!(result, Err(capabilities_core::MemoryError::Busy(_)))
 }
 
-/// One agent writes a session (`docs/design/sessions.md`, "One agent writes a
-/// session"): the agent holds one lock, the session it last reserved, opened
-/// or ran a turn in, and a session another lulu process holds is neither
-/// opened nor run here, in one set of words.
+/// One agent writes a session: the agent holds one lock, the session it last
+/// reserved, opened or ran a turn in, and a session another lulu process holds
+/// is neither opened nor run here, in one set of words.
 #[tokio::test]
 async fn a_session_open_elsewhere_is_neither_opened_nor_run_and_moving_on_lets_go() {
     let workspace = WorkspaceGuard::new("writer-lock");

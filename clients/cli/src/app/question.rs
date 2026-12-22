@@ -1,4 +1,4 @@
-//! The questions the TUI asks (design spec §9.11): an approval a running
+//! The questions the TUI asks: an approval a running
 //! turn waits on, and a confirmation before a destructive action.
 //! `tui::question_card` draws them as the question card.
 //!
@@ -205,7 +205,7 @@ fn rows_of(preview: &Preview) -> usize {
     }
 }
 
-/// A destructive action waiting on a confirmation (§9.11: `enter delete ·
+/// A destructive action waiting on a confirmation (`enter delete ·
 /// esc keep`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Confirmation {

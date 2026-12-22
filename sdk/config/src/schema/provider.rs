@@ -60,16 +60,16 @@ pub struct ProviderConfig {
     /// deliberately cleartext proxy you control.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_insecure_http: Option<bool>,
-    /// The server behind `base_url` (`auto | <engine>`, see
-    /// `docs/design/engines.md`): `auto` (also when unset) detects it from
-    /// its answers; a named engine skips detection. Shapes how lulu reads the
-    /// server's limits, counts its tokens and words its errors.
+    /// The server behind `base_url` (`auto | <engine>`): `auto` (also when
+    /// unset) detects it from its answers; a named engine skips detection.
+    /// Shapes how lulu reads the server's limits, counts its tokens and words
+    /// its errors.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine: Option<model::EngineChoice>,
     /// The reasoning-effort levels this provider's models take, as the person
     /// declares them (`[low, medium, high]`): the way to turn effort on for an
     /// engine or model lulu cannot find the levels of by itself (it offers and
-    /// sends none then; `docs/design/engines.md`). Names the provider's protocol
+    /// sends none then). Names the provider's protocol
     /// does not have are ignored. A model list that publishes its own levels, and
     /// an engine that ignores effort, win over it. Only the user-global file's
     /// value counts: it changes what a request says, so a repository cannot set it.

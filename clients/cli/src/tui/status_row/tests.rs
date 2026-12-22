@@ -422,7 +422,7 @@ fn the_slot_does_not_repeat_the_live_lines_esc_stop() {
     assert_eq!(right(&app, 120), "○ 0%", "typing: nothing");
 }
 
-/// Each width tier keeps what §7 says: full at 100 columns, compact
+/// What each width tier keeps: everything at 100 columns, compact
 /// without the profile, minimal with the mode, the model's short name and
 /// the meter.
 #[test]
@@ -458,7 +458,7 @@ fn each_width_tier_keeps_its_facts() {
 
 /// Narrower than its facts the row gives up, in order, the slot, the
 /// profile, the provider, the reasoning, then the model down to its short
-/// name (§7). At 100 columns the content column is 96 cells: a model id
+/// name. At 100 columns the content column is 96 cells: a model id
 /// of `n` cells leaves the facts `37 + n` wide, and the slot and the
 /// meter 12.
 #[test]

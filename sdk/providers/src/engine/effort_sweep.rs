@@ -11,8 +11,8 @@
 //! step through the levels is (`reasoning_reading`).
 //!
 //! This is a measurement of one model with one prompt: an engine-level answer
-//! is recorded only after a second model with another template agrees
-//! (`docs/design/engines.md`). It costs tokens, so it runs only when asked.
+//! is recorded only after a second model with another template agrees. It costs
+//! tokens, so it runs only when asked.
 
 use std::time::{Duration, Instant};
 

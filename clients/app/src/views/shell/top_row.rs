@@ -1,4 +1,4 @@
-//! The window's top rows, the strip and the sidebar's (`app.md` §5): a press
+//! The window's top rows, the strip and the sidebar's: a press
 //! there that moves moves the window, a double click zooms it. The window's
 //! own title bar never starts a move: the row takes the press first. A press
 //! or a release that lands there is logged under `POINTER_LOG`.

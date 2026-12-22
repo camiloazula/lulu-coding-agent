@@ -1,4 +1,4 @@
-//! Settings › Security (`app.md` §10): the sandbox's switches, the permission
+//! Settings › Security: the sandbox's switches, the permission
 //! mode, and what the guards, the protected places and the key store are, in
 //! the words of the SDK's page (`agent::commands::security`), the same the
 //! terminal's Security tab and an editor's report show.

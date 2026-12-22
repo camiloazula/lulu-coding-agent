@@ -404,7 +404,7 @@ pub(crate) fn log_level_menu(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     );
 }
 
-/// A switch row (`app.md` §9.12): the switch is the last thing in its row, at
+/// A switch row: the switch is the last thing in its row, at
 /// its right edge and centred, so it has no `on`/`off` word after it; it names
 /// the row to a screen reader, shows its state as `checked`, and a click flips
 /// and saves it. A text field is the page's width less 24 px, its box under
@@ -485,7 +485,7 @@ pub(crate) fn a_switch_row_has_no_word_and_names_itself(mut cx: HeadlessAppConte
     .unwrap();
 }
 
-/// Effort and thinking is two rows (`app.md` §9.12, "The Settings sheet"),
+/// Effort and thinking is two rows,
 /// each its name and what it does on the left and its control on the right:
 /// Thinking a switch, Effort a single select of the levels. The switch shows
 /// the saved state and a click flips and saves it; a level picked in the

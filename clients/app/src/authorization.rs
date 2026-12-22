@@ -1,4 +1,4 @@
-//! What macOS allows Lulu to post (`app.md` §10, §13).
+//! What macOS allows Lulu to post.
 //!
 //! gpui asks for the permission inside its first notification and drops that
 //! notification, so the app asks by itself, early: at launch (with the

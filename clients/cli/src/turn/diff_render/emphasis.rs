@@ -1,4 +1,4 @@
-//! Word-level emphasis inside a changed line pair (design spec §9.7): the
+//! Word-level emphasis inside a changed line pair: the
 //! bytes that changed (`agent::turn::diff::changed`) get `diff_del_word` /
 //! `diff_add_word` on top of the row's tint.
 

@@ -39,7 +39,7 @@ pub(crate) async fn set_profile(app: &mut App, op_tx: &mpsc::Sender<AgentOp>, pr
     }
     super::dispatch::refresh_agent_commands(app, op_tx).await;
     app.save_profile(op_tx, profile).await;
-    // One line (§9.9): saved, and what the profile reads.
+    // One line: saved, and what the profile reads.
     sys_msg(app, plan::profile_message(profile));
 }
 

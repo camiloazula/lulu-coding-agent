@@ -233,8 +233,7 @@ pub fn effective_window(model: &dyn Model) -> usize {
 
 /// The one plan for how a window is split: every threshold and share derived
 /// from a model's limits and its engine's profile, and the reply every
-/// request holds back room for (`docs/design/engines.md`, "Holding back the
-/// reply", "Window plan"). No other share of the window, or count scaled by it,
+/// request holds back room for. No other share of the window, or count scaled by it,
 /// is hard-coded elsewhere.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WindowPlan {

@@ -1,4 +1,4 @@
-//! The critter's scenes on the running line (`app.md` §4, §5): the mark,
+//! The critter's scenes on the running line: the mark,
 //! 44 px wide, doing a little something for each phase of a turn. Reading is
 //! a book, thinking a scratch of the head and a bulb, writing a pencil on a
 //! pad, calling a rummage in a toolbox that comes up with the tool for the

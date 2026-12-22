@@ -223,7 +223,7 @@ async fn run_local_command(
     }
 }
 
-/// `/aside <question>` (§9.17): the side agent's answer, after the
+/// `/aside <question>`: the side agent's answer, after the
 /// TUI's notice (`→ Aside · <question>`), as one message; a failure in
 /// the problem shape without keys. The side agent is a second,
 /// tool-less agent on the stateless path (`agent::aside`) over the
@@ -263,7 +263,7 @@ pub(crate) async fn aside_command(
     })
 }
 
-/// A command's error in the problem shape without keys (§9.9): `✗` and
+/// A command's error in the problem shape without keys: `✗` and
 /// its words.
 pub(super) fn command_failure(message: impl Into<String>) -> String {
     let message = message.into();

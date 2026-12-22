@@ -1,4 +1,4 @@
-//! The empty session's starter (`app.md` §9.16): one thing to ask, drawn from
+//! The empty session's starter: one thing to ask, drawn from
 //! the workspace itself and shown as a chip under the composer, only when
 //! there is something to offer: the files the last session changed (from the
 //! io capability's record).

@@ -175,15 +175,14 @@ async fn a_project_cannot_replace_the_system_prompt_and_is_told_once() {
     }
 }
 
-/// `lulu acp` started in a project's primary works in all its sources
-/// (`docs/design/projects.md`): `session/new` carries the one folder, the
-/// server's folder finds the project in the user's config, and the model's
-/// `read` of a file in the project's other folder runs in manual mode with no
-/// question, as a read inside the workspace does. The control, the same
-/// folder with no `projects:` entry, asks before that read, a read beyond the
-/// workspace (the answer allows it, so the text comes back either way). The
-/// source is under the build's own folder, not a temporary one, which the
-/// gate counts as inside.
+/// `lulu acp` started in a project's primary works in all its sources:
+/// `session/new` carries the one folder, the server's folder finds the project
+/// in the user's config, and the model's `read` of a file in the project's
+/// other folder runs in manual mode with no question, as a read inside the
+/// workspace does. The control, the same folder with no `projects:` entry, asks
+/// before that read, a read beyond the workspace (the answer allows it, so the
+/// text comes back either way). The source is under the build's own folder, not
+/// a temporary one, which the gate counts as inside.
 #[tokio::test]
 async fn a_session_in_a_projects_primary_reads_its_other_source() {
     let source = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("a source folder");
@@ -229,7 +228,7 @@ async fn a_session_in_a_projects_primary_reads_its_other_source() {
 }
 
 /// An entry of the user's `projects:` that lulu cannot use is said once,
-/// ahead of the first reply, like the other start notices (§9.9).
+/// ahead of the first reply, like the other start notices.
 #[tokio::test]
 async fn an_unusable_project_is_announced_before_the_first_reply() {
     let fake = FakeOpenAi::start("echo hi").await;

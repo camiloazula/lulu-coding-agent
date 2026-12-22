@@ -26,11 +26,10 @@ const FONT_PX: f32 = 20.0;
 /// Bare margin around the screen, in pixels.
 const PADDING: u32 = 12;
 
-/// The terminal's own colours, which the design never paints (design spec
-/// §4): `Token::Bg` behind every unpainted cell, `Token::Text` for text in
-/// `Color::Reset`, and `Token::Accent` for the caret, drawn as a two-pixel
-/// beam where the frame parked the cursor. Read from the theme the shots
-/// were drawn with.
+/// The terminal's own colours, which the design never paints: `Token::Bg`
+/// behind every unpainted cell, `Token::Text` for text in `Color::Reset`, and
+/// `Token::Accent` for the caret, drawn as a two-pixel beam where the frame
+/// parked the cursor. Read from the theme the shots were drawn with.
 fn terminal(token: Token) -> Rgb<u8> {
     to_rgb(crate::theme::theme().get(token), Rgb([0, 0, 0]))
 }

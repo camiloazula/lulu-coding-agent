@@ -1,4 +1,4 @@
-//! What a frontend does to a provider (the design spec's §9.12, Settings ›
+//! What a frontend does to a provider (Settings ›
 //! Providers): create, rename, re-point and delete one, save its key, ask its
 //! server for its models.
 //!

@@ -1,10 +1,10 @@
-//! A step is one row (`app.md` §9.6): its state's icon, the verb bold, the
+//! A step is one row: its state's icon, the verb bold, the
 //! target muted, the meta hint on the right. A path in the target is a link
 //! that opens the file in the editor, unless the call failed (the file may
 //! not be there): then it is plain code and only copy is offered; hovering
 //! the row shows open and copy;
-//! three reads are one row that unfolds; an edit's chevron shows its diff
-//! (§9.7); a failure's reasons sit under it behind a rule.
+//! three reads are one row that unfolds; an edit's chevron shows its diff; a
+//! failure's reasons sit under it behind a rule.
 
 use agent::capabilities_core::{split_job_label, ToolIdentity};
 use agent::model::LabelTarget;
@@ -28,7 +28,7 @@ use crate::icons::{self, Chrome, Glyph};
 use crate::theme::{TextRole, Tokens, Type as _};
 use crate::views::pane::StepKey;
 
-/// The icon of a step in `status`, painted in its token (§5).
+/// The icon of a step in `status`, painted in its token.
 fn state_icon(paint: &RowPaint, status: ToolStatus) -> AnyElement {
     let tokens = paint.tokens;
     match status {
@@ -212,7 +212,7 @@ fn job_words<'a>(name: &str, label: &'a agent::ToolLabel) -> Option<(&'static st
 }
 
 /// The small tag a `bash` step that started a background job wears after its
-/// command (§9.6).
+/// command.
 fn background_tag(paint: &RowPaint, row_index: usize) -> AnyElement {
     let tokens = paint.tokens;
     div()
@@ -244,7 +244,7 @@ struct HoverOn<'a> {
 
 /// What a row shows under the pointer, after its target: open in editor for
 /// a path that `opens` (not one of a failed call), and a copy of the target
-/// (the path, or a command, §15). Keys for them arrive with the keymap;
+/// (the path, or a command). Keys for them arrive with the keymap;
 /// until then they are the pointer's.
 fn hover_actions(paint: &RowPaint, row_index: usize, on: HoverOn<'_>) -> AnyElement {
     let HoverOn {
@@ -287,7 +287,7 @@ fn hover_actions(paint: &RowPaint, row_index: usize, on: HoverOn<'_>) -> AnyElem
 }
 
 /// The reasons under a failed step, or the output of your own `!cmd`: each
-/// row behind a 2 px `line` rule (§5, `└`).
+/// row behind a 2 px `line` rule (`└`).
 fn output_rows(paint: &RowPaint, row_index: usize, block: &Block) -> Option<AnyElement> {
     let tokens = paint.tokens;
     let Block::ToolCall {
@@ -373,7 +373,7 @@ pub(super) fn step_row(
         let call = call.clone();
         paint.act(move |state| state.toggle_diff(&call))
     });
-    // A click on the row opens the step in the pane (§9.6); the chevron at
+    // A click on the row opens the step in the pane; the chevron at
     // its end alone shows or hides the diff under it.
     let step_key = StepKey::Call(call.clone());
     let in_pane = paint.pane_shown.as_ref() == Some(&step_key);
@@ -513,7 +513,7 @@ fn diff_chevron(
         .into_any_element()
 }
 
-/// Three or more reads in a row, folded into one (§9.6): `✓ Read 3 files ▸
+/// Three or more reads in a row, folded into one: `✓ Read 3 files ▸
 /// 31ms`; a click unfolds them.
 pub(super) fn fold_row(
     paint: &RowPaint,
@@ -591,7 +591,7 @@ pub(super) fn fold_row(
 }
 
 /// `◇ Thought for 3s ▸` in hint; while it streams, `◇ Thinking…` and its
-/// last three rows (§9.5). A click reads all of it in the pane.
+/// last three rows. A click reads all of it in the pane.
 pub(super) fn thought_row(
     paint: &RowPaint,
     row_index: usize,

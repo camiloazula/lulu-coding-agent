@@ -138,7 +138,7 @@ fn every_block_kind_is_scrubbed_of_terminal_controls() {
         },
     ];
     for block in &blocks {
-        // The detail view's row and content too (§9.15): the reasoning and
+        // The detail view's row and content too: the reasoning and
         // the draft reach the screen only there.
         let detail = [crate::turn::detail::row(block, 80)];
         for line in block_to_lines(block, 80)
@@ -162,7 +162,7 @@ fn every_block_kind_is_scrubbed_of_terminal_controls() {
     assert!(rendered.contains("safe]0;x[2Jtext"), "{rendered:?}");
 }
 
-/// §9.10: `▲ Stopped before finishing` in `warn`, bold; the cause in
+/// `▲ Stopped before finishing` in `warn`, bold; the cause in
 /// `muted` under it; then the keys that fix it.
 #[test]
 fn an_incomplete_turn_is_a_problem_state_with_its_keys() {
@@ -201,7 +201,7 @@ fn an_incomplete_turn_is_a_problem_state_with_its_keys() {
     );
 }
 
-/// §9.10's error: `✗` and a title in `err`, bold, the error as its cause,
+/// A failed turn: `✗` and a title in `err`, bold, the error as its cause,
 /// and `enter try again · /model change provider`.
 #[test]
 fn a_failed_turn_is_a_problem_state_with_its_keys() {
@@ -273,7 +273,7 @@ fn a_collapsed_rejected_draft_is_one_dim_row_naming_the_capability() {
     assert_eq!(row.spans[2].style.fg, Some(theme().hint));
     assert!(
         !row.spans[2].style.add_modifier.contains(Modifier::ITALIC),
-        "§4: italic is for comments and locked only"
+        "italic is for comments and locked only"
     );
 
     let narrow = block_to_lines(&rejected_draft(), 30);
@@ -285,7 +285,7 @@ fn a_collapsed_rejected_draft_is_one_dim_row_naming_the_capability() {
     assert!(line_text(&narrow[0]).contains('…'));
 }
 
-/// The draft opens in the detail view (§9.15), under its row with `▾`: the
+/// The draft opens in the detail view, under its row with `▾`: the
 /// whole reason in `muted`, then the draft as it streamed.
 #[test]
 fn the_detail_view_shows_a_rejected_draft_under_its_row() {

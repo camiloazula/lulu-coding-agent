@@ -1,9 +1,9 @@
-//! Settings › Editor and notifications, and Logs and telemetry
-//! (`app.md` §10): the app's own preferences, saved under `app.*` and `ui.*`
-//! in the Lulu home's config through the config writer, and where the logs go
-//! with the telemetry export (the SDK's `settings_fields::logs`, the words of
-//! the terminal's Logs tab). A project's config can set none of the `app.*`
-//! preferences (`sdk/config`'s merge drops them).
+//! Settings › Editor and notifications, and Logs and telemetry: the app's own
+//! preferences, saved under `app.*` and `ui.*` in the Lulu home's config
+//! through the config writer, and where the logs go with the telemetry export
+//! (the SDK's `settings_fields::logs`, the words of the terminal's Logs tab). A
+//! project's config can set none of the `app.*` preferences (`sdk/config`'s
+//! merge drops them).
 
 use agent::config::schema::AppSettings;
 use agent::settings_fields::logs;

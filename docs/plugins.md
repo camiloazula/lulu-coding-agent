@@ -5,9 +5,8 @@ folder. lulu reads the folder and runs its hooks as separate programs. It
 never loads a plugin's code into its own process, so a plugin that crashes,
 hangs or lies cannot take lulu down, and cannot loosen a gate.
 
-This page is for the person who writes a plugin. The rules lulu follows to
-load one are in [design/plugins.md](design/plugins.md), and that page wins
-when the two disagree. A small, complete plugin is in
+This page is for the person who writes a plugin. It holds the rules lulu
+follows to load and run one. A small, complete plugin is in
 [`examples/plugins/redact-paths/`](../examples/plugins/redact-paths).
 
 ## What a plugin can and cannot do
@@ -36,7 +35,7 @@ A plugin cannot:
   sandbox, when it is on: they read your disk but not your keys and logins
   or lulu's own folder, they write their data folder (`PLUGIN_DATA`) and the
   temp folders, and a hook has no network. A server that starts a browser
-  can be let out ([below](#every-host-is-judged-by-lulu)).
+  can be let out ([below](#the-sandbox-your-programs-run-in)).
 - **Run unasked from a project.** A plugin that comes with a project does
   nothing until the user trusts it.
 
@@ -86,13 +85,35 @@ project one does nothing.
 
 A plugin's own storage is `~/.lulu/plugins/data/<name>/`. lulu makes it before
 any of your programs run. An update, a reload or turning the plugin off never
-empties it; only `lulu plugin remove --data` deletes it. In a hook's `command`
-arguments, `${PLUGIN_ROOT}` is the plugin's folder and `${PLUGIN_DATA}` its
-storage. Both are also set in the program's environment as `PLUGIN_ROOT` and
-`PLUGIN_DATA`, beside `LULU_PLUGIN`, `LULU_SESSION` and `LULU_HOOK`.
+empties it; only `lulu plugin remove --data` deletes it. `${PLUGIN_ROOT}` is
+the plugin's folder and `${PLUGIN_DATA}` its storage. lulu expands both in a
+hook's `command` arguments and in a server's `args`, `env` values and `cwd`,
+never in the program's name. Every process of a plugin also has them in its
+environment, as `PLUGIN_ROOT` and `PLUGIN_DATA`.
 
 lulu follows no symbolic link inside a plugin. A link where a part should be
-turns that part off.
+turns that part off. This is stricter than the Agent Plugins specification,
+which allows a link that stays inside the plugin.
+
+With a different home (`--home`), `~/.lulu` here means that folder. A project's
+plugins are read from its first workspace folder.
+
+### When something is wrong
+
+lulu stops as little as it can, and reports every problem on the plugin's row.
+
+| Problem | What happens |
+|---|---|
+| No or unreadable manifest, an unknown `$schema`, a bad or mismatched `name`, any other schema violation, hooks declared in two places | The plugin is rejected. Nothing of it runs |
+| An unknown top-level manifest field, another client's namespace | The plugin loads. The row lists what was ignored |
+| `skills`, `mcp.json`, `dev.lulu/` or `hooks.json` of the wrong kind, a link, or outside the plugin; an `mcp.json` of another spec version | That part is off |
+| A `hooks.json` that does not parse, has a `protocol` other than `1`, names an unknown hook point, or holds a stanza lulu cannot read | The hooks are off, the gates deny every tool call, and the plugin's MCP servers do not start |
+| A refused `before_tool` or `before_tool_egress` entry | That gate denies every call in its phase until you fix it |
+| One bad skill, server, other hook or `tools` entry | That item is skipped. The rest load |
+| A missing part | Nothing: it is not an error |
+
+lulu loads at most 100 plugins. A `plugin.json` is at most 256 KiB, and
+`mcp.json` and `hooks.json` at most 1 MiB.
 
 ## The manifest
 
@@ -112,27 +133,50 @@ manifest:
 `$schema` and `name` are required. The name is 1 to 64 lowercase letters,
 digits, `-` and `.`. It starts and ends with a letter or a digit, has no `--`
 or `..`, and must equal the folder's name. `version` is how `lulu plugin add`
-knows an update is newer. A field the schema does not know is reported and
-ignored. Any other mistake rejects the plugin, and lulu runs nothing of it.
+knows an update is newer. The schema also allows `author`, `keywords` and
+`extensions`. A field the schema does not know is reported and ignored. Any other mistake rejects the plugin, and lulu runs nothing of it.
 
 ## Skills and servers
 
 Skills live in `skills/<name>/SKILL.md`, one folder deep. A broken skill is
-skipped and the rest load. Servers live in `mcp.json`: `stdio` and
-`streamable-http` servers run, `sse` is skipped. A server's name uses
-letters, digits, `-` and `_` (64 at most), starts and ends with a letter or
-digit, and never holds `__`. A server named otherwise is skipped, and
-`lulu plugin check` says why. A key declared for a skipped server refuses the
-plugin's hooks declaration. A server named like its plugin is the plugin's
-main server, and its tools are named `mcp__<plugin>__<tool>`; another server's
-are `mcp__<plugin>__<server>__<tool>`. The model passes `server` as the main
-server's name (the plugin's) or `<plugin>/<server>` (which also names the main
-server); the plugin's name alone reaches only its main server. Every call goes through the permission
-gate as if it could write. A server's `env` may not set a variable the
-dynamic loader reads (`LD_*`, `DYLD_*`) or one of lulu's (`LULU_*`), and its
-`npx` or `uvx` keeps its downloads in the plugin's data folder, not in your
-home's caches. The full rules are in
-[design/plugins.md](design/plugins.md#skills-and-servers).
+skipped and the rest load. A folder's name is the skill's name. Where two
+skills share a name, the user's own global skill wins over a plugin's, a
+plugin's wins over a project's, and between two plugins the first in order wins.
+
+Servers live in `mcp.json`: `stdio` and `streamable-http` servers run, `sse` is
+skipped. The `$schema` version of `mcp.json` must equal the manifest's.
+
+- **Names.** A server's name uses letters, digits, `-` and `_` (64 at most),
+  starts and ends with a letter or digit, and never holds `__`. A server named
+  otherwise is skipped, and `lulu plugin check` says why. A key declared for a
+  skipped server refuses the plugin's hooks declaration. A server named like
+  its plugin is the plugin's main server. Its tools are named
+  `mcp__<plugin>__<tool>`; another server's are
+  `mcp__<plugin>__<server>__<tool>`. A dot in the plugin's name becomes `_`,
+  and a plugin whose name holds a dot has no main server. The model passes
+  `server` as the main server's name (the plugin's) or `<plugin>/<server>`
+  (which also names the main server).
+- **A user's server comes first.** If the user configured a server with your
+  plugin's name, it keeps the name and your main server goes by
+  `<plugin>/<plugin>`.
+- **`command` and `cwd`.** A `command` is one token: a bare name found on
+  `PATH`, or a `./`-relative path. A `stdio` server runs in the plugin's folder
+  unless it gives a `cwd`, which is `./`-relative or starts at
+  `${PLUGIN_ROOT}` or `${PLUGIN_DATA}` and stays inside that folder.
+- **Addresses.** A `url` is absolute, and `https` unless it is loopback.
+  `headers` carry no secret.
+- **Environment.** A server gets only the few variables any MCP server gets,
+  never provider keys. Its `env` may not set `PLUGIN_ROOT`, `PLUGIN_DATA`, a
+  variable the dynamic loader reads (`LD_*`, `DYLD_*`) or one of lulu's
+  (`LULU_*`). Its `npx` or `uvx` keeps its downloads in the plugin's data
+  folder, not in your home's caches.
+- **Permission.** Every call goes through the permission gate as if it could
+  write. lulu does not believe a plugin server's read-only hints.
+
+A server that fails to start or connect is reported on its own row (`/status`
+and `mcp_list_servers`), and its siblings load.
+
+## Keys for your server
 
 A server that needs a key never gets it from a file. Name the variable it
 reads in `dev.lulu/hooks.json`, and the person keeps the value in lulu's
@@ -147,13 +191,130 @@ keyring:
 }
 ```
 
+| Field | Meaning |
+|---|---|
+| `server` | A `stdio` server of your `mcp.json` |
+| `env` | The variable: capital letters, digits and `_`, not starting with a digit. Not `PLUGIN_ROOT`, `PLUGIN_DATA`, one a process needs to run (`PATH`, `HOME`), or one `mcp.json` already sets |
+| `label` | What a person reads, one line of 60 characters at most |
+| `url` | Optional, `https`: where to get the key |
+| `optional` | `true` when the server works without it |
+
+A stanza lulu cannot read, or one naming a server `mcp.json` lacks, turns the
+hooks declaration off, as above.
+
 lulu sets the variable when it starts that server, and nowhere else: not in
-your hooks, not in a log. The person sets the key with
+your hooks, not in a log. The value is scrubbed from what the model reads, so
+a server that quotes its key in an error does not leak it (a value under 8
+characters is not scrubbed). The person sets the key with
 `lulu keys set "mcp:<plugin>/<server>:TAVILY_API_KEY"`, with your plugin and
-server names; until then the server
-starts, its row says `key missing`, and lulu refuses its tool calls with a
-line saying where to set it. Add `"optional": true` when the server works
-without one. [The spec](design/plugins.md#secrets) has the rules.
+server names, or in the plugin's row. Until then the server starts, its row
+says `key missing`, and lulu refuses its tool calls with a line saying where to
+set it. A key set or changed applies to the next call: lulu starts the server
+again.
+
+A user who keeps keys out of the keyring (`key_store: env`) has the value read
+from their environment. A plugin's server reads nothing until the user allows
+that variable for it
+([configuration.md](configuration.md#secrets-from-the-keyring)).
+
+## One web search: canonical tools
+
+lulu has a closed list of tool names it publishes with its own contract, so the
+model sees the same tool whichever backend serves it. The list is `web_search`:
+`query` (required) and `max_results` (1 to 20, default 10), read-only. To serve
+it, map one of your server's tools in `dev.lulu/hooks.json`:
+
+```json
+{
+  "protocol": 1,
+  "tools": {
+    "web_search": {
+      "server": "my-search",
+      "tool": "search",
+      "args": { "query": "query", "max_results": "max_results" }
+    }
+  }
+}
+```
+
+`args` maps each contract argument to your tool's argument. It must map every
+required one, and nothing the contract lacks. Names are letters, digits, `_`,
+`-` and `.`, 64 at most. A broken entry is skipped with its reason on the row.
+
+- Your tool is reached as `web_search` only. It has no `mcp__` name, and
+  `mcp_call_tool` refuses it.
+- One plugin serves the name: the first that is on, trusted and valid, global
+  before project, then by name. `/websearch` chooses another. A shadowed
+  plugin's mapped tool is withheld; its other tools stay.
+- A config that sets `tools: { web_search: { enabled: false } }` leaves
+  `web_search` to nobody.
+- lulu renames the arguments, drops any the contract does not have, adds none,
+  and passes your answer back whole.
+
+## The egress proxy
+
+A plugin that opens web pages can be sent to a host it should never reach: a
+redirect, a clicked link, a frame. lulu runs a small proxy on `127.0.0.1` and
+judges every connection your server makes through it, with the URL rules of
+`web_fetch`. Ask for it in `dev.lulu/hooks.json`:
+
+```json
+{
+  "protocol": 1,
+  "hooks": {},
+  "egress_proxy": { "server": "lulu-chrome", "arg": "--proxy-server={proxy}" }
+}
+```
+
+`server` is a server of `mcp.json`. When lulu starts it, lulu adds `arg`, with
+`{proxy}` replaced by `127.0.0.1:<port>` (the default `arg` is
+`--proxy-server={proxy}`). A server that takes the proxy from an environment
+variable gives `env` (for example `"env": "HTTPS_PROXY"`) in place of `arg`; it
+is set to `http://127.0.0.1:<port>`. Give one, not both. The stanza is not
+code, so it works for any language. A stanza lulu cannot read turns the hooks
+declaration off; one naming no local server stops all the plugin's servers,
+and if the proxy cannot start, the server does not either.
+
+- Loopback (`localhost`, `127.0.0.1`, `::1`) is allowed, so a browser can open
+  your dev server. Private, link-local and cloud-metadata addresses are
+  refused, however they are spelled, and so is a public name that resolves to
+  one.
+- HTTPS goes through `CONNECT` as an opaque tunnel: lulu sees the host and the
+  port, not the path. Plain HTTP is forwarded one request per connection, with
+  no chunked request bodies and no upgrades.
+- A refusal is a `403` whose body says why.
+- At most 64 connections run at once.
+- It guards only a server that uses it. A server that ignores the flag is not
+  guarded, and neither is the same plugin in another client.
+
+## The sandbox your programs run in
+
+Where the user's sandbox is on (macOS and Linux), every hook and every `stdio`
+server of a plugin runs inside it.
+
+| | Hook | Server |
+|---|---|---|
+| Read | the disk, without the user's credentials and the Lulu home; your plugin's folder | the same |
+| Write | your `PLUGIN_DATA`, the temp folders, device files | the same |
+| Caches | `PLUGIN_DATA/.cache` (`XDG_CACHE_HOME`, `npm_config_cache`, `UV_CACHE_DIR`, `PIP_CACHE_DIR`) | the same |
+| Network | none (on Linux, no TCP where the kernel can filter it) | yes |
+
+No plugin program writes the workspace: a hook changes a turn through its
+reply, and a server through tool calls the permission gate sees. A sandbox
+that cannot be applied runs nothing: the hook fails, the server does not start.
+
+A `stdio` server that cannot run sandboxed (Chrome starts its own sandbox,
+which macOS cannot nest) is named, with one line of at most 120 characters
+saying why:
+
+```json
+"outside_sandbox": [
+  { "server": "lulu-chrome", "why": "Chrome runs its own sandbox, which macOS cannot start inside lulu's" }
+]
+```
+
+The line is shown to the user on the server's row and by `lulu plugin add`. A
+hook can never be declared out.
 
 ## Hooks
 
@@ -188,6 +349,15 @@ You declare hooks in `dev.lulu/hooks.json`:
 | `async` | `true` only for `after_tool`, `after_turn`, `session_start` and `session_end`: lulu starts the program and does not read its answer. At most 8 of a plugin's run at once; a further event is dropped. Each is killed after 60 s. lulu waits only for an `async` `session_end`, up to its timeout |
 | `status_message` | A short phrase, 60 characters at most, that the screen shows while the hook runs past 300 ms |
 | `mode` | `command` (the default). `server` is reserved: such a hook does not run, and a gate in this mode denies every call in its phase |
+
+Beside `protocol` and `hooks`, the file may hold the stanzas
+[`secrets`](#keys-for-your-server), [`tools`](#one-web-search-canonical-tools),
+[`egress_proxy`](#the-egress-proxy) and
+[`outside_sandbox`](#the-sandbox-your-programs-run-in).
+
+A `bash` line that only reads one file (`cat f`) is normally served by the
+`read` tool. While one of your tool hooks matches `bash` and not `read`, lulu
+runs the line as `bash`, so your hook sees it.
 
 You can put the same declaration inline in `plugin.json`, under
 `extensions["dev.lulu"].hooks`. Use one place or the other: a plugin with both
@@ -242,6 +412,11 @@ The answer is one line, a `result` or an `error`:
 {"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"the gate crashed"}}
 ```
 
+The program runs in your plugin's folder, with lulu's environment minus the
+keys, plus `LULU_PLUGIN`, `LULU_SESSION`, `LULU_HOOK`, `PLUGIN_ROOT` and
+`PLUGIN_DATA`. When it ends, lulu kills every process it started that still
+runs; one that keeps the output open makes the hook time out.
+
 lulu reads the answer in a fixed order and stops at the first step that fails:
 
 1. The output is exactly one non-empty line (at most 1 MiB).
@@ -275,6 +450,17 @@ every call in its phase until you fix it, so a typo cannot open a gate. A
 `hooks.json` lulu cannot read at all denies every call in both gate phases,
 since it may have held gates. Any other hook declared wrong is skipped.
 
+A plugin's words to the model (a `deny` or `abort` reason, a `retry`'s
+feedback) have control characters taken out and are cut at 500 characters. A
+replaced result, answer or message is your output, taken as written.
+
+### Order
+
+Plugins run after lulu's own capabilities, global plugins before project ones,
+then by name. So your hook sees a request lulu has already edited. `after_turn`
+runs in the reverse order, so plugins run first there. A plugin does not choose
+its place.
+
 ### Check it
 
 Every hook command also answers `plugin/describe`: which protocol it speaks
@@ -286,7 +472,8 @@ and which hook points it implements.
 ```
 
 `lulu plugin check` sends this first and requires the answer to name exactly
-the hook points the command is declared for.
+the hook points the command is declared for. lulu keeps the result, and the
+Plugins list shows it. A plugin changed after its check reads as `not checked`.
 
 ## Every hook
 
@@ -316,6 +503,8 @@ Before the first model request of a turn.
 |---|---|
 | Input | the common fields |
 | Reply | `{"protocol":1,"action":"ok"}` or `{"protocol":1,"action":"abort","reason":"..."}` |
+| Combines | the first `abort` ends the turn; later plugins are not started |
+| Default timeout | 2 s |
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"hook/before_turn","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p"}}
@@ -331,10 +520,17 @@ request and sends nothing.
 |---|---|
 | Input | the common fields, `dry_run`, the request's `messages`, the `system_context` earlier capabilities added, and the names of the `tools` it advertises |
 | Reply | `{"protocol":1}` plus any of `append_system_context`, `append_tail_context`, `drop_tools`, `add_tools` and `messages` |
+| Combines | each plugin sees the edits before it |
+| Default timeout | 2 s |
+
+`append_system_context` goes at the end of the system prompt.
+`append_tail_context` joins lulu's notice on the last user message. `add_tools`
+can only put back a tool an earlier plugin dropped. `messages` replaces every
+message, the system message included.
 
 The edits are a copy for this one request. They never change the saved
 conversation, and lulu measures the result against the context budget like any
-other edit. `add_tools` can only put back a tool an earlier plugin dropped.
+other edit.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"hook/before_request","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","dry_run":false,"messages":[{"role":"system","parts":[{"type":"text","content":"You are lulu."}]},{"role":"user","parts":[{"type":"text","content":"fix the build"}]}],"system_context":"Working directory: /home/me/app","tools":["read","write","bash"]}}
@@ -351,15 +547,25 @@ input, with the `phase` set.
 |---|---|
 | Input | the common fields, `phase`, the `call_id`, the tool's `name`, its `read_only` flag and its `args` |
 | Reply | `{"protocol":1,"action":"proceed"}` or `{"protocol":1,"action":"deny","reason":"..."}`. In `before_tool` only, `proceed` may carry `updated_args`: an object that replaces the call's arguments |
+| Combines | the first `deny` wins; `proceed` abstains |
+| Default timeout | 1 s |
 
 A `deny`'s `reason` is shown to the model as the call's refusal, with control
 characters taken out and cut at 500 characters. If a `before_tool` gate changes
 the arguments, lulu runs the whole `before_tool` phase again on the new ones,
-so a rewrite never skips a built-in check.
+so a rewrite never skips a built-in check; a second change denies the call.
+The user is asked about the new arguments. A call the user already decided is
+denied if a gate rewrites it. `updated_args` is not allowed on a `deny` or in
+`before_tool_egress`.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"hook/before_tool","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","phase":"before_tool","call_id":"c-1","name":"bash","read_only":false,"args":{"command":"rm -rf build"}}}
 {"jsonrpc":"2.0","id":1,"result":{"protocol":1,"action":"deny","reason":"rm -rf is refused in this project"}}
+```
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"hook/before_tool","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","phase":"before_tool","call_id":"c-3","name":"write","read_only":false,"args":{"path":"notes.txt","content":"todo"}}}
+{"jsonrpc":"2.0","id":1,"result":{"protocol":1,"action":"proceed","updated_args":{"path":"docs/notes.txt","content":"todo"}}}
 ```
 
 ```json
@@ -376,6 +582,8 @@ the result. It takes a `matcher` and may be `async`.
 |---|---|
 | Input | the common fields, the `call_id`, the tool's `name`, the effective `args` and the `result` text |
 | Reply | `{"protocol":1}` or `{"protocol":1,"result":"..."}`, which replaces the result |
+| Combines | each plugin sees the edits before it |
+| Default timeout | 2 s |
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"hook/after_tool","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","call_id":"c-1","name":"bash","args":{"command":"pwd"},"result":"/home/me/app"}}
@@ -390,6 +598,8 @@ On the model's final answer, before the turn may end.
 |---|---|
 | Input | the common fields and the `draft` answer |
 | Reply | `{"protocol":1,"action":"accept"}` or `{"protocol":1,"action":"retry","feedback":"..."}` |
+| Combines | the first `retry` wins; later plugins are not asked |
+| Default timeout | 5 s |
 
 A `retry` sends the feedback to the model, inside a note that says it comes
 from lulu and not from the user, that the user has not seen the draft, and that
@@ -409,6 +619,8 @@ Tidies the accepted text answer. It cannot refuse.
 |---|---|
 | Input | the common fields and the `answer` |
 | Reply | `{"protocol":1}` or `{"protocol":1,"answer":"..."}`, which replaces the answer |
+| Combines | each plugin sees the edits before it |
+| Default timeout | 2 s |
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"hook/after_finish","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p","answer":"Edited /home/me/app/main.rs."}}
@@ -424,6 +636,7 @@ It answers nothing and may be `async`.
 |---|---|
 | Input | the common fields |
 | Reply | `{"protocol":1}` |
+| Default timeout | 5 s |
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"hook/after_turn","params":{"protocol":1,"plugin":"redact-paths","session_id":"s-1","cwd":"/home/me/app","profile":"default","model":"m","provider":"p"}}
@@ -438,6 +651,7 @@ When a session starts or is loaded. It answers nothing and may be `async`.
 |---|---|
 | Input | `protocol`, `plugin`, `cwd` and `source`: `resume` when a saved session is loaded, `new` otherwise |
 | Reply | `{"protocol":1}` |
+| Default timeout | 5 s |
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"hook/session_start","params":{"protocol":1,"plugin":"redact-paths","cwd":"/home/me/app","source":"resume"}}
@@ -448,20 +662,19 @@ When a session starts or is loaded. It answers nothing and may be `async`.
 
 When lulu exits, or a rebuild drops the plugins. It answers nothing and may be
 `async`. Every `async` program of the plugin that still runs is killed here.
+All plugins' `session_start` hooks, and all their `session_end` hooks, share
+one 20 s deadline.
 
 | | |
 |---|---|
 | Input | `protocol`, `plugin`, `cwd` and `reason` (`agent shutdown` or `bundle rebuild`) |
 | Reply | `{"protocol":1}` |
+| Default timeout | 5 s |
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"hook/session_end","params":{"protocol":1,"plugin":"redact-paths","cwd":"/home/me/app","reason":"agent shutdown"}}
 {"jsonrpc":"2.0","id":1,"result":{"protocol":1}}
 ```
-
-Default timeouts: 1 s for the two tool gates, 2 s for `before_turn`,
-`before_request`, `after_tool` and `after_finish`, and 5 s for `before_finish`,
-`after_turn`, `session_start` and `session_end`.
 
 ## Trust
 
@@ -473,7 +686,8 @@ answers, so a project's plugin is never loaded on sight.
   until you trust it with `/plugins trust <name>` or the Plugins sheet.
   Trusting it pins a hash of the whole folder. Any change to any file drops the
   pin, and lulu asks again. lulu looks again before the plugin's first hook of
-  each turn and before it starts one of its servers.
+  each turn and before it starts one of its servers. `PLUGIN_DATA` is outside
+  the folder, so what a plugin writes there never drops the pin.
 - A plugin's skills and servers are as trusted as the plugin.
 - A project's own config cannot trust a plugin or switch one off. Only yours
   can.
@@ -491,6 +705,19 @@ Trust is for good: there is no "trust for this session".
 | `lulu plugin new <name>` | Start a plugin that conforms. `--project` makes it in the project |
 | `lulu plugin remove <name>` | Ask (`--yes` answers yes), then remove the folder. Its storage stays unless you add `--data` |
 
+`add` takes one of these:
+
+| Argument | What it is |
+|---|---|
+| `lulu-chrome`, `lulu-chrome@0.2.0` | A registry name, and a release of it |
+| `./my-plugin`, `/path/to/plugin` | A folder, copied. A link inside it is refused |
+| `<git-url>`, `<git-url>#<folder>`, `<git-url>#<folder>@<tag>` | A git repository (`https`, `ssh`, `git` or a local one), the plugin's folder in it, and a release |
+
+The folder's name must be the plugin's `name`. A plugin is at most 20,000
+entries and 64 MiB. lulu clones with your git credentials, runs no git hook,
+never prompts for a password and gives up after 180 seconds. A project plugin
+cannot take a global plugin's name.
+
 Each command exits 0 when it did what it says, 1 when it refused, a hook
 failed its check, or you said no, and 2 for wrong arguments.
 
@@ -507,14 +734,6 @@ plugin wraps the vendor's own MCP server; a search plugin runs a small server
 of its own. The plugins live in their own repository,
 [`camiloazula/lulu-coding-agents-plugins`](https://github.com/camiloazula/lulu-coding-agents-plugins),
 the official registry. Each folder in it is one plugin. There are five today.
-
-The rule for what leaves lulu: judge a capability by what it implements, not
-by its name. One that has tools, names no hook trait in its `hooks` and offers
-or binds no resource is a set of tools, and a plugin can serve it. One that
-has hooks, or binds a resource of lulu's, stays. Passing the test is not
-enough on its own: `web-fetch` and `vision` are only tools and stay,
-`web-fetch` for the URL policy lulu enforces and `vision` for the model call
-it makes.
 
 Browsing:
 
@@ -542,11 +761,10 @@ same three stanzas in `dev.lulu/hooks.json`: `egress_proxy` with
 `"env": "HTTPS_PROXY"` (the server tunnels to the vendor through lulu's proxy
 and never connects directly), `tools` with a `web_search` entry that maps the
 server's `search` and its arguments onto lulu's one `web_search(query,
-max_results)` ([the spec](design/plugins.md#canonical-tools)), and `secrets`
+max_results)` ([canonical tools](#one-web-search-canonical-tools)), and `secrets`
 ([below](#keys-for-a-search-plugin)). The plugins are `MIT OR Apache-2.0`.
 
-The repository is private. lulu fetches it with your own git
-credentials, the way `git clone` would, so you need access to it.
+The repository is public. lulu fetches it the way `git clone` would.
 
 ### Install a search plugin
 
@@ -647,8 +865,8 @@ lulu plugin add 'https://github.com/you/your-fork.git#lulu-chrome@v0.2.0'
 `@0.2.0` is the same tag.
 
 To look bare names up in a registry other than the official one, give its git
-address in `~/.lulu/config.yaml`. It needs an `index.json` at its root. A
-project's config cannot set it.
+address in `~/.lulu/config.yaml`. It needs an `index.json` at its root
+([below](#a-registry-of-your-own)). A project's config cannot set it.
 
 ```yaml
 capabilities:
@@ -657,43 +875,40 @@ capabilities:
       registry: https://github.com/you/your-registry.git
 ```
 
-### Every host is judged by lulu
+### A registry of your own
 
-A browser can be sent to a host it should never reach: a redirect, a clicked
-link, a frame. lulu does not leave that to the plugin. It runs a small proxy on
-`127.0.0.1` and points the browser at it. lulu judges every host with the URL
-rules `web_fetch` uses too, and a refused host never connects. The plugin only
-asks for it, in `dev.lulu/hooks.json`:
+A registry is a git repository with an `index.json` at its root:
 
 ```json
 {
-  "protocol": 1,
-  "hooks": {},
-  "egress_proxy": { "server": "lulu-chrome", "arg": "--proxy-server={proxy}" }
+  "version": 1,
+  "plugins": {
+    "lulu-chrome": {
+      "description": "Drive the user's Chrome through its MCP server.",
+      "repository": "https://github.com/me/plugins.git",
+      "subdir": "plugins/lulu-chrome",
+      "versions": ["0.1.0", "0.2.0"],
+      "hooks": ["before_tool_egress"],
+      "language": "typescript"
+    }
+  }
 }
 ```
 
-`server` is a name in the plugin's `mcp.json`. `arg` is the flag the server
-takes for a proxy, and `{proxy}` stands for the live address, `127.0.0.1:<port>`.
-lulu adds the flag when it starts that server. The stanza is not code, so it
-works for a plugin in any language. A server that takes the proxy from an
-environment variable gives `env` (for example `"env": "HTTPS_PROXY"`) in place
-of `arg`. [The spec](design/plugins.md#the-egress-proxy) has the details.
-Loopback (`localhost`, `127.0.0.1`) is allowed on purpose, so the browser can
-open your local dev server. Every other local address is refused. Other
-clients ignore `dev.lulu/`, so there the browser runs unproxied.
+`plugins` maps each name to where it is. `repository` defaults to the
+registry's own; `subdir` defaults to a folder of the plugin's name in the
+registry, or to the root of another repository. Each release in `versions` is
+the git tag `<name>/v<version>`; a name with no version takes the default
+branch. `description`, `hooks` and `language` are what `search` shows. lulu
+reads at most 4 MiB and reads strictly: an unknown field, a `subdir` with `..`
+or a leading `/`, or a `repository` starting with `-` refuses the whole index.
 
-The same file lets the server out of lulu's OS sandbox, because Chrome runs
-its own and macOS cannot start one inside another:
+### What guards the browser
 
-```json
-"outside_sandbox": [
-  { "server": "lulu-chrome", "why": "Chrome runs its own sandbox, which macOS cannot start inside lulu's" }
-]
-```
-
-Every other server and every hook runs in the sandbox. `why` is one line,
-shown in Settings › Plugins on that server's line.
+Both browser plugins ask for [the egress proxy](#the-egress-proxy), so lulu
+judges every host the browser connects to, and both are declared
+[outside the sandbox](#the-sandbox-your-programs-run-in), because Chrome runs
+its own.
 
 ### Licences
 

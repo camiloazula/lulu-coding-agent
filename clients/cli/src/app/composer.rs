@@ -1,5 +1,5 @@
 //! The composer: its state, and the methods on `App` that work on it. The
-//! composer's long pastes (spec §9.1): holding a paste behind its chip,
+//! composer's long pastes: holding a paste behind its chip,
 //! putting the text back when the message is sent, and treating a chip as one
 //! unit when it is deleted. The rules of a chip are `agent::paste`'s, the
 //! same in every frontend.
@@ -60,10 +60,10 @@ pub(crate) struct ComposerState {
     /// The folder the file picker lists from, named on its title row.
     pub(crate) fp_root: PathBuf,
     /// The input text `esc` closed the command list or the file picker at:
-    /// both stay closed until the text changes (the esc ladder, spec §6.2).
+    /// both stay closed until the text changes (the esc ladder).
     pub(crate) closed_for: Option<String>,
     /// When a first `esc` on an idle input with text armed the clear the
-    /// second one does (the esc ladder's last step, spec §6.2).
+    /// second one does (the esc ladder's last step).
     pub(crate) esc_armed_at: Option<Instant>,
 }
 
@@ -101,7 +101,7 @@ impl App {
     }
 
     /// Close the command list and the file picker until the input changes
-    /// (the esc ladder's second step, spec §6.2). The text stays.
+    /// (the esc ladder's second step). The text stays.
     pub(crate) fn close_lists(&mut self) {
         self.composer.closed_for = Some(self.composer.input_buf.clone());
         self.composer.palette_idx = 0;

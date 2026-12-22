@@ -22,7 +22,7 @@ pub(crate) fn floating_board(mut cx: HeadlessAppContext, out: &Path, dark: bool)
     );
 }
 
-/// The board of the design "Sessions in the sidebar" (`app.md` §11): Needs you
+/// The "Sessions in the sidebar" board: Needs you
 /// on top (a session that ended and one that waits, each with its workspace),
 /// then the first workspace's sessions in one list by last activity (the one
 /// running and the one that ended first, the one in front after them, one being
@@ -322,7 +322,7 @@ pub(crate) fn workspace_board(mut cx: HeadlessAppContext, out: &Path, dark: bool
     );
 }
 
-/// The board of a selection (`app.md` §11): the Sidebar board's window with two
+/// The board of a selection: the Sidebar board's window with two
 /// open sessions selected (the one that ended and the one in front, the first
 /// also in Needs you), the pointer on one of them and the selection's menu
 /// open: Archive 2 sessions, Close 2 sessions, Delete 2 sessions….

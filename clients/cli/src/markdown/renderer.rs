@@ -156,7 +156,7 @@ impl Renderer {
             }
             Event::TaskListMarker(checked) => {
                 // The task list's own markdown, not a status glyph: `✓` and
-                // `●` each mean one thing already (spec §5).
+                // `●` each mean one thing already.
                 let marker = if checked { "[x] " } else { "[ ] " };
                 self.push_span(marker.to_string(), Style::default().fg(theme().hint));
             }
@@ -423,7 +423,7 @@ fn inline_style(tag: &Tag<'_>) -> Option<Style> {
 
 /// The style for inline `` `code` `` spans — shared by both the block sink
 /// and the table sink.
-/// Inline code: `accent` on `accent_soft` (§9.8).
+/// Inline code: `accent` on `accent_soft`.
 fn code_style() -> Style {
     Style::default().fg(theme().accent).bg(theme().accent_soft)
 }

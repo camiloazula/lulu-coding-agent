@@ -6,7 +6,7 @@ use serde_json::Value;
 use super::FACT_SEPARATOR;
 
 /// One line summing up a call an approval asks about when it has no better
-/// preview (§9.11): the path of a file tool, the skill a trust prompt names,
+/// preview: the path of a file tool, the skill a trust prompt names,
 /// else the call's first argument. Values are quoted so the line reads as
 /// the thing being allowed; a skill's trust prompt names the skill rather
 /// than its hash.
@@ -47,15 +47,15 @@ pub fn approval_summary(name: &str, args: &Value) -> String {
     }
 }
 
-/// An approval's first choice (§9.11): run this call.
+/// An approval's first choice: run this call.
 pub const ALLOW_ONCE: &str = "Allow once";
 
-/// The words around the rule of `Allow <rule> for this session` (§9.11),
+/// The words around the rule of `Allow <rule> for this session`,
 /// for a frontend that styles the rule apart; [`allow_for_session`] joins
 /// them.
 pub const ALLOW_FOR_SESSION: [&str; 2] = ["Allow ", " for this session"];
 
-/// An approval's last choice (§9.11): the call is denied and the turn stops,
+/// An approval's last choice: the call is denied and the turn stops,
 /// so the user says why in their next message, which resumes it.
 pub const DENY_AND_SAY_WHY: &str = "Deny, and tell Lulu why";
 
@@ -67,7 +67,7 @@ pub fn allow_for_session(rule: &str) -> String {
     format!("{before}{rule}{after}")
 }
 
-/// One row of what made a command risky, under the command (§9.11), the
+/// One row of what made a command risky, under the command, the
 /// same in every frontend: the reason, where the finding is about an
 /// argument that argument, and where the guard knows a way out what to do
 /// instead (`deletes your home directory · ~`, `throws away uncommitted
@@ -87,7 +87,7 @@ pub fn risk_row(finding: &model::RiskFinding) -> String {
     row
 }
 
-/// How the shell guard read a command (§9.11, under `why am I asked?`): one
+/// How the shell guard read a command (under `why am I asked?`): one
 /// row per line of the guard's own account, each program with what it was
 /// read as, its arguments and where each lands, and what it found. The
 /// command and the verdict are left out, since the card shows the command
@@ -103,6 +103,7 @@ pub fn reading_rows(command: &str, workspace: &std::path::Path) -> Vec<String> {
         std::env::home_dir(),
         &[workspace.to_path_buf()],
         config::StorageDirs::lulu_home().root(),
+        capabilities_core::guard_paths::machine_drive_mounts(),
     );
     explain(command, shell, &paths)
         .to_string()

@@ -1,4 +1,4 @@
-//! The config the window saves defaults to (`app.md` §9.12: `⌘S` makes a
+//! The config the window saves defaults to (`⌘S` makes a
 //! choice the default). The documents the agent started from — the merged
 //! config and the user's own file's — and the writer that puts a change in
 //! the user's file, through the SDK's one path for it
@@ -297,7 +297,7 @@ impl Saver {
     }
 
     /// Claim the keyring for `provider`'s key write: false when another write
-    /// holds it (nothing else changes until the keyring answers, §9.12).
+    /// holds it (nothing else changes until the keyring answers).
     pub fn begin_key(&self, provider: &ProviderName) -> bool {
         let mut keying = self.keying.lock().recover_poisoned();
         if keying.is_some() {

@@ -8,7 +8,7 @@ use super::{
     NodeKind, Root, SessionView, StepKey, WindowHandle,
 };
 
-/// One walk, one selection (`app.md` §14, §16): a press on a card, the
+/// One walk, one selection: a press on a card, the
 /// pane's previous and next, the plane's arrows with the pane open beside
 /// and with it closed, `enter`, a search hit and a step opened from the
 /// conversation all leave the pane's stop and the plane's choice the same;

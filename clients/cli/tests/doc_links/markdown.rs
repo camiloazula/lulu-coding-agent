@@ -1,4 +1,4 @@
-//! Reading Markdown line by line: prose, links and their targets, headings and slugs, citations.
+//! Reading Markdown line by line: prose, links and their targets, headings and slugs.
 
 use super::*;
 
@@ -254,20 +254,17 @@ pub(super) fn heading_text(line: &str) -> Option<&str> {
     )
 }
 
-/// A Markdown file's headings and every anchor that reaches into it.
+/// Every anchor that reaches into a Markdown file.
 pub(super) struct Page {
-    pub(super) headings: Vec<String>,
     pub(super) anchors: HashSet<String>,
 }
 
 pub(super) fn page(path: &Path) -> Page {
     let text = read(path);
-    let mut headings = Vec::new();
     let mut anchors = HashSet::new();
     let mut seen: HashMap<String, usize> = HashMap::new();
     for (_, line) in prose_lines(&text) {
         if let Some(heading) = heading_text(line) {
-            headings.push(heading.to_string());
             let base = slug(heading);
             let count = seen.entry(base.clone()).or_insert(0);
             anchors.insert(if *count == 0 {
@@ -285,7 +282,7 @@ pub(super) fn page(path: &Path) -> Page {
             }
         }
     }
-    Page { headings, anchors }
+    Page { anchors }
 }
 
 /// `%20` and its kind, undone.
@@ -330,90 +327,6 @@ pub(super) fn is_line_anchor(fragment: &str) -> bool {
         && ends
             .next()
             .is_none_or(|end| digits(end.strip_prefix('L').unwrap_or(end)))
-}
-
-/// Skips white space from `at`; the new offset.
-fn skip_space(text: &str, at: usize) -> usize {
-    at + (text[at..].len() - text[at..].trim_start().len())
-}
-
-/// Skips one comment marker (`//`, `///`, `//!`, `#`, `*`) and the space after
-/// it, if there is one.
-fn skip_marker(text: &str, at: usize) -> usize {
-    let rest = &text[at..];
-    let marker = if let Some(slashes) = rest.strip_prefix("//") {
-        2 + usize::from(slashes.starts_with(['/', '!']))
-    } else {
-        usize::from(rest.starts_with(['#', '*']))
-    };
-    skip_space(text, at + marker)
-}
-
-/// `§` and a section number (`9`, `9.16`) at `at`: the number and where it ends.
-fn section_at(text: &str, at: usize) -> Option<(String, usize)> {
-    text[at..].strip_prefix('§')?;
-    let start = skip_space(text, at + '§'.len_utf8());
-    let bytes = text.as_bytes();
-    let digits = |from: usize| {
-        bytes[from..]
-            .iter()
-            .take_while(|byte| byte.is_ascii_digit())
-            .count()
-    };
-    let mut end = start + digits(start);
-    if end == start {
-        return None;
-    }
-    while bytes.get(end) == Some(&b'.') && digits(end + 1) > 0 {
-        end += 1 + digits(end + 1);
-    }
-    Some((text[start..end].to_string(), end))
-}
-
-/// The separator of a list of sections (`,`, `and`, `, and`, `/`) from `at`:
-/// where the next section's sign may start.
-fn list_separator(text: &str, at: usize) -> Option<usize> {
-    let mut at = skip_space(text, at);
-    if text[at..].starts_with('/') {
-        return Some(skip_marker(text, at + 1));
-    }
-    let comma = text[at..].starts_with(',');
-    if comma {
-        at = skip_space(text, at + 1);
-    }
-    let rest = &text[at..];
-    if rest.starts_with("and") && rest[3..].starts_with(char::is_whitespace) {
-        at += 3;
-    } else if !comma {
-        return None;
-    }
-    Some(skip_marker(text, at))
-}
-
-/// Every section of the app's design that `text` cites, with the byte offset of
-/// the citation: the file name `app.md`, then (past closing quotes and
-/// brackets, white space and one comment marker) `§N` or `§N.M`, then any more
-/// sections the list goes on with.
-pub(super) fn citations(text: &str) -> Vec<(usize, String)> {
-    let name = "app.md";
-    let mut found = Vec::new();
-    for (start, _) in text.match_indices(name) {
-        let after = start + name.len();
-        let closed = text[after..].trim_start_matches(['`', ')', ']']);
-        let at = after + (text[after..].len() - closed.len());
-        let at = skip_marker(text, skip_space(text, at));
-        let Some((first, mut end)) = section_at(text, at) else {
-            continue;
-        };
-        found.push((start, first));
-        while let Some((next, next_end)) =
-            list_separator(text, end).and_then(|from| section_at(text, from))
-        {
-            found.push((start, next));
-            end = next_end;
-        }
-    }
-    found
 }
 
 /// Whether `line` opens as a status: `Status:`, `**Status**` or `**Status:**`,

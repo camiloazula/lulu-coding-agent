@@ -1,4 +1,4 @@
-//! The builtin commands, one table for every frontend (design spec §10):
+//! The builtin commands, one table for every frontend:
 //! each one's canonical name, the old names it keeps as aliases, its
 //! description, what it takes, the words a palette also finds it by, which
 //! frontends offer it, and whether it waits for the turn in flight. A
@@ -58,14 +58,14 @@ pub fn verb_at(text: &str, caret: usize) -> Option<&str> {
     (1..=end).contains(&caret).then(|| &text[1..end])
 }
 
-/// A builtin command under its canonical name (§10), in alphabetical order.
+/// A builtin command under its canonical name, in alphabetical order.
 /// A command is a place or an action, never a provider: a slot with
 /// alternatives (web search) has one command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Builtin {
     /// `/archive`: put this session away, out of the session lists.
     Archive,
-    /// `/aside`: a side question (§9.17); not saved.
+    /// `/aside`: a side question; not saved.
     Aside,
     /// `/capabilities`: Settings › Capabilities.
     Capabilities,
@@ -81,7 +81,7 @@ pub enum Builtin {
     Effort,
     /// `/exit`: leave; alias `/quit`.
     Exit,
-    /// `/expand`: the detail view on the last step (§9.15); terminal only.
+    /// `/expand`: the detail view on the last step; terminal only.
     Expand,
     /// `/keys`: the keys sheet; alias `/help`.
     Keys,
@@ -228,7 +228,7 @@ impl Builtin {
         Self::Websearch,
     ];
 
-    /// The table: one row per variant, each the data of §10.
+    /// The table: one row per variant, each holding a command's data.
     const fn entry(self) -> Entry {
         match self {
             // Kept with the session (`SessionMemory::set_archived`); the
@@ -238,7 +238,7 @@ impl Builtin {
                 "Put this session away: out of the session list, kept and restorable",
             )
             .keywords(&["hide", "put away"]),
-            // A card in the TUI's live area (§9.17), a notice and the
+            // A card in the TUI's live area, a notice and the
             // answer in an editor; never saved.
             Self::Aside => Entry::new("aside", "Ask a side question; the answer is not saved")
                 .usage("question")
@@ -257,7 +257,7 @@ impl Builtin {
             )
             .usage("level"),
             Self::Exit => Entry::new("exit", "Exit").aliases(&["quit"]),
-            // The detail view `ctrl+o` opens (§9.15). It acts on what the
+            // The detail view `ctrl+o` opens. It acts on what the
             // terminal draws, so no editor lists it.
             Self::Expand => Entry::new(
                 "expand",
@@ -289,10 +289,10 @@ impl Builtin {
                 "The convention profile, kept for new sessions (Profile tab)",
             )
             .usage("agents | claude | off"),
-            // The project's record is the user's own, kept in their config
-            // (`docs/design/projects.md`): the terminal edits it with
-            // arguments, the app opens its dialog, and an editor, which
-            // manages the folders it opens itself, never lists it.
+            // The project's record is the user's own, kept in their config: the
+            // terminal edits it with arguments, the app opens its dialog, and
+            // an editor, which manages the folders it opens itself, never lists
+            // it.
             Self::Project => Entry::new(
                 "project",
                 "Show or change this project's folders: add or remove one, or make a new project",

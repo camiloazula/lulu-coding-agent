@@ -1,4 +1,4 @@
-//! The side agent that answers `/aside` (design spec §9.17): `agent::aside`,
+//! The side agent that answers `/aside`: `agent::aside`,
 //! with the sanitizer on its answer, as every frontend builds it.
 
 use std::sync::Arc;

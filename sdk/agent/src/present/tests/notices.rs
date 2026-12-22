@@ -124,7 +124,7 @@ fn a_repeat_cut_reads_in_tokens() {
     );
 }
 
-/// The notice words a compaction and a notice read as (§9.9).
+/// The notice words a compaction and a notice read as.
 #[test]
 fn a_compaction_reads_as_its_notice() {
     assert_eq!(super::compacted(42, 6), "Compacted 42 messages → 6");

@@ -1,9 +1,8 @@
-//! What the palette lists and how a query narrows it (`docs/design/app.md`
-//! §9.13, `tui.md` §9.13): four groups in a fixed order, Commands, Settings,
-//! Skills and Sessions across every workspace, a fuzzy match within each
-//! (`agent::commands::fuzzy`: starts with, holds, letters apart, then an
-//! alias, a value, or a word of a description), the typed letters marked,
-//! and a name typed whole taking the focus.
+//! What the palette lists and how a query narrows it: four groups in a fixed
+//! order, Commands, Settings, Skills and Sessions across every workspace, a
+//! fuzzy match within each (`agent::commands::fuzzy`: starts with, holds,
+//! letters apart, then an alias, a value, or a word of a description), the
+//! typed letters marked, and a name typed whole taking the focus.
 //!
 //! This module is the rows and their order; `views::palette` draws them.
 
@@ -313,7 +312,7 @@ const LABEL_JOINT: usize = 3;
 /// row's whole name needs no more.
 pub const TAIL_QUERY_LEAST: usize = 3;
 
-/// A setting the Settings sheet's search found (`app.md` §10): the same
+/// A setting the Settings sheet's search found: the same
 /// `NavSection › PaletteRow` the palette lists, matched by the palette's rules.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingHit {

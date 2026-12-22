@@ -1,5 +1,5 @@
 //! What a turn's gathering brought, and the limit on a run of calls that
-//! brought nothing (`docs/design/weak-model-guards.md`, "Gathering calls").
+//! brought nothing.
 //!
 //! A gathering call is progress when what it returned is something the turn
 //! has not seen: a line of a file not returned before, or one whose text

@@ -1,4 +1,4 @@
-//! A row's menu (`app.md` §7, §13): what it offers for its row, a workspace's
+//! A row's menu: what it offers for its row, a workspace's
 //! header, the view button, the strip's title and project chip, or a
 //! selection, in what words, and how big its sheet is; and the menu that is
 //! open, with the keyboard on one of its items; opening one (where it hangs,

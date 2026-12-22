@@ -1,8 +1,7 @@
 //! The OS sandbox's settings and words, shared by the io capability, which
 //! applies the sandbox (`capability_io::sandbox`, the `nono` crate), and the
 //! SDK's `/sandbox` command, which sets them: one place for the keys, the
-//! defaults and what `/status` and the command say
-//! (`docs/design/sandbox.md`).
+//! defaults and what `/status` and the command say.
 
 // The no-sandbox path is for the gate's tests (`just no-sandbox`, a debug
 // build), never a program someone installs.
@@ -92,7 +91,7 @@ pub const PROCESSES: &str = "sandbox_processes";
 pub const WRITABLE: &str = "sandbox_writable";
 
 /// Credentials under the home folder a command may not read when
-/// `sandbox_secrets` is on (`docs/design/sandbox.md`, "Credentials"): keys,
+/// `sandbox_secrets` is on: keys,
 /// tokens and cloud logins. Not `~/.docker` as a whole (its socket lives
 /// there), only its config; not `~/.npmrc`, which holds settings every
 /// `npm install` reads (a token kept there stays readable).
@@ -163,7 +162,7 @@ pub fn hides(place: &std::path::Path, lulu_homes: &[&std::path::Path]) -> bool {
 
 /// How long a `bash` call stays on a command, in seconds, before the command
 /// carries on as the session's job: the setting beside the sandbox's, since
-/// it is the io capability's too (`docs/design/tool-metadata.md`, "Jobs").
+/// it is the io capability's too.
 pub const FOREGROUND_SECS: &str = "bash_foreground_secs";
 
 /// The foreground budget a session has until the setting says another.
@@ -196,7 +195,7 @@ pub const SETTINGS: &[crate::CapabilitySetting] = &[
 pub const SETTINGS: &[crate::CapabilitySetting] = &[FOREGROUND_SETTING];
 
 /// What a sandbox setting does, in a sentence a settings page shows under its
-/// label (`docs/design/sandbox.md`, "Settings"). Empty for a key that is not
+/// label. Empty for a key that is not
 /// one of the five sandbox keys.
 #[must_use]
 pub fn description(key: &str) -> &'static str {
@@ -432,7 +431,7 @@ pub fn kernel() -> (Support, bool) {
 }
 
 /// Why the sandbox cannot be applied to commands, in the three voices that
-/// read it (`docs/design/sandbox.md`, "When it cannot be applied"): the model
+/// read it: the model
 /// reads [`Self::brief`] and [`Self::why`], which name no command and no
 /// setting to change (`summary` and `error` of a tool result are both
 /// model-visible), and the person also reads [`Self::fix`].
@@ -503,7 +502,7 @@ pub const GRANTING_RULES: &[&str] = &["overwrite", "delete", "permissions"];
 
 /// Paths an approval granted to one `bash` call, by call id, kept with the
 /// session (`SessionState`) until the io capability takes them for that
-/// call's plan (`docs/design/sandbox.md`, "An approval widens the sandbox").
+/// call's plan.
 #[derive(Default)]
 pub struct Grants(std::sync::Mutex<std::collections::HashMap<String, (String, Vec<PathBuf>)>>);
 

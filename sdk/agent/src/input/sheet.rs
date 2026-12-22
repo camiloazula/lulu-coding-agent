@@ -1,4 +1,4 @@
-//! The list inside a sheet (tui.md §9.12, app.md §9): its rows, the filter
+//! The list inside a sheet: its rows, the filter
 //! typed above them and the row that has the focus.
 //!
 //! Each client keeps its own row type, with what it draws; the list asks a

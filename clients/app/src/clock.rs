@@ -1,6 +1,6 @@
 //! The time the window reads: how long a turn took, and how long ago a
 //! session was used. A test holds it still, so a render reads the same on
-//! every run and can become a reference (`app.md` §11). A value each
+//! every run and can become a reference. A value each
 //! window owns, never a process static.
 
 use std::time::Instant;

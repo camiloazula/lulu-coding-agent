@@ -112,7 +112,7 @@ impl ToolIdentity {
         }
     }
 
-    /// How a call of this tool reads to a person (design spec §9.6): its
+    /// How a call of this tool reads to a person: its
     /// verb and target. The one source of a canonical tool's label: its
     /// `#[tool(canonical)]` definition takes it from here, and so does a
     /// frontend replaying a call it never saw start.

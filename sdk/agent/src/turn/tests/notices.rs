@@ -2,7 +2,7 @@ use super::support::*;
 use crate::turn::Block;
 use crate::AgentEvent;
 
-/// A turn that starts compacting to make room says so (§9.9) before the
+/// A turn that starts compacting to make room says so before the
 /// summary's model call.
 #[test]
 fn compacting_renders_as_a_notice() {
@@ -15,7 +15,7 @@ fn compacting_renders_as_a_notice() {
 }
 
 /// An automatic compaction, after a turn or inside one, reads as the
-/// manual `/compact`'s notice (§9.9), never as a tool row. ACP relays the
+/// manual `/compact`'s notice, never as a tool row. ACP relays the
 /// same words as a notice; one-shot prints the in-turn one on stderr and
 /// skips the rest (stdout carries only the answer).
 #[test]
@@ -43,7 +43,7 @@ fn compacted_renders_as_a_notice() {
     }
 }
 
-/// A silent cut is a notice (§9.9) in the turn, like a compaction.
+/// A silent cut is a notice in the turn, like a compaction.
 #[test]
 fn a_silent_cut_is_a_notice() {
     let mut app = turn();
@@ -62,7 +62,7 @@ fn a_silent_cut_is_a_notice() {
     );
 }
 
-/// A thought stopped for repeating itself is a notice (§9.9) in the turn,
+/// A thought stopped for repeating itself is a notice in the turn,
 /// like a thinking cut-off.
 #[test]
 fn a_repeating_thought_is_a_notice() {
@@ -104,7 +104,7 @@ fn a_stopped_thought_the_model_was_told_of_says_so() {
     );
 }
 
-/// A thinking cut-off is a notice (§9.9) in the turn, like a silent cut.
+/// A thinking cut-off is a notice in the turn, like a silent cut.
 #[test]
 fn a_thinking_cut_off_is_a_notice() {
     let mut app = turn();

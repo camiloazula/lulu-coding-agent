@@ -123,7 +123,7 @@ fn announce_resumed(app: &mut App) {
 }
 
 /// A session opened with `--session` prints its last turns under its notice,
-/// as a `/resume` load does (§9.4).
+/// as a `/resume` load does.
 async fn print_resumed(app: &mut App) {
     let Some(id) = app.session_id.clone() else {
         return;

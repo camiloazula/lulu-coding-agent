@@ -1,5 +1,4 @@
-//! How big a request may be, and where each number came from
-//! (`docs/design/engines.md`, "`ModelLimits` and `LimitSource`").
+//! How big a request may be, and where each number came from.
 //!
 //! One number used to stand for three things: a model's training maximum, the
 //! window the server enforces, and what the machine can serve. A model now

@@ -1,4 +1,4 @@
-//! What a session keeps for its palette (`app.md` §9.13): the palette while
+//! What a session keeps for its palette: the palette while
 //! it is open and what it hears from it, the saved sessions it lists, whether
 //! this session is pinned, and the search of transcripts that waits out the
 //! typing; and, as the session's, opening, filling and answering the
@@ -346,7 +346,7 @@ impl SessionView {
                 self.ask_shell(Act::CloseSession, window, cx);
             }
             // The palette, the `/` list, then the popover, then the pane, then the session
-            // and last the window (§6, §13).
+            // and last the window.
             Act::CloseTop if self.palette.is_open() => self.close_palette(window, cx),
             Act::CloseTop if self.slash_open() => self.close_slash(cx),
             Act::CloseTop if self.meter_card_open() => self.close_meter_card(cx),
@@ -420,7 +420,7 @@ impl SessionView {
             // The sidebar's search is how the app finds a session to resume.
             Builtin::Resume => self.ask_shell(Act::SearchSessions, window, cx),
             // The project of the session in front: Edit project, or Create
-            // project for a folder no project has (`app.md` §9.20).
+            // project for a folder no project has.
             Builtin::Project => self.ask_shell(Act::EditProject, window, cx),
             // The terminal's name for the review pane: typed, it opens it on
             // the last step; it is not listed (`⇧⌘O` is the window's way).

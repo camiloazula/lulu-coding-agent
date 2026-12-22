@@ -1,4 +1,5 @@
-//! The keymap's tests: chords gpui parses, rows, the keys app.md names, where each is bound.
+//! The keymap's tests: chords gpui parses, rows, the keys the window names,
+//! where each is bound.
 
 use super::*;
 use Context::Files;

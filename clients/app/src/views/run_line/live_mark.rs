@@ -1,4 +1,4 @@
-//! The critter on the running line (`app.md` §4, §5): [`crate::scene`]'s
+//! The critter on the running line: [`crate::scene`]'s
 //! scene for the phase the turn is in, painted over the line's mark slot.
 //!
 //! Like the running line it is kept small: a view of its own, mounted cached

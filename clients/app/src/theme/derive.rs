@@ -1,7 +1,6 @@
-//! How a set is derived from a preset and the person's adjustments
-//! (`docs/design/app.md` §4), and the measures of contrast the theme's floors
-//! are stated in: WCAG's relative luminance and contrast ratio. Colours here
-//! are opaque; an alpha is ignored.
+//! How a set is derived from a preset and the person's adjustments, and the
+//! measures of contrast the theme's floors are stated in: WCAG's relative
+//! luminance and contrast ratio. Colours here are opaque; an alpha is ignored.
 //!
 //! Nothing a person types is refused for its contrast. Text, the accent and
 //! the status colours are stepped in HSL lightness (hue and saturation kept,

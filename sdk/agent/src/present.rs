@@ -1,4 +1,4 @@
-//! The words every frontend says about a turn (design spec §8, §9.6, §9.10):
+//! The words every frontend says about a turn:
 //! durations, token counts, the turn footer, a step's size and a failure's
 //! rows, the file change an edit reports, and the problem titles with the
 //! commands that fix them. Every frontend takes them from here (the TUI
@@ -10,9 +10,8 @@
 //! measured in terminal cells (`text`), and the live filter between the model's
 //! text and the screen (`stream_filter`).
 
-/// The status glyphs a turn's words carry in every frontend (design spec
-/// §5). The TUI's `Glyph` vocabulary draws these same symbols; one meaning
-/// each.
+/// The status glyphs a turn's words carry in every frontend. The TUI's `Glyph`
+/// vocabulary draws these same symbols; one meaning each.
 pub mod glyph {
     /// Failed, followed by a cause and the next step.
     pub const FAILED: &str = "✗";

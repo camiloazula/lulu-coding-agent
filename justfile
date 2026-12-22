@@ -36,7 +36,7 @@ format:
 
 # `just verify` runs them again in its one instrumented build. `--locked`:
 # fail if Cargo.lock would need updating. The app's screenshot test writes its
-# boards to target/screenshots/ and compares them with docs/design/app-screens/;
+# boards to target/screenshots/ and compares them with clients/app/tests/screens/;
 # a change to what the app draws is `cargo test -p lulu-app --test screenshots
 # -- bless`, and the diff read in review.
 # Every test, without coverage: quicker while working.
@@ -60,8 +60,8 @@ coverage:
 bless-from-ci run:
     rm -rf target/ci-screenshots
     gh run download {{run}} -n screenshots -D target/ci-screenshots
-    for board in docs/design/app-screens/*.png; do cp "target/ci-screenshots/$(basename "$board")" "$board"; done
-    git status --short docs/design/app-screens
+    for board in clients/app/tests/screens/*.png; do cp "target/ci-screenshots/$(basename "$board")" "$board"; done
+    git status --short clients/app/tests/screens
 
 # Metadata only, no build.
 # Dependency gates (deny.toml): licences, bans, sources, RustSec advisories.
@@ -182,8 +182,7 @@ promptbench:
 
 # Count the static floor of a request (system prompt, workspace block,
 # tool-search note, tool schemas) on a live engine's count_tokens endpoint and
-# print each part's bytes and tokens (docs/design/system-prompt.md, "A request
-# keeps its start"). Manual: it needs an engine. MODEL=openai:id,
+# print each part's bytes and tokens. Manual: it needs an engine. MODEL=openai:id,
 # PROMPTBENCH_BASE_URL (clients/cli/tests/request_size.rs; the byte sizes it
 # pins run in every `just verify`).
 request-size:
@@ -192,9 +191,8 @@ request-size:
 # Run the thought watch over the whole thoughts of a saved trace record, the
 # thinking policy (which cuts a thought) and the reply policy (which only
 # records), and print for each where it would cut and what each bar of the
-# stale meter counted (streak, tally and chorus): for tuning the thresholds on real data
-# (docs/design/engines.md, "A thought that repeats itself is stopped before its
-# limit"). Manual: set THOUGHT_WATCH_RECORD to a session's `.trace` file. It
+# stale meter counted (streak, tally and chorus): for tuning the thresholds on real
+# data. Manual: set THOUGHT_WATCH_RECORD to a session's `.trace` file. It
 # also runs the repository's own markdown and Rust through the watch and prints
 # the files it cuts (sdk/agent/src/run/stream/thought_watch/tests/replay.rs).
 thought-watch:

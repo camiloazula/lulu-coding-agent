@@ -197,8 +197,7 @@ fn spoken_text(messages: &[Message]) -> String {
 /// and reads: a line of another version is passed over.
 pub const TRACE_VERSION: u32 = 1;
 
-/// One line of a session's trace record (`docs/design/sessions.md`, "What
-/// a turn did is kept beside the transcript"): the record of what each turn
+/// One line of a session's trace record: the record of what each turn
 /// ran, kept by the memory capability beside the transcript so a saved
 /// session shows its steps. Memory owns this envelope; what a turn's `body`
 /// holds is the agent's, and memory never reads it.
@@ -265,9 +264,8 @@ pub enum MemoryError {
     /// The backend failed (I/O, decoding).
     Backend(String),
     /// Another process holds the session's writer lock: one agent writes a
-    /// session at a time (`docs/design/sessions.md`, "One agent writes a
-    /// session"). A frontend says it in `agent::present::session_open_elsewhere`'s
-    /// words.
+    /// session at a time. A frontend says it in
+    /// `agent::present::session_open_elsewhere`'s words.
     Busy(String),
 }
 
@@ -490,8 +488,7 @@ pub trait SessionMemory: Send + Sync + 'static {
     /// to settle first).
     async fn delete_session(&self, session_id: &str) -> Result<bool, MemoryError>;
 
-    /// Take the writer lock of `session_id` for this memory's agent
-    /// (`docs/design/sessions.md`, "One agent writes a session"): `Ok(true)`
+    /// Take the writer lock of `session_id` for this memory's agent: `Ok(true)`
     /// when it was taken now, `Ok(false)` when this memory held it already,
     /// [`MemoryError::Busy`] when another process holds it. An agent holds
     /// one session's lock, the one it took last: taking it lets go of every

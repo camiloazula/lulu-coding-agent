@@ -83,7 +83,7 @@ fn an_mcp_calls_texts_are_every_string_argument() {
     assert_eq!(mcp_texts("read", &args), None);
 }
 
-/// The canonical labels (design spec §9.6): one-word verbs, and the
+/// The canonical labels: one-word verbs, and the
 /// workspace root in words.
 #[test]
 fn each_canonical_tool_reads_as_a_verb_and_its_target() {

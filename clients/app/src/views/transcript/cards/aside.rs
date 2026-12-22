@@ -1,4 +1,4 @@
-//! The aside card (`app.md` §9.17): `Aside` and `not saved`, the question as
+//! The aside card: `Aside` and `not saved`, the question as
 //! you typed it, then `Thinking`, the answer as prose or why there is none,
 //! and Keep in the conversation / Dismiss.
 

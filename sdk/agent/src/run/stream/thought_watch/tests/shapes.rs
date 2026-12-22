@@ -1,6 +1,5 @@
-//! The loops a thought can take: each shape the exact rule missed
-//! (`docs/design/engines.md`, "A thought that repeats itself is stopped before
-//! its limit"), and the floods that say nothing. Each is a lead of real prose
+//! The loops a thought can take: each shape the exact rule missed,
+//! and the floods that say nothing. Each is a lead of real prose
 //! (the leads are files of `run/tests/thoughts/leads/`) and then the loop, so
 //! a shape says where it began, and how soon after that it has to be cut.
 //!

@@ -1,4 +1,4 @@
-//! The sidebar's search (`app.md` §7, §13): titles match at once, transcripts
+//! The sidebar's search: titles match at once, transcripts
 //! through the memory capability's search once the typing pauses, both limited
 //! to sessions of the open workspaces; a match opens its session at the turn
 //! that holds the words. An archived session is found like any other and its

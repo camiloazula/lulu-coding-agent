@@ -1,5 +1,5 @@
 //! The text of the window: the faces in force, the type scale
-//! (`app.md` §4) and the text size every slot follows, what a view asks a
+//! and the text size every slot follows, what a view asks a
 //! slot for ([`Type`]), and how an answer's Markdown looks.
 use std::sync::Arc;
 
@@ -81,13 +81,13 @@ pub fn rem(cx: &App) -> f32 {
     cx.theme().font_size.as_f32()
 }
 
-/// The syntax colours in force (`syn_*`, §4): what a diff and a fenced block
+/// The syntax colours in force (`syn_*`): what a diff and a fenced block
 /// are coloured by.
 pub fn highlight_theme(cx: &App) -> Arc<HighlightTheme> {
     cx.theme().highlight_theme.clone()
 }
 
-/// The type scale (`app.md` §4): Inter is the face of the window and Geist
+/// The type scale: Inter is the face of the window and Geist
 /// Mono the face of code, and a piece of text has one of these roles, each a
 /// size with its line. A view asks for a role ([`Type`]) and never writes a
 /// size; a test below fails on one written anywhere else.
@@ -97,8 +97,8 @@ pub enum TextRole {
     Title,
     /// 16 / 22: an answer's h2, a settings section's title.
     Heading,
-    /// 15 / 20: an overlay's filter (the palette's, §9.13, the Files
-    /// dialog's, §9.14), the first and largest thing in it.
+    /// 15 / 20: an overlay's filter (the palette's, the Files
+    /// dialog's), the first and largest thing in it.
     Filter,
     /// 14 / 22: an answer's prose, your message, the composer, a question's
     /// words and choices, a dialog's text; h3 and below, set apart by weight.
@@ -111,7 +111,7 @@ pub enum TextRole {
     Meta,
 }
 
-/// How large the window's text is, in pixels of the `Body` slot (§4): the one
+/// How large the window's text is, in pixels of the `Body` slot: the one
 /// number Settings › Appearance chooses and every slot, row and control
 /// follows. Only the five sizes of [`Self::RANGE`] exist, so a value in hand is
 /// always one the scale is defined for.
@@ -329,7 +329,7 @@ impl<T: Styled> Type for T {}
 /// The gap between an answer's blocks.
 const BLOCK_GAP: f32 = 10.;
 
-/// A Markdown heading's size by level (§9.8): h1 `Title`, h2 `Heading`, and
+/// A Markdown heading's size by level: h1 `Title`, h2 `Heading`, and
 /// h3 and everything below it the body's size, set apart by weight and the
 /// space around it, at `size`.
 fn heading_size(level: u8, size: TextSize) -> Pixels {
@@ -340,7 +340,7 @@ fn heading_size(level: u8, size: TextSize) -> Pixels {
     })
 }
 
-/// How an answer's Markdown looks (§9.8): the heading scale, a 10 px gap
+/// How an answer's Markdown looks: the heading scale, a 10 px gap
 /// between blocks, inline code on `raised` in `text`, fenced code in `surface`
 /// with a `line` border and the syntax colours of the tokens, tables with
 /// `line` borders under a `hint` header. Links, rules, quote bars and the

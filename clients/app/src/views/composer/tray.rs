@@ -1,14 +1,14 @@
-//! The tray (`app.md` §7): inside the composer's box under the text and a
+//! The tray: inside the composer's box under the text and a
 //! `line` rule, the facts of the TUI's status row on the left — the mode as
 //! its icon and word in its token, the provider and the model with a rule
 //! between, the reasoning behind its brain icon, the profile — and on the
 //! right the meter with its figure. Every fact is live
-//! (`Facts`) and a press opens its popover
-//! (§9.12). The provider and the model are capped ([`PROVIDER_WIDEST`],
-//! [`MODEL_WIDEST`]) and cut with an ellipsis, so at the default size a long id does
-//! not push the reasoning or the profile out of the row. The transient words (`press esc
-//! again to clear`, `enter queues while the turn runs`) take the left side
-//! for the moment they apply.
+//! (`Facts`) and a press opens its popover. The provider and the model are
+//! capped ([`PROVIDER_WIDEST`], [`MODEL_WIDEST`]) and cut with an ellipsis, so
+//! at the default size a long id does not push the reasoning or the profile out
+//! of the row. The transient words (`press esc again to clear`,
+//! `enter queues while the turn runs`) take the left side for the moment they
+//! apply.
 //!
 //! What a choice in a fact's popover changes is here too: the mode, the
 //! profile, the effort, thinking and the model, each taken by the session
@@ -34,11 +34,11 @@ use crate::theme::{tokens, TextRole, Tokens, Type as _};
 use crate::views::SessionView;
 
 /// The centre column under this width drops the profile from the tray, and
-/// under [`NARROW`] shortens the model to its short name (§7).
+/// under [`NARROW`] shortens the model to its short name.
 const COMPACT: f32 = 760.;
 const NARROW: f32 = 620.;
 
-/// The widest the tray draws the model's fact, its chevron included (§7): a
+/// The widest the tray draws the model's fact, its chevron included: a
 /// longer id is cut with an ellipsis, and the fact's tooltip holds it whole.
 /// Some thirty characters of 13 px `Ui` text, a `vendor/model-size` id whole;
 /// with the provider at its widest, the mode, the reasoning and the profile,

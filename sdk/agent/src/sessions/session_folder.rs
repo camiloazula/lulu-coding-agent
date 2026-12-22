@@ -1,5 +1,4 @@
-//! Where a saved session runs: the folder it was saved in
-//! (`docs/design/sessions.md`, "A saved session runs where it was saved").
+//! Where a saved session runs: the folder it was saved in.
 //!
 //! A session's `cwd` ([`capabilities_core::SessionMeta::cwd`]) is the folder
 //! its agent worked in, a worktree's included. Opening the session again runs

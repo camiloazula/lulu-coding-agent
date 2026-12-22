@@ -1,4 +1,4 @@
-//! The integrations page of the settings sheet (§10: `/mcp`
+//! The integrations page of the settings sheet (`/mcp`
 //! and `/websearch` open it with their row focused): one link per
 //! integration, each opening its own sheet as a sub-screen, and one section
 //! for web search.
@@ -119,7 +119,7 @@ impl IntegrationsSheet {
         matches!(self.open, Some(Open::Mcp(_) | Open::Keys(_)))
     }
 
-    /// The rows the palette lists for this tab (§9.13): the page's.
+    /// The rows the palette lists for this tab: the page's.
     pub(crate) fn palette_rows(&self) -> Vec<Row> {
         self.list.rows().to_vec()
     }

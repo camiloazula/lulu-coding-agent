@@ -1,4 +1,4 @@
-//! What a key and a paste write to the shell (`app.md` §14, The Terminal tab): xterm's
+//! What a key and a paste write to the shell of the Terminal tab: xterm's
 //! encoding of the keys a shell and its editors use, as bytes. Pure, so its
 //! tests read the bytes and need no window.
 //!

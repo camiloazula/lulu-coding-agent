@@ -1,5 +1,5 @@
 //! The definition a hunk sits in, for its header (`⋯ fn client · lines
-//! 38–43`, design spec §9.7). A language-blind heuristic: the nearest line at
+//! 38–43`). A language-blind heuristic: the nearest line at
 //! or above the hunk's first line that opens a definition (`fn`, `def`,
 //! `class`, `impl` …) and is indented less than everything between it and
 //! the hunk, so a function that already ended is never named.

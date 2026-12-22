@@ -1,4 +1,4 @@
-//! The Archived view (`app.md` §7): the archived sessions alone, by time
+//! The Archived view: the archived sessions alone, by time
 //! across workspaces under the day groups, with a `← Back to sessions` row on
 //! top; each row's mark, its actions and its Restore.
 
@@ -20,7 +20,7 @@ use crate::keymap::{row_key, RowKey};
 use crate::theme::{space, TextRole, Tokens, Type as _};
 use crate::views::shell::{archived_key, Shell, BACK};
 
-/// The Archived view (`app.md` §7): a `← Back to sessions` row, then the
+/// The Archived view: a `← Back to sessions` row, then the
 /// archived sessions of the open workspaces by time under the day groups, each
 /// row with its workspace's name and the time for its tooltip. Needs you is not
 /// drawn here.

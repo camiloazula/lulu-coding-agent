@@ -467,10 +467,10 @@ async fn a_call_with_no_command_is_risky() {
     assert_eq!(asked[0].1[0].rule, "unreadable");
 }
 
-/// A project's second source is workspace as much as the first
-/// (`docs/design/projects.md`): in `Manual`, an `edit` there asks with no
-/// finding, a line writing there by absolute path is judged as the same
-/// line in the first folder is, and a path in neither is still outside.
+/// A project's second source is workspace as much as the first: in `Manual`, an
+/// `edit` there asks with no finding, a line writing there by absolute path is
+/// judged as the same line in the first folder is, and a path in neither is
+/// still outside.
 #[tokio::test]
 async fn a_second_workspace_folder_is_inside_the_workspace() {
     let (_root, app, lib, other) = folders_outside_temp();
