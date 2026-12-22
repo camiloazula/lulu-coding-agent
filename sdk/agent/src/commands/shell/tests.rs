@@ -1,3 +1,4 @@
+use capabilities_core::witness::Witness;
 use model::Part;
 use serde_json::json;
 
@@ -287,18 +288,22 @@ async fn a_command_runs_in_the_folder_it_is_given() {
     let started_in = std::env::current_dir().unwrap();
     for _ in 0..2 {
         let folder = tempfile::tempdir().unwrap();
+        // A file it writes by a relative name says where it ran, whichever
+        // way the shell spells a folder.
         let ran = ShellRun {
-            block: run("pwd".to_string(), folder.path().to_path_buf(), TIMEOUT).await,
+            block: run(
+                "echo here > marker".to_string(),
+                folder.path().to_path_buf(),
+                TIMEOUT,
+            )
+            .await,
             during_turn: false,
             printed: true,
         };
         assert!(!ran.failed(), "{}", ran.output());
-        // `pwd` prints the folder as the file system names it.
-        let wanted = dunce::canonicalize(folder.path()).unwrap();
-        assert_eq!(ran.output(), wanted.to_string_lossy());
-        assert_ne!(
-            std::path::Path::new(&ran.output()),
-            dunce::canonicalize(&started_in).unwrap(),
+        assert!(folder.path().join("marker").exists());
+        assert!(
+            !started_in.join("marker").exists(),
             "not the folder the test was started in"
         );
     }
@@ -325,7 +330,13 @@ async fn a_command_in_a_folder_that_is_gone_is_not_run() {
     let gone = parent.path().join("gone");
     let marker = parent.path().join("ran");
     let ran = ShellRun {
-        block: run(format!("touch {}", marker.display()), gone.clone(), TIMEOUT).await,
+        // `\` is an escape to the shell.
+        block: run(
+            format!("touch {}", marker.to_string_lossy().replace('\\', "/")),
+            gone.clone(),
+            TIMEOUT,
+        )
+        .await,
         during_turn: false,
         printed: true,
     };
@@ -377,56 +388,22 @@ fn output_keeps_every_line_of_both_streams() {
     assert_eq!(joined("\n", ""), None, "nothing printed");
 }
 
-/// Whether process `pid` is alive (`kill -0`).
-#[cfg(unix)]
-fn alive(pid: &str) -> bool {
-    std::process::Command::new("kill")
-        .args(["-0", pid])
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
-}
-
-/// Wait, polling, for `file` to hold a pid, and give it.
-#[cfg(unix)]
-async fn pid_in(file: &std::path::Path) -> String {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            if let Ok(pid) = std::fs::read_to_string(file) {
-                if !pid.trim().is_empty() {
-                    return pid.trim().to_string();
-                }
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("{} was never written", file.display()))
-}
-
-/// Wait, polling, until none of `pids` is alive.
-#[cfg(unix)]
-async fn gone(pids: &[&str]) {
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while pids.iter().any(|pid| alive(pid)) {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("{pids:?} outlived the run"));
+/// `script` run by a `bash` that has opened `witness`'s socket: a `!cmd`'s own
+/// shell is `sh`, which on Linux has no `/dev/tcp`.
+fn witnessed(witness: &Witness, script: &str) -> String {
+    format!("bash -c '{}; {script}'", witness.line())
 }
 
 /// A stopped run kills the shell and the `sleep` it started, and ends as
 /// the stopped step.
-#[cfg(unix)]
 #[tokio::test]
 async fn a_stopped_run_kills_the_shell_and_its_child_and_ends_as_the_stopped_step() {
     let dir = tempfile::tempdir().unwrap();
     let mut runs = Runs::default();
-    let command = "echo $$ > shell; sleep 30 & echo $! > child; wait";
-    let task = tokio::spawn(runs.start(command.to_string(), dir.path().to_path_buf(), TIMEOUT));
-    let shell = pid_in(&dir.path().join("shell")).await;
-    let child = pid_in(&dir.path().join("child")).await;
+    let mut witness = Witness::bind().await.unwrap();
+    let command = witnessed(&witness, "sleep 30 & echo >&3; wait");
+    let task = tokio::spawn(runs.start(command.clone(), dir.path().to_path_buf(), TIMEOUT));
+    witness.said().await.expect("the child is started");
     assert!(runs.is_running());
 
     assert!(runs.stop());
@@ -451,7 +428,7 @@ async fn a_stopped_run_kills_the_shell_and_its_child_and_ends_as_the_stopped_ste
     assert!(run.failed());
     assert_eq!(run.output(), crate::present::STEP_STOPPED);
 
-    gone(&[&shell, &child]).await;
+    witness.gone().await.expect("nothing outlives the run");
 }
 
 /// A run nobody stops ends as itself. Going until its end is handed in, even
@@ -480,17 +457,17 @@ async fn a_run_nobody_stops_finishes_as_itself() {
 }
 
 /// A conversation left drops a run going, and the run ends as nothing.
-#[cfg(unix)]
 #[tokio::test]
 async fn a_conversation_left_kills_a_run_going_and_ends_it_as_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let mut runs = Runs::default();
+    let mut witness = Witness::bind().await.unwrap();
     let task = tokio::spawn(runs.start(
-        "echo $$ > shell; sleep 30".to_string(),
+        witnessed(&witness, "echo >&3; sleep 30"),
         dir.path().to_path_buf(),
         TIMEOUT,
     ));
-    let shell = pid_in(&dir.path().join("shell")).await;
+    witness.said().await.expect("the run is going");
     runs.clear();
     assert!(!runs.is_running());
     let ended = tokio::time::timeout(Duration::from_secs(10), task)
@@ -498,7 +475,7 @@ async fn a_conversation_left_kills_a_run_going_and_ends_it_as_nothing() {
         .expect("ends")
         .expect("no panic");
     assert!(ended.is_none(), "{ended:?}");
-    gone(&[&shell]).await;
+    witness.gone().await.expect("nothing outlives the run");
 }
 
 /// A stopped run asks nothing. Between turns its row is printed at once;
@@ -544,7 +521,6 @@ fn a_finished_run_still_asks() {
 /// The end of a run from a conversation left is ignored: it is not counted,
 /// printed or asked about, so it cannot lower the count of the run started
 /// since, and `esc` still stops that one.
-#[cfg(unix)]
 #[tokio::test]
 async fn a_stale_end_does_not_count_print_or_ask() {
     let dir = tempfile::tempdir().unwrap();
@@ -556,12 +532,10 @@ async fn a_stale_end_does_not_count_print_or_ask() {
         .expect("it ended");
 
     runs.clear();
-    let second = tokio::spawn(runs.start(
-        "echo $$ > shell; sleep 30".to_string(),
-        dir.path().to_path_buf(),
-        TIMEOUT,
-    ));
-    let shell = pid_in(&dir.path().join("shell")).await;
+    let mut witness = Witness::bind().await.unwrap();
+    let command = witnessed(&witness, "echo >&3; sleep 30");
+    let second = tokio::spawn(runs.start(command.clone(), dir.path().to_path_buf(), TIMEOUT));
+    witness.said().await.expect("the second run is going");
 
     assert!(
         runs.ended(stale, false).is_empty(),
@@ -577,12 +551,9 @@ async fn a_stale_end_does_not_count_print_or_ask() {
         .expect("no panic")
         .expect("ended");
     assert!(matches!(ended, Ended::Stopped(..)), "{ended:?}");
-    assert_eq!(
-        commands(&runs.ended(ended, false)),
-        ["echo $$ > shell; sleep 30"]
-    );
+    assert_eq!(commands(&runs.ended(ended, false)), [command]);
     assert!(!runs.is_running());
-    gone(&[&shell]).await;
+    witness.gone().await.expect("nothing outlives the run");
 }
 
 /// Each run's step has an id of its own, so the trace and the pane never take

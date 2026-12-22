@@ -31,6 +31,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use capabilities_core::{shell_program, ShellProgramError};
 use model::{LabelTarget, ToolLabel};
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
@@ -112,10 +113,32 @@ pub fn local_tool_block(
     }
 }
 
-/// Run `command` with `sh -c` in `folder`, the folder the session works in,
-/// and give the step it ended as. A folder that is gone ends as a failed step
-/// that says so: the command is not run somewhere else instead. The shell and
-/// everything it started (its process group) are killed when this future is
+/// The shell a `!cmd` runs in: `sh` on Unix; on Windows, which has none of its
+/// own, the Git Bash the `bash` tool runs.
+fn user_shell() -> Result<String, ShellProgramError> {
+    if cfg!(windows) {
+        shell_program()
+    } else {
+        Ok("sh".to_string())
+    }
+}
+
+/// The step of a `!cmd` that was not run, for `why`.
+fn not_run(command: &str, why: String) -> Block {
+    local_tool_block(
+        LOCAL_RUN,
+        json!({ "value": command }),
+        ToolStatus::Error,
+        why,
+        Some(0),
+    )
+}
+
+/// Run `command` with `sh -c` (`bash -c` on Windows) in `folder`, the folder
+/// the session works in, and give the step it ended as. A folder that is gone,
+/// or a Windows with no Git Bash, ends as a failed step that says so: the
+/// command is not run somewhere else instead. The shell and everything it
+/// started (its process group, on Windows its job) are killed when this future is
 /// dropped or `timeout` passes, so a cancelled run or a runaway one never
 /// outlives the caller, `sleep 30; echo done` included. Its output is read with a
 /// cap (the reader the `bash` tool uses): a `!yes` or an uncapped build log
@@ -126,15 +149,14 @@ pub async fn run(command: String, folder: PathBuf, timeout: Duration) -> Block {
         .await
         .is_ok_and(|found| found.is_dir())
     {
-        return local_tool_block(
-            LOCAL_RUN,
-            json!({ "value": command }),
-            ToolStatus::Error,
-            crate::present::shell_folder_gone(&folder.to_string_lossy()),
-            Some(0),
-        );
+        let why = crate::present::shell_folder_gone(&folder.to_string_lossy());
+        return not_run(&command, why);
     }
-    let mut process = tokio::process::Command::new("sh");
+    let shell = match user_shell() {
+        Ok(shell) => shell,
+        Err(error) => return not_run(&command, error.to_string()),
+    };
+    let mut process = tokio::process::Command::new(shell);
     process
         .arg("-c")
         .arg(&command)

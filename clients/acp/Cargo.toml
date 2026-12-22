@@ -27,4 +27,7 @@ dunce     = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+# The `Witness`: a test's word that a command's processes are gone. Named
+# apart, so `agent::capabilities_core` stays the one path to the crate's types.
+witness-kit = { package = "capabilities-core", path = "../../sdk/capabilities-core", features = ["test-support"] }
 capability-memory = { path = "../../capabilities/memory" }

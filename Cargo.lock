@@ -104,6 +104,7 @@ version = "0.1.0"
 dependencies = [
  "agent",
  "agent-client-protocol",
+ "capabilities-core",
  "capability-memory",
  "capability-permission",
  "capability-plugins",

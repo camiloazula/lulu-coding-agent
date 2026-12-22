@@ -5,8 +5,8 @@ use super::*;
 /// A workspace whose `bin/cargo` is a test run that waits for the file `go`
 /// and then exits with `exit`, so that `cargo test` outlives its foreground
 /// budget and becomes the job without a clock deciding anything.
-#[cfg(unix)]
 fn workspace_with_a_slow_cargo(exit: i32) -> (tempfile::TempDir, CapabilityContext) {
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     let (dir, ctx) = workspace(&[("app.txt", "version one\n")]);
     std::fs::create_dir(dir.path().join("bin")).unwrap();
@@ -23,11 +23,12 @@ fn workspace_with_a_slow_cargo(exit: i32) -> (tempfile::TempDir, CapabilityConte
         ),
     )
     .unwrap();
+    // Git Bash runs a file that starts with `#!` with no mode set.
+    #[cfg(unix)]
     std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
     (dir, ctx)
 }
 
-#[cfg(unix)]
 fn edit_args(path: &str, old: &str, new: &str) -> String {
     serde_json::json!({ "path": path, "old_str": old, "new_str": new }).to_string()
 }
@@ -36,7 +37,6 @@ fn edit_args(path: &str, old: &str, new: &str) -> String {
 /// answer, and it stands. The call that started the job checked nothing, and
 /// did not fail either; the `wait` that saw it end is the end of `cargo
 /// test`, which grounding reads as the run it is.
-#[cfg(unix)]
 #[tokio::test]
 async fn a_test_run_that_became_a_job_and_passed_backs_the_answer() {
     let (dir, ctx) = workspace_with_a_slow_cargo(0);
@@ -79,7 +79,6 @@ async fn a_test_run_that_became_a_job_and_passed_backs_the_answer() {
 /// ends its shell with an exit 0 and leaves the tests running as the job: that
 /// 0 is no pass. "The tests pass" is not backed until a `wait` sees the run
 /// end, and then it is the end of `cargo test` that decides.
-#[cfg(unix)]
 #[tokio::test]
 async fn a_test_run_sent_to_the_background_is_not_a_pass() {
     let (dir, ctx) = workspace_with_a_slow_cargo(101);
@@ -127,7 +126,6 @@ async fn a_test_run_sent_to_the_background_is_not_a_pass() {
 /// The same run failed: the exit of the job feeds the check's failure, so
 /// "the tests pass" is sent back with that failure, as it is for a command
 /// that failed in the foreground.
-#[cfg(unix)]
 #[tokio::test]
 async fn a_test_run_that_became_a_job_and_failed_is_a_failed_check() {
     let (dir, ctx) = workspace_with_a_slow_cargo(101);
