@@ -159,7 +159,8 @@ pub enum AgentEvent {
     /// after its `ContextUsage`; a cancelled turn sends none for the request
     /// it stopped. The tool calls the reply made start after it and belong to
     /// it. `broke` is what a stream that broke during a tool call held: the
-    /// calls the server delivered and its own error.
+    /// calls the server delivered and its own error. `watch` is what the
+    /// repeat watches saw of the stream, for the trace.
     RequestEnd {
         n: u32,
         ending: crate::RequestEnding,
@@ -169,6 +170,7 @@ pub enum AgentEvent {
         first_token_ms: Option<u64>,
         stop: Option<model::StopReason>,
         broke: Option<crate::StreamBreak>,
+        watch: Option<Box<crate::WatchReport>>,
     },
     /// Mid-stream cumulative usage. Forwarded from the model provider
     /// when it reports incremental usage (Anthropic does this on

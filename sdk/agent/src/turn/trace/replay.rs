@@ -10,8 +10,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use super::record::TraceLog;
 use super::record_body::{
-    call_block, joined, AfterBody, BlockRec, BodyTail, LineCount, NotKept, Recorded, Restored,
-    RunRef, TurnBody, RECORD_SCHEMA,
+    call_block, joined, thought_in, AfterBody, BlockRec, BodyTail, LineCount, NotKept, Recorded,
+    Restored, RunRef, TurnBody, RECORD_SCHEMA,
 };
 use super::sent_ledger::SentLedger;
 use super::sent_store::Kept;
@@ -65,7 +65,7 @@ impl Transcript {
         keep_sent(&mut self.sent, refs, record);
         // Its blocks, your message and the answer the transcript's.
         let start = self.stream_len();
-        let (blocks, cut, calls) = blocks_of(body.blocks, message, answer);
+        let (blocks, cut, calls) = blocks_of(body.blocks, message, answer, record);
         let not_kept = not_kept_of(turn, cut, calls, &blocks);
         keep_line_counts(&self.line_counts, turn, body.counts);
         let message = blocks.iter().find_map(|block| match block {
@@ -313,12 +313,14 @@ fn keep_sent(sent: &mut SentLedger, refs: &[String], record: &Recorded) {
     sent.start_over();
 }
 
-/// The blocks `recs` keep, with your `message` and the `answer`; with
-/// the texts that were cut, by place, and what each call did not keep.
+/// The blocks `recs` keep, with your `message` and the `answer`, and the
+/// thoughts `record` keeps whole; with the texts that were cut, by place,
+/// and what each call did not keep.
 fn blocks_of(
     recs: Vec<BlockRec>,
     message: String,
     answer: String,
+    record: &Recorded,
 ) -> (Vec<Block>, Vec<(usize, NotKept)>, Vec<NotKept>) {
     let mut blocks = Vec::new();
     let mut cut: Vec<(usize, NotKept)> = Vec::new();
@@ -362,11 +364,34 @@ fn blocks_of(
                 text: block_text,
                 cut: block_cut,
                 tail,
+                whole,
+                whole_of,
                 elapsed_ms,
-            } => Block::Thinking {
-                text: text(block_text, tail, block_cut, at, &mut cut),
-                elapsed_ms,
-            },
+            } => {
+                let thought = whole
+                    .as_deref()
+                    .and_then(|key| record.versions.get(key))
+                    .and_then(thought_in);
+                let text = match thought {
+                    // The thought itself, with a line for what its first
+                    // bytes left out.
+                    Some(thought) => {
+                        let left = whole_of.map_or(0, |bytes| bytes.saturating_sub(thought.len()));
+                        if left == 0 {
+                            thought.to_string()
+                        } else {
+                            let kept = format!(
+                                "{}\n\n{}",
+                                thought.trim_end(),
+                                crate::present::text_elided(left)
+                            );
+                            text(kept, None, true, at, &mut cut)
+                        }
+                    }
+                    None => text(block_text, tail, block_cut, at, &mut cut),
+                };
+                Block::Thinking { text, elapsed_ms }
+            }
             BlockRec::Draft {
                 text: block_text,
                 cut: block_cut,

@@ -17,6 +17,7 @@ mod golden;
 mod held;
 mod reads;
 mod round_trip;
+mod thoughts;
 
 /// The session layer's writer ([`RecordWriter`], the one its recorder
 /// uses) told of each turn as it ends, and the lines it gave.
@@ -427,6 +428,7 @@ fn broken_end(n: u32) -> AgentEvent {
                 bytes: 16,
             }],
         }),
+        watch: None,
     }
 }
 

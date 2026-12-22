@@ -4,6 +4,7 @@ use super::*;
 
 mod fences;
 mod loops;
+mod report;
 
 const PARAGRAPH: &str = "The configuration file is read once at startup and never reloaded, so a change needs a restart.";
 

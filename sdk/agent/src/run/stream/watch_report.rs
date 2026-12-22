@@ -1,0 +1,149 @@
+//! What the repeat watches saw of one request's stream, for the trace
+//! (`docs/design/sessions.md`, "What a turn did is kept beside the
+//! transcript"): sent with the end of the request
+//! ([`crate::run::RunEvent::RequestEnd`]) and kept in its log, so that a
+//! thought that looped and was not cut can be told from one that was never
+//! watched. Frontends ignore it.
+//!
+//! The report only describes: it changes nothing the watches do.
+
+use serde::{Deserialize, Serialize};
+
+/// The version of the repeat rules that watched the stream. Bumped when a
+/// rule or a threshold changes, so a report is read against the rules that
+/// made it.
+pub const REPEAT_RULES: u32 = 1;
+
+/// The characters of the most said line a report keeps.
+pub const TOP_LINE_CHARS: usize = 80;
+
+/// The characters of a loop a report keeps.
+pub const SAMPLE_CHARS: usize = 200;
+
+/// What the watches saw of a request's stream.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchReport {
+    /// The version of the repeat rules ([`REPEAT_RULES`]).
+    pub rules: u32,
+    /// The thinking allowance the run set, in tokens.
+    pub think_limit: Option<usize>,
+    /// The request's own `max_tokens`.
+    pub max_tokens: Option<u32>,
+    /// Bytes of thought the stream delivered.
+    pub thought_bytes: usize,
+    /// Bytes of text the stream delivered (the text a length-limit
+    /// continuation carries is not counted).
+    pub text_bytes: usize,
+    /// What the thinking's watch saw; `None` for a stream with no thought.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<WatchView>,
+    /// What the reply's watch saw; `None` for a stream with no text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<WatchView>,
+    /// The loop a watch found and the run cut, when one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fired: Option<LoopFound>,
+}
+
+/// What one watch had seen when its stream ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchView {
+    /// Why the watch stopped reading, and where, when it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub off: Option<WatchOff>,
+    /// The stream ended inside an open fenced code block, where a loop needs
+    /// far more copies to be one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_fence: bool,
+    /// The line of prose said most often (at least twice), when one was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_line: Option<TopLine>,
+    /// The longest run of whitespace seen, in bytes.
+    pub blank_run: usize,
+}
+
+/// A watch that stopped reading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchOff {
+    pub why: WatchOffWhy,
+    /// The byte of the stream's own text (or thought) it stopped at.
+    pub at: usize,
+}
+
+/// Why a watch stopped reading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WatchOffWhy {
+    /// A tool call written as text opened (`<tool_call>`, `<function=`):
+    /// its body is the call's argument, and the watch is off for the rest of
+    /// the stream.
+    ToolCallText,
+    /// A tool call written as text opened inside a fenced code block and has
+    /// not closed.
+    FencedCallText,
+    /// The model began a call of its own: what follows is arguments, watched
+    /// by the arguments' watch, and the text and thought are not read.
+    CallBegun,
+}
+
+/// A line of prose and how often it was said.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TopLine {
+    pub copies: usize,
+    /// Its first [`TOP_LINE_CHARS`] characters, its words spaced singly.
+    pub text: String,
+    /// The line is longer than `text`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
+}
+
+/// A loop a watch found, and the run cut.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoopFound {
+    pub stream: WatchedStream,
+    pub rule: RepeatRule,
+    /// The byte of the stream's own text (or thought) the loop began at: the
+    /// second copy of the block, where what is kept ends.
+    pub at: usize,
+    /// How many bytes one copy of the loop takes (the whole run, for a run
+    /// of whitespace).
+    pub period: usize,
+    /// How many copies the watch had seen when it cut.
+    pub copies: usize,
+    /// The first [`SAMPLE_CHARS`] characters of the loop.
+    pub sample: String,
+    /// The loop is longer than `sample`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
+}
+
+/// What a watch reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WatchedStream {
+    Thinking,
+    Text,
+}
+
+/// The rule of the repeat watch that found a loop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RepeatRule {
+    /// A line of prose said a third time, with the same lines between its
+    /// copies.
+    Paragraph,
+    /// A block of lines too short to count one by one, coming round.
+    ShortBlock,
+    /// One line that never ends, whose tail is a unit said again and again.
+    UnendedLine,
+    /// A run of whitespace.
+    BlankRun,
+}
+
+/// The rule that found a loop and what it saw of it, as the watch knows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::run) struct RuleHit {
+    pub(in crate::run) rule: RepeatRule,
+    pub(in crate::run) period: usize,
+    pub(in crate::run) copies: usize,
+}
