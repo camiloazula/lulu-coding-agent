@@ -2,14 +2,15 @@
 //! `HOME` of its own may hold keys, while lulu's home is the profile folder.
 //! The guards read no environment, so the key folders of each are named to
 //! them. A write or delete there needs no name to be found: it is outside the
-//! workspace.
+//! workspace. The guards find a share home's keys only where a line spells
+//! them with `\`.
 
 use std::ffi::OsString;
 
 use milo_guards::{Paths, Secret};
 
 /// The keys and logins a home holds, and what a question calls each.
-const KEY_PLACES: [(&str, &str); 28] = [
+const KEY_PLACES: [(&str, &str); 38] = [
     (".ssh", "your SSH keys"),
     (".gnupg", "your GPG keys"),
     (".aws", "your AWS credentials"),
@@ -38,6 +39,28 @@ const KEY_PLACES: [(&str, &str); 28] = [
     (".config/rclone", "your rclone logins"),
     (".config/op", "your 1Password login"),
     (".config/sops/age", "your encryption keys"),
+    (".local/share/keyrings", "your keyrings"),
+    ("Library/Keychains", "your keychains"),
+    (
+        "AppData/Roaming/Microsoft/Credentials",
+        "your saved Windows logins",
+    ),
+    (
+        "AppData/Local/Microsoft/Credentials",
+        "your saved Windows logins",
+    ),
+    (
+        "AppData/Roaming/Microsoft/Protect",
+        "your Windows encryption keys",
+    ),
+    (
+        "AppData/Roaming/Microsoft/Vault",
+        "your saved Windows logins",
+    ),
+    ("AppData/Local/Microsoft/Vault", "your saved Windows logins"),
+    ("AppData/Roaming/GitHub CLI", "your GitHub login"),
+    ("AppData/Roaming/gcloud", "your Google Cloud credentials"),
+    ("AppData/Roaming/gnupg", "your GPG keys"),
 ];
 
 /// `paths` with the keys of every other home that `variable` names:

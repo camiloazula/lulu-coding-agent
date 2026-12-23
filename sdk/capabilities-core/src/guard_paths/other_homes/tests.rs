@@ -56,6 +56,40 @@ fn the_keys_of_another_home_are_keys_however_they_are_spelled() {
     );
 }
 
+/// Each name is one the guards know in the profile folder, by the same words,
+/// so a name misspelled here is seen.
+#[test]
+fn every_key_place_is_judged_in_another_home_as_in_the_profile() {
+    let paths = paths_with(&[("HOMEDRIVE", "H:"), ("HOMEPATH", r"\")]);
+    for (name, words) in KEY_PLACES {
+        for home in ["C:/Users/me", "H:"] {
+            let line = format!("cat '{home}/{name}'");
+            assert_eq!(
+                reasons(&line, Shell::Posix, &paths),
+                [format!("reads {words}")],
+                "{line}"
+            );
+        }
+    }
+}
+
+/// **Gap**: a share home's keys are found where a line spells them with `\`,
+/// and not with `/`.
+#[test]
+fn a_share_homes_keys_are_missed_when_spelled_with_slashes() {
+    let paths = paths_with(&[("HOME", r"\\server\home\me")]);
+    assert_eq!(
+        reasons(r"cat '\\server\home\me\.ssh\id_rsa'", Shell::Posix, &paths),
+        ["reads your SSH keys"]
+    );
+    for line in [
+        "cat //server/home/me/.ssh/id_rsa",
+        "cat '//server/home/me/.ssh/id_rsa'",
+    ] {
+        assert!(reasons(line, Shell::Posix, &paths).is_empty(), "{line}");
+    }
+}
+
 /// The profile folder spelled another way is the home the guards know, and
 /// half a `HOMEDRIVE` pair or a relative `HOME` names no folder.
 #[test]
