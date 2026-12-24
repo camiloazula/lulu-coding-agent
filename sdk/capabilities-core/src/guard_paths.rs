@@ -11,7 +11,8 @@
 //! A [`Paths`] names the working directory, the home folder, the workspace
 //! folders and lulu's own folders, each spelled as the file system names them,
 //! and the mounts of the Windows drives (Git Bash's `/c`, WSL's `/mnt/c`), so a
-//! key under `/c/Users/me/.ssh` is judged as the key it is.
+//! key under `/c/Users/me/.ssh` is judged as the key it is. It names the keys of
+//! a second home folder too (a network `HOMEDRIVE`).
 
 use std::path::{Path, PathBuf};
 
@@ -26,6 +27,7 @@ mod drive_mounts;
 #[cfg(feature = "test-support")]
 mod link_folder;
 mod native_separators;
+mod other_homes;
 
 pub use drive_mounts::{
     bash_path_on_windows, machine_drive_mounts, windows_drive_spelling, BashPathOnWindows,
@@ -59,13 +61,7 @@ pub fn guard_paths(ctx: &CapabilityContext) -> Paths {
     let cwd = shell_cwd_now(ctx)
         .or_else(|| ctx.session.workspace_dirs.first().cloned())
         .unwrap_or_default();
-    guard_paths_in(
-        &cwd,
-        std::env::home_dir(),
-        &ctx.session.workspace_dirs,
-        StorageDirs::lulu_home().root(),
-        machine_drive_mounts(),
-    )
+    machine_guard_paths(&cwd, &ctx.session.workspace_dirs)
 }
 
 /// The directories a file tool's path is judged against: the workspace as the
@@ -81,13 +77,20 @@ pub fn tool_guard_paths(ctx: &CapabilityContext) -> Paths {
 #[must_use]
 pub fn workspace_guard_paths(workspaces: &[PathBuf]) -> Paths {
     let cwd = workspaces.first().cloned().unwrap_or_default();
-    guard_paths_in(
-        &cwd,
+    machine_guard_paths(&cwd, workspaces)
+}
+
+/// [`guard_paths_in`] with what this machine says: its home folder, its drive
+/// mounts, and the homes its environment names besides.
+fn machine_guard_paths(cwd: &Path, workspaces: &[PathBuf]) -> Paths {
+    let paths = guard_paths_in(
+        cwd,
         std::env::home_dir(),
         workspaces,
         StorageDirs::lulu_home().root(),
         machine_drive_mounts(),
-    )
+    );
+    other_homes::with_other_homes(paths, |name| std::env::var_os(name))
 }
 
 /// The directories a line's paths are judged against, spelled the way the

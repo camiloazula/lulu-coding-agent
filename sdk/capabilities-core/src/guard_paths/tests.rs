@@ -105,3 +105,37 @@ fn findings_read_as_one_line() {
     assert!(line.contains("example.com/a"), "{line}");
     assert!(!line.contains("s3cret") && !line.contains("frag"), "{line}");
 }
+
+/// Both ways of building the gate's `Paths` from this machine name the keys of
+/// the homes its environment gives. The test runs itself again with that
+/// environment, so its own is not changed.
+#[test]
+fn the_machines_paths_name_the_keys_of_another_home() {
+    const CHILD: &str = "LULU_TEST_OTHER_HOME";
+    if std::env::var_os(CHILD).is_some() {
+        let workspace = std::env::temp_dir();
+        let mut ctx = CapabilityContext::detached();
+        ctx.session.workspace_dirs = std::sync::Arc::from(vec![workspace.clone()]);
+        for paths in [guard_paths(&ctx), workspace_guard_paths(&[workspace])] {
+            let named = paths
+                .secrets
+                .iter()
+                .any(|secret| secret.path == Path::new("H:/.ssh"));
+            assert!(named, "{:?}", paths.secrets);
+        }
+        return;
+    }
+    let name = "guard_paths::tests::the_machines_paths_name_the_keys_of_another_home";
+    let output = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+        .args(["--exact", name])
+        .env(CHILD, "1")
+        .env("HOMEDRIVE", "H:")
+        .env("HOMEPATH", r"\")
+        .output()
+        .expect("the test runs again");
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && said.contains("1 passed"),
+        "{said}"
+    );
+}

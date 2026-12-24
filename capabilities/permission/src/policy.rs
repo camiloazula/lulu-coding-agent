@@ -104,7 +104,6 @@ mod bypass;
 mod file_access;
 mod reach;
 mod scripts;
-mod short_names;
 mod summary;
 
 use bypass::{
@@ -428,9 +427,6 @@ pub(crate) fn judge(
     // `npm run clean` or `just clean` runs is read here, from the disk, and
     // judged as lines of their own.
     findings.extend(scripts::findings(command, shell, &paths));
-    if cfg!(windows) {
-        findings.extend(short_names::findings(command, shell, &paths));
-    }
     let mut effect = effect(command, shell, &paths);
     // The guard places each read by its spelling, so a read it calls inside
     // the workspace is looked at on the disk: a link that leads

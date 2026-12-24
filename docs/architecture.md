@@ -319,8 +319,10 @@ tests run there. Keep these when you change code:
 - **The model reads paths with `/`** (`workspace_fs::slash_spelled`), since `\`
   is an escape in bash.
 - **The gate's paths are spelled the Windows way**, with Git Bash's drive mounts
-  (`guard_paths::machine_drive_mounts`). A line or a path is never rewritten:
-  what runs is what was judged.
+  (`guard_paths::machine_drive_mounts`). The guards read no environment, so
+  `guard_paths` names them the keys of a second home (`HOMEDRIVE` with
+  `HOMEPATH`, or `HOME`). A line or a path is never rewritten: what runs is
+  what was judged.
 
 ## Projects
 

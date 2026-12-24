@@ -25,8 +25,6 @@ use capabilities_core::guard_paths::{bash_path_on_windows, BashPathOnWindows};
 use milo_guards::shell::{explain, judge as judge_line, ArgExplanation, ArgKind, Rule, Shell};
 use milo_guards::{Finding, Paths};
 
-use super::short_names;
-
 mod justfile;
 mod package;
 
@@ -159,13 +157,10 @@ impl Walk {
         self.judged += 1;
         let mut here = paths.clone();
         here.cwd = dunce::canonicalize(&script.cwd).unwrap_or(script.cwd);
-        let mut judged = judge_line(&script.line, script.shell, &here)
+        for finding in judge_line(&script.line, script.shell, &here)
             .findings()
-            .to_vec();
-        if cfg!(windows) {
-            judged.extend(short_names::findings(&script.line, script.shell, &here));
-        }
-        for finding in judged {
+            .to_vec()
+        {
             self.found.push(Finding {
                 rule: finding.rule,
                 reason: format!("{} {}", script.label, finding.reason),
