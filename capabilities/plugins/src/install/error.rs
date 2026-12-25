@@ -78,8 +78,16 @@ pub enum InstallError {
     PathNotFolder { path: PathBuf },
     #[error("{} has no folder name", .path.display())]
     NoFolderName { path: PathBuf },
-    #[error("the registry's index gave no repository")]
-    NoRepository,
+    /// What was fetched is not the release the registry lists.
+    #[error(
+        "{name} {asked} was asked for, and the plugin.json fetched says {found}: nothing was \
+         installed"
+    )]
+    VersionMismatch {
+        name: String,
+        asked: String,
+        found: String,
+    },
     #[error("cannot name a plugin after {url}; name its folder with #<plugin>")]
     Unnameable { url: String },
     #[error(

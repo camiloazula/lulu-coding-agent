@@ -79,7 +79,8 @@ fn a_bare_name_is_looked_up_in_the_registry_and_a_tag_picks_a_release() {
     let output = other.plugin(&["add", "beta@9.9.9"]);
     assert_eq!(code(&output), 1, "{}", describe(&output));
     assert!(
-        stderr(&output).contains("beta/v9.9.9"),
+        stderr(&output).contains("the registry lists no release 9.9.9 of beta")
+            && stderr(&output).contains("#plugins/beta@9.9.9"),
         "{}",
         stderr(&output)
     );

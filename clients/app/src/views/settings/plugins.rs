@@ -458,24 +458,17 @@ impl SettingsSheet {
         }
     }
 
-    /// Install the registry's plugin `name`, globally, from the index the page
-    /// holds.
+    /// Install the registry's plugin `name`, globally. It is asked for by its
+    /// name, so every rule of the registry holds for it.
     fn plugins_install_offered(&mut self, name: &str, cx: &mut Context<Self>) {
         if self.plugins.installing.is_some() {
             return;
         }
-        let RegistryIndex::Ready(index) = &self.plugins.registry else {
-            return;
+        let source = Source::Name {
+            name: name.to_owned(),
+            tag: None,
         };
-        match index.source_of(name, None, &self.registry_url()) {
-            Ok(source) => {
-                self.plugins_install(Install::Offered(name.to_owned()), source, Scope::Global, cx);
-            }
-            Err(why) => {
-                self.plugins.report = Some(Report::Refused(why.to_string()));
-                cx.notify();
-            }
-        }
+        self.plugins_install(Install::Offered(name.to_owned()), source, Scope::Global, cx);
     }
 
     /// Put `source` in its folder off this thread, then read the plugins again

@@ -55,44 +55,6 @@ fn a_registry_is_labelled_owner_slash_name() {
 }
 
 #[test]
-fn a_name_resolves_to_a_repository_folder_and_tag() {
-    let index = Index::parse(INDEX).unwrap();
-    let registry = "https://reg/r.git";
-    assert_eq!(
-        index
-            .source_of("alpha", None, registry)
-            .map_err(|error| error.to_string()),
-        Ok(Source::Git {
-            url: registry.into(),
-            subdir: Some("alpha".into()),
-            git_ref: None
-        })
-    );
-    assert_eq!(
-        index
-            .source_of("beta", Some("1.2.3"), registry)
-            .map_err(|error| error.to_string()),
-        Ok(Source::Git {
-            url: "https://x/y.git".into(),
-            subdir: Some("b".into()),
-            git_ref: Some("beta/v1.2.3".into())
-        })
-    );
-    // Another repository with no subdir: its root.
-    assert_eq!(
-        index
-            .source_of("gamma", None, registry)
-            .map_err(|error| error.to_string()),
-        Ok(Source::Git {
-            url: "https://x/z.git".into(),
-            subdir: None,
-            git_ref: None
-        })
-    );
-    assert!(index.source_of("nope", None, registry).is_err());
-}
-
-#[test]
 fn a_bad_index_is_refused_with_its_reason() {
     for bad in [
         "not json",

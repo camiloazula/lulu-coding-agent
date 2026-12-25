@@ -15,15 +15,18 @@ use crate::discovery::{discover, RootSpec, Roots, DATA_FOLDER};
 use crate::manifest::valid_name;
 use crate::plugin::{Discovered, Plugin, Scope};
 use crate::probe::{self, Report};
-use crate::source::{self, plain_subdir, GitRules, Source};
+use crate::sheet::one_line;
+use crate::source::{self, Source};
 
 mod error;
+mod fetch;
 mod list_lines;
 mod removal;
 mod report;
 mod scaffold;
 pub(crate) mod semver;
 pub use error::InstallError;
+use fetch::{fetch, Fetched};
 pub use list_lines::{find_plugin, list_lines};
 pub use removal::{apply_removal_changes, Pending, Removed};
 pub use report::{AddReport, Installed};
@@ -157,8 +160,10 @@ pub async fn add(request: AddRequest<'_>) -> Result<AddReport, InstallError> {
         folder,
         copy: staged,
         roots: stage_roots,
+        asked,
     } = stage(request, &staging).await?;
     let (name, incoming_version) = candidate(&stage_roots, folder)?;
+    refuse_other_version(&name, asked.as_deref(), incoming_version.as_deref())?;
     if scope == Scope::Project {
         refuse_global_name(roots, &name)?;
     }
@@ -196,6 +201,9 @@ struct StagedCopy {
     copy: PathBuf,
     /// The stage's roots: the stage, and the real data and checks roots.
     roots: Roots,
+    /// The version the plugin must say it is, when a registry's release was
+    /// fetched.
+    asked: Option<String>,
 }
 
 /// Fetch `request`'s source into `staging`, and copy the plugin it holds into
@@ -209,7 +217,11 @@ async fn stage(request: AddRequest<'_>, staging: &Staging) -> Result<StagedCopy,
         ..
     } = request;
     // Git blocks while it fetches: it runs off the async thread.
-    let (folder, from) = {
+    let Fetched {
+        folder,
+        dir: from,
+        asked,
+    } = {
         let (source, registry, dir) = (source.clone(), registry.to_owned(), staging.dir.clone());
         tokio::task::spawn_blocking(move || fetch(&source, &registry, &dir))
             .await
@@ -236,6 +248,7 @@ async fn stage(request: AddRequest<'_>, staging: &Staging) -> Result<StagedCopy,
         folder,
         copy: staged,
         roots: stage_roots,
+        asked,
     })
 }
 
@@ -259,6 +272,23 @@ fn candidate(
         Discovered::Shadowed => return Err(InstallError::Shadowed { folder }),
     };
     Ok((candidate.name, incoming_version))
+}
+
+/// A release the registry lists is installed only when the `plugin.json`
+/// fetched says it is that release.
+fn refuse_other_version(
+    name: &str,
+    asked: Option<&str>,
+    found: Option<&str>,
+) -> Result<(), InstallError> {
+    match asked {
+        Some(asked) if found != Some(asked) => Err(InstallError::VersionMismatch {
+            name: name.to_owned(),
+            asked: one_line(asked),
+            found: found.map_or_else(|| "no version".to_owned(), one_line),
+        }),
+        _ => Ok(()),
+    }
 }
 
 /// A project plugin may not take the name of a global one.
@@ -393,10 +423,7 @@ pub fn plugins_folder(roots: &Roots, scope: Scope) -> Result<PathBuf, InstallErr
 pub fn fetch_index(registry: &str, roots: &Roots) -> Result<crate::registry::Index, InstallError> {
     let root = make_root(roots, Scope::Global)?;
     let staging = Staging::new(&root)?;
-    Ok(crate::registry::fetch(
-        registry,
-        &staging.dir.join("registry"),
-    )?)
+    Ok(crate::registry::fetch(registry, &staging.dir.join("registry"))?.index)
 }
 
 /// [`fetch_index`] off the async thread: what a window awaits so it never
@@ -473,107 +500,4 @@ fn swap(root: &Path, name: &str, staged: &Path, target: &Path) -> Result<(), Ins
     }
     let _ = std::fs::remove_dir_all(&old);
     Ok(())
-}
-
-/// Bring the folder `source` names into `staging` and say what the plugin is
-/// called there: its folder's name. Returns that name and the folder to copy.
-fn fetch(
-    source: &Source,
-    registry: &str,
-    staging: &Path,
-) -> Result<(String, PathBuf), InstallError> {
-    match source {
-        Source::Path(path) => {
-            let metadata =
-                std::fs::symlink_metadata(path).map_err(|error| InstallError::PathUnreadable {
-                    path: path.clone(),
-                    error,
-                })?;
-            if metadata.file_type().is_symlink() {
-                return Err(InstallError::PathLink { path: path.clone() });
-            }
-            if !metadata.is_dir() {
-                return Err(InstallError::PathNotFolder { path: path.clone() });
-            }
-            let folder = dunce::canonicalize(path)
-                .ok()
-                .and_then(|real| {
-                    real.file_name()
-                        .map(|last| last.to_string_lossy().into_owned())
-                })
-                .ok_or_else(|| InstallError::NoFolderName { path: path.clone() })?;
-            Ok((folder, path.clone()))
-        }
-        Source::Git {
-            url,
-            subdir,
-            git_ref,
-        } => {
-            let clone = staging.join("clone");
-            source::clone_shallow(url, git_ref.as_deref(), &clone, GitRules::TYPED)?;
-            let (folder, dir) = inside_clone(&clone, subdir.as_deref(), url)?;
-            Ok((folder, dir))
-        }
-        Source::Name { name, tag } => {
-            let index = crate::registry::fetch(registry, &staging.join("registry"))?;
-            let Source::Git {
-                url,
-                subdir,
-                git_ref,
-            } = index.source_of(name, tag.as_deref(), registry)?
-            else {
-                return Err(InstallError::NoRepository);
-            };
-            let clone = staging.join("clone");
-            source::clone_shallow(&url, git_ref.as_deref(), &clone, GitRules::TYPED)?;
-            let (_, dir) = inside_clone(&clone, subdir.as_deref(), &url)?;
-            // A registry name is the plugin's name, whatever its folder is.
-            Ok((name.clone(), dir))
-        }
-    }
-}
-
-/// The plugin folder inside a fresh clone: `subdir`, or the clone itself, and
-/// the name it goes by. No component of `subdir` may be a link or leave the
-/// clone.
-fn inside_clone(
-    clone: &Path,
-    subdir: Option<&str>,
-    url: &str,
-) -> Result<(String, PathBuf), InstallError> {
-    let Some(subdir) = subdir else {
-        let folder = source::repository_name(url).ok_or_else(|| InstallError::Unnameable {
-            url: source::shown_address(url),
-        })?;
-        return Ok((folder, clone.to_path_buf()));
-    };
-    if !plain_subdir(subdir) {
-        return Err(InstallError::SubdirOutside {
-            subdir: subdir.to_owned(),
-        });
-    }
-    let mut dir = clone.to_path_buf();
-    for part in Path::new(subdir).components() {
-        dir.push(part);
-        let metadata = std::fs::symlink_metadata(&dir).map_err(|_| InstallError::NoSubdir {
-            subdir: subdir.to_owned(),
-        })?;
-        if metadata.file_type().is_symlink() {
-            return Err(InstallError::SubdirLink {
-                subdir: subdir.to_owned(),
-            });
-        }
-        if !metadata.is_dir() {
-            return Err(InstallError::SubdirNotFolder {
-                subdir: subdir.to_owned(),
-            });
-        }
-    }
-    let folder = Path::new(subdir)
-        .file_name()
-        .map(|last| last.to_string_lossy().into_owned())
-        .ok_or_else(|| InstallError::SubdirNoName {
-            subdir: subdir.to_owned(),
-        })?;
-    Ok((folder, dir))
 }
