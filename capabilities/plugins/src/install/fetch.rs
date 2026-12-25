@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::registry::{Release, ReleaseSource};
 use crate::source::{self, plain_subdir, GitRules, Source};
 
-use super::{InstallError, Origin};
+use super::{InstallError, Origin, PlanRelease};
 
 /// What a source was fetched to.
 pub(super) struct Fetched {
@@ -19,7 +19,9 @@ pub(super) struct Fetched {
     pub(super) provenance: Provenance,
 }
 
-/// Where what was fetched came from, as the install record keeps it.
+/// Where what was fetched came from, as the plan says it and the install
+/// record keeps it.
+#[derive(Debug)]
 pub(super) struct Provenance {
     pub(super) origin: Origin,
     /// The repository's address, without credentials.
@@ -28,6 +30,8 @@ pub(super) struct Provenance {
     /// The tag asked for.
     pub(super) requested: Option<String>,
     pub(super) commit: Option<String>,
+    /// Which release of the source it is.
+    pub(super) release: PlanRelease,
 }
 
 /// Bring the folder `source` names into `staging`. This blocks while git runs.
@@ -56,6 +60,9 @@ pub(super) fn fetch(
                     subdir: subdir.clone(),
                     requested: git_ref.clone(),
                     commit: Some(commit),
+                    release: git_ref
+                        .clone()
+                        .map_or(PlanRelease::DefaultBranch, PlanRelease::Ref),
                 },
             })
         }
@@ -106,6 +113,11 @@ fn release(
             subdir: subdir.clone(),
             requested,
             commit: Some(commit),
+            release: match release {
+                Release::Pinned { .. } => PlanRelease::Pinned,
+                Release::Tagged { tag, .. } => PlanRelease::Tag(tag.clone()),
+                Release::DefaultBranch => PlanRelease::DefaultBranch,
+            },
         },
     })
 }
@@ -145,6 +157,7 @@ fn folder_at(path: &Path) -> Result<Fetched, InstallError> {
             subdir: None,
             requested: None,
             commit: None,
+            release: PlanRelease::Folder,
         },
     })
 }

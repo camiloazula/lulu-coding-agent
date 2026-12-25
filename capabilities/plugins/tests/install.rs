@@ -355,12 +355,13 @@ async fn an_update_needs_a_greater_version_and_keeps_the_plugins_data() {
         std::fs::read_to_string(data.join("state.txt")).unwrap(),
         "kept"
     );
-    // No staging or backup folder is left in the root.
+    // No staging or backup folder is left in the root: only the lock file of
+    // the installs, which is never removed.
     let leftovers: Vec<_> = std::fs::read_dir(fixture.home.join("plugins"))
         .unwrap()
         .filter_map(Result::ok)
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .filter(|name| name.starts_with('.'))
+        .filter(|name| name.starts_with('.') && name != ".install.lock")
         .collect();
     assert!(leftovers.is_empty(), "{leftovers:?}");
 }
@@ -421,6 +422,7 @@ async fn what_is_not_a_plugin_is_refused_and_nothing_is_installed() {
         .unwrap()
         .filter_map(Result::ok)
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name != ".install.lock")
         .collect();
     assert_eq!(names, ["real"], "only the one good plugin landed");
     assert!(!fixture.work.join(".lulu/plugins").join("real").exists());

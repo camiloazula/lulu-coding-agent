@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use crate::ops;
-use crate::plugin::Scope;
+use crate::plugin::{Plugin, Scope};
 use crate::probe::Report;
 
 /// What `add` did to the plugin root.
@@ -50,6 +50,61 @@ pub struct AddReport {
 }
 
 impl AddReport {
+    /// What to report of `plugin`, installed at `dir` and checked.
+    pub(super) fn of(
+        plugin: &Plugin,
+        name: String,
+        scope: Scope,
+        dir: PathBuf,
+        installed: Installed,
+        check: Report,
+    ) -> Self {
+        Self {
+            name,
+            scope,
+            dir,
+            installed,
+            version: plugin.manifest.version.clone(),
+            hooks: plugin
+                .hooks
+                .entries
+                .iter()
+                .map(|(point, spec)| {
+                    format!(
+                        "{}  {}{}",
+                        point.as_str(),
+                        spec.command.join(" "),
+                        if spec.is_async { "  (async)" } else { "" }
+                    )
+                })
+                .collect(),
+            skills: plugin.skills.clone(),
+            servers: plugin
+                .mcp_servers
+                .iter()
+                .map(capabilities_core::PluginMcpServer::id)
+                .collect(),
+            outside_sandbox: plugin
+                .hooks
+                .outside_sandbox
+                .iter()
+                .filter(|declared| {
+                    plugin
+                        .mcp_servers
+                        .iter()
+                        .any(|server| server.name == declared.server)
+                })
+                .map(|declared| format!("{}/{}: {}", plugin.name, declared.server, declared.why))
+                .collect(),
+            secrets: plugin
+                .server_secrets()
+                .iter()
+                .map(capabilities_core::ServerSecrets::asks_for)
+                .collect(),
+            check,
+        }
+    }
+
     /// Whether the plugin is installed and a hook or a component the check
     /// found is broken: the folder stays so the author can fix it.
     #[must_use]

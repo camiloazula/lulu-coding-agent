@@ -225,7 +225,7 @@ fn resolve_program(spec: &HookSpec, dir: &Path) -> Result<OsString, ProgramError
 }
 
 /// A hook process, built and not started.
-struct Prepared {
+struct PreparedHook {
     command: Command,
     line: String,
     /// The launcher that starts it in the sandbox, when one does.
@@ -263,7 +263,7 @@ fn prepare(
     method: &str,
     spec: &HookSpec,
     request: &HookRequest,
-) -> Result<Prepared, NotStarted> {
+) -> Result<PreparedHook, NotStarted> {
     // Owner-only, as `Plugin::ensure_data_dir` makes it: a plugin may keep
     // its own secrets there.
     secure_storage::ensure_private_dir(&ctx.data_dir)
@@ -331,7 +331,7 @@ fn prepare(
     }
     let mut line = request.to_line();
     line.push('\n');
-    Ok(Prepared {
+    Ok(PreparedHook {
         command,
         line,
         launch,
@@ -515,10 +515,10 @@ fn spawn_hook(
 async fn run_conversation<R: DeserializeOwned>(
     ctx: &RunContext,
     method: &str,
-    prepared: Prepared,
+    prepared: PreparedHook,
     timeout: Duration,
 ) -> HookOutcome<R> {
-    let Prepared {
+    let PreparedHook {
         mut command,
         line,
         launch,

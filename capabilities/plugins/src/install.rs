@@ -2,63 +2,49 @@
 //! folders from outside a session, for every client that offers it.
 //!
 //! The folder is the registry (`ls ~/.lulu/plugins` is the truth), so this
-//! module only moves folders: `add` fetches into a hidden staging folder
-//! inside the plugin root (same file system, and discovery skips names that
-//! start with a dot), checks what landed with the loader, and renames it into
-//! place; `remove` deletes a folder directly under a plugin root and nothing
-//! else. `PLUGIN_DATA` lives outside the folder, so an update never touches
-//! it and a removal leaves it unless asked.
+//! module only moves folders: an install is two steps, [`prepare`] and
+//! [`Prepared::apply`]. The first fetches into a hidden staging folder inside
+//! the plugin root (same file system, and discovery skips names that start
+//! with a dot), checks what landed with the loader and says what would be
+//! installed; the second, once that is agreed to, renames it into place.
+//! `remove` deletes a folder directly under a plugin root and nothing else.
+//! `PLUGIN_DATA` lives outside the folder, so an update never touches it and a
+//! removal leaves it unless asked.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::discovery::{discover, RootSpec, Roots, DATA_FOLDER};
-use crate::manifest::valid_name;
-use crate::plugin::{Discovered, Plugin, Scope};
-use crate::probe::{self, Report};
-use crate::sheet::one_line;
-use crate::source::{self, Source};
+use crate::discovery::{RootSpec, Roots};
+use crate::plugin::Scope;
+use crate::source::Source;
 
 mod error;
 mod fetch;
 mod list_lines;
+mod parts_listing;
+mod plan;
+mod prepared;
 mod record;
 mod removal;
 mod report;
 mod scaffold;
 pub(crate) mod semver;
+mod staging;
 pub use error::InstallError;
-use fetch::{fetch, Fetched, Provenance};
 pub use list_lines::{find_plugin, list_lines};
+pub use parts_listing::{
+    FileChanges, FileDigests, HookPart, OutsidePart, PartsListing, ServerPart,
+};
+pub use plan::{
+    Before, Consent, ConsentFlags, InstallPlan, PlanChanges, PlanKind, PlanLine, PlanRelease,
+    PlanSandbox,
+};
+pub use prepared::{prepare, PrepareRequest, Prepared};
 pub use record::{InstallRecord, Origin};
 pub use removal::{apply_removal_changes, Pending, Removed};
 pub use report::{AddReport, Installed};
 pub use scaffold::{hook_example, new_plugin, HOOK_COMMANDS};
-use semver::is_greater;
-
-/// A folder `add` makes inside the plugin root and removes when it is dropped.
-struct Staging {
-    dir: PathBuf,
-}
-
-impl Staging {
-    fn new(root: &Path) -> Result<Self, InstallError> {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.subsec_nanos());
-        let dir = root.join(format!(".install-{}-{nanos}", std::process::id()));
-        std::fs::create_dir(&dir).map_err(|error| InstallError::Staging {
-            root: root.to_path_buf(),
-            error,
-        })?;
-        Ok(Self { dir })
-    }
-}
-
-impl Drop for Staging {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
+use staging::Staging;
 
 /// The root plugins of `scope` are read from.
 fn spec_of(roots: &Roots, scope: Scope) -> Result<&RootSpec, InstallError> {
@@ -121,7 +107,7 @@ pub struct AddRequest<'a> {
     pub source: &'a Source,
     /// The registry a plugin named by its name is looked up in.
     pub registry: &'a str,
-    /// The plugin roots, and where plugins keep their data and checks.
+    /// The plugin roots, and where plugins keep their data and records.
     pub roots: &'a Roots,
     /// The plugin root it goes into.
     pub scope: Scope,
@@ -134,10 +120,9 @@ pub struct AddRequest<'a> {
     pub sandbox: Option<&'a capabilities_core::sandbox::Settings>,
 }
 
-/// Install the plugin `source` names into the plugin root of `scope` (the
-/// fields of `request`), check it and report. A global plugin is probed (its
-/// hooks run); a project plugin only has its schema half checked, because
-/// nothing of an untrusted plugin runs.
+/// [`prepare`] and [`Prepared::apply`] in one, agreeing to whatever the plan
+/// says: for a caller whose user already asked for exactly this install and is
+/// shown nothing before it.
 ///
 /// An installed plugin of the same name is replaced only by a greater `SemVer`
 /// `version` (in place, `PLUGIN_DATA` kept) or with `force`.
@@ -150,314 +135,26 @@ pub struct AddRequest<'a> {
 /// [`failed`](AddReport::failed), not an error.
 pub async fn add(request: AddRequest<'_>) -> Result<AddReport, InstallError> {
     let AddRequest {
-        roots,
-        scope,
-        secret_env,
-        sandbox,
-        ..
-    } = request;
-    let root = make_root(roots, scope)?;
-    let staging = Staging::new(&root)?;
-    let StagedCopy {
-        folder,
-        copy: staged,
-        roots: stage_roots,
-        asked,
-        provenance,
-    } = stage(request, &staging).await?;
-    let (name, incoming_version) = candidate(&stage_roots, folder)?;
-    refuse_other_version(&name, asked.as_deref(), incoming_version.as_deref())?;
-    if scope == Scope::Project {
-        refuse_global_name(roots, &name)?;
-    }
-
-    let target = root.join(&name);
-    // Taken before anything of the plugin runs: what the record holds is what
-    // was fetched.
-    let content_hash = crate::trust::content_hash(&staged);
-    let installed = put_in_place(
-        request,
-        &root,
-        &name,
-        &staged,
-        &target,
-        incoming_version.as_deref(),
-    )?;
-    keep_record(
-        &roots.installs_root,
-        &crate::trust::switch_key(&target),
-        provenance,
-        incoming_version,
-        content_hash,
-    );
-
-    let Some(found) = discover(roots)
-        .into_iter()
-        .find(|entry| entry.dir == target)
-    else {
-        return Err(InstallError::Lost { name });
-    };
-    let run_hooks = scope == Scope::Global;
-    let check = probe::check(&found, roots, run_hooks, secret_env, sandbox).await;
-    let Discovered::Loaded(plugin) = &found.discovered else {
-        return Err(InstallError::Unloadable { name });
-    };
-    Ok(add_report(plugin, name, scope, target, installed, check))
-}
-
-/// The plugin a source holds, copied into a stage that is a plugin root of
-/// its own.
-struct StagedCopy {
-    /// The name of the folder the source holds the plugin in.
-    folder: String,
-    /// Where the copy is.
-    copy: PathBuf,
-    /// The stage's roots: the stage, and the real data and checks roots.
-    roots: Roots,
-    /// The version the plugin must say it is, when a registry's release was
-    /// fetched.
-    asked: Option<String>,
-    /// Where it came from.
-    provenance: Provenance,
-}
-
-/// Fetch `request`'s source into `staging`, and copy the plugin it holds into
-/// a stage of its own.
-async fn stage(request: AddRequest<'_>, staging: &Staging) -> Result<StagedCopy, InstallError> {
-    let AddRequest {
         source,
         registry,
         roots,
         scope,
-        ..
+        force,
+        secret_env,
+        sandbox,
     } = request;
-    // Git blocks while it fetches: it runs off the async thread.
-    let Fetched {
-        folder,
-        dir: from,
-        asked,
-        provenance,
-    } = {
-        let (source, registry, dir) = (source.clone(), registry.to_owned(), staging.dir.clone());
-        tokio::task::spawn_blocking(move || fetch(&source, &registry, &dir))
-            .await
-            .map_err(|error| InstallError::FetchStopped { error })??
-    };
-    if !valid_name(&folder) || (scope == Scope::Global && folder == DATA_FOLDER) {
-        return Err(InstallError::NotPluginName { folder });
-    }
-    let stage_base = staging.dir.join("stage");
-    let staged = stage_base.join("plugins").join(&folder);
-    std::fs::create_dir_all(stage_base.join("plugins"))
-        .map_err(|error| InstallError::StageFolder { error })?;
-    source::copy_tree(&from, &staged)?;
-    let stage_roots = Roots {
-        roots: vec![RootSpec {
-            base: stage_base,
-            relative: "plugins",
-            scope,
-        }],
-        data_root: roots.data_root.clone(),
-        checks_root: roots.checks_root.clone(),
-        installs_root: roots.installs_root.clone(),
-    };
-    Ok(StagedCopy {
-        folder,
-        copy: staged,
-        roots: stage_roots,
-        asked,
-        provenance,
-    })
-}
-
-/// The plugin the stage holds, as the loader reads it: its name and the
-/// version it declares, or why it is refused.
-fn candidate(
-    stage_roots: &Roots,
-    folder: String,
-) -> Result<(String, Option<String>), InstallError> {
-    let Some(candidate) = discover(stage_roots).into_iter().next() else {
-        return Err(InstallError::NothingFound { folder });
-    };
-    let incoming_version = match &candidate.discovered {
-        Discovered::Loaded(plugin) => plugin.manifest.version.clone(),
-        Discovered::Rejected(rejection) => {
-            return Err(InstallError::Rejected {
-                folder,
-                reason: rejection.reason.clone(),
-            });
-        }
-        Discovered::Shadowed => return Err(InstallError::Shadowed { folder }),
-    };
-    Ok((candidate.name, incoming_version))
-}
-
-/// Keep what the plugin at `plugin` was installed from. The plugin is in place
-/// whatever happens here: a record that cannot be written is left out, and no
-/// older one stays to speak for the new folder.
-fn keep_record(
-    installs_root: &Path,
-    plugin: &str,
-    provenance: Provenance,
-    version: Option<String>,
-    content_hash: Option<String>,
-) {
-    let Some(content_hash) = content_hash else {
-        InstallRecord::forget(installs_root, plugin);
-        return;
-    };
-    let Provenance {
-        origin,
-        url,
-        subdir,
-        requested,
-        commit,
-    } = provenance;
-    let record = InstallRecord {
-        plugin: plugin.to_owned(),
-        installed_at: InstallRecord::now(),
-        origin,
-        url,
-        subdir,
-        requested,
-        commit,
-        version,
-        content_hash,
-    };
-    if let Err(error) = record.write(installs_root) {
-        InstallRecord::forget(installs_root, plugin);
-        tracing::warn!(plugin, %error, "could not keep what a plugin was installed from");
-    }
-}
-
-/// A release the registry lists is installed only when the `plugin.json`
-/// fetched says it is that release.
-fn refuse_other_version(
-    name: &str,
-    asked: Option<&str>,
-    found: Option<&str>,
-) -> Result<(), InstallError> {
-    match asked {
-        Some(asked) if found != Some(asked) => Err(InstallError::VersionMismatch {
-            name: name.to_owned(),
-            asked: one_line(asked),
-            found: found.map_or_else(|| "no version".to_owned(), one_line),
-        }),
-        _ => Ok(()),
-    }
-}
-
-/// A project plugin may not take the name of a global one.
-fn refuse_global_name(roots: &Roots, name: &str) -> Result<(), InstallError> {
-    if let Ok(global) = spec_of(roots, Scope::Global) {
-        let taken = global.base.join(global.relative).join(name);
-        // Anything of the name, a link included, is the global plugin's.
-        if std::fs::symlink_metadata(taken).is_ok() {
-            return Err(InstallError::GlobalWins {
-                name: name.to_owned(),
-            });
-        }
-    }
-    Ok(())
-}
-
-/// Put the staged copy at `target`: renamed into place when nothing is there,
-/// swapped for the plugin that is when [`decide`] lets it.
-fn put_in_place(
-    request: AddRequest<'_>,
-    root: &Path,
-    name: &str,
-    staged: &Path,
-    target: &Path,
-    incoming_version: Option<&str>,
-) -> Result<Installed, InstallError> {
-    let AddRequest { roots, force, .. } = request;
-    let installed = match std::fs::symlink_metadata(target) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            std::fs::rename(staged, target).map_err(|error| InstallError::Place { error })?;
-            Installed::New
-        }
-        Err(error) => {
-            return Err(InstallError::LookAtTarget {
-                path: target.to_path_buf(),
-                error,
-            })
-        }
-        Ok(metadata) => {
-            if !metadata.file_type().is_dir() || metadata.file_type().is_symlink() {
-                return Err(InstallError::NotPluginFolder {
-                    path: target.to_path_buf(),
-                });
-            }
-            let installed_version = discover(roots)
-                .into_iter()
-                .find(|entry| entry.dir == target)
-                .and_then(|entry| {
-                    entry
-                        .plugin()
-                        .and_then(|plugin| plugin.manifest.version.clone())
-                });
-            let decision = decide(name, installed_version.as_deref(), incoming_version, force)?;
-            swap(root, name, staged, target)?;
-            decision
-        }
-    };
-    Ok(installed)
-}
-
-/// What `add` reports of `plugin`, installed at `dir` and checked.
-fn add_report(
-    plugin: &Plugin,
-    name: String,
-    scope: Scope,
-    dir: PathBuf,
-    installed: Installed,
-    check: Report,
-) -> AddReport {
-    AddReport {
-        name,
+    let prepared = prepare(PrepareRequest {
+        source,
+        registry,
+        roots,
         scope,
-        dir,
-        installed,
-        version: plugin.manifest.version.clone(),
-        hooks: plugin
-            .hooks
-            .entries
-            .iter()
-            .map(|(point, spec)| {
-                format!(
-                    "{}  {}{}",
-                    point.as_str(),
-                    spec.command.join(" "),
-                    if spec.is_async { "  (async)" } else { "" }
-                )
-            })
-            .collect(),
-        skills: plugin.skills.clone(),
-        servers: plugin
-            .mcp_servers
-            .iter()
-            .map(capabilities_core::PluginMcpServer::id)
-            .collect(),
-        outside_sandbox: plugin
-            .hooks
-            .outside_sandbox
-            .iter()
-            .filter(|declared| {
-                plugin
-                    .mcp_servers
-                    .iter()
-                    .any(|server| server.name == declared.server)
-            })
-            .map(|declared| format!("{}/{}: {}", plugin.name, declared.server, declared.why))
-            .collect(),
-        secrets: plugin
-            .server_secrets()
-            .iter()
-            .map(capabilities_core::ServerSecrets::asks_for)
-            .collect(),
-        check,
-    }
+        force,
+        sandbox,
+        pins: &HashMap::new(),
+    })
+    .await?;
+    let consent = prepared.plan().agreed_by_answer();
+    prepared.apply(consent, secret_env).await
 }
 
 /// The folder plugins of `scope` live in, made when it is missing: what a
@@ -515,45 +212,4 @@ pub fn search(
         .into_iter()
         .map(|(name, entry)| crate::registry::search_line(name, entry))
         .collect())
-}
-
-/// Whether an installed plugin may be replaced by the incoming one.
-fn decide(
-    name: &str,
-    installed: Option<&str>,
-    incoming: Option<&str>,
-    force: bool,
-) -> Result<Installed, InstallError> {
-    if force {
-        return Ok(Installed::Replaced);
-    }
-    if let (Some(installed), Some(incoming)) = (installed, incoming) {
-        if is_greater(incoming, installed) {
-            return Ok(Installed::Updated {
-                from: Some(installed.to_owned()),
-                to: Some(incoming.to_owned()),
-            });
-        }
-    }
-    Err(InstallError::NotGreater {
-        name: name.to_owned(),
-        installed: installed.map(str::to_owned),
-        incoming: incoming.map(str::to_owned),
-    })
-}
-
-/// Put `staged` where `target` is, keeping the old folder until the new one is
-/// in place so a failure leaves the old plugin as it was.
-fn swap(root: &Path, name: &str, staged: &Path, target: &Path) -> Result<(), InstallError> {
-    let old = root.join(format!(".old-{name}-{}", std::process::id()));
-    std::fs::rename(target, &old).map_err(|error| InstallError::MoveAside {
-        name: name.to_owned(),
-        error,
-    })?;
-    if let Err(error) = std::fs::rename(staged, target) {
-        let _ = std::fs::rename(&old, target);
-        return Err(InstallError::Swap { error });
-    }
-    let _ = std::fs::remove_dir_all(&old);
-    Ok(())
 }
