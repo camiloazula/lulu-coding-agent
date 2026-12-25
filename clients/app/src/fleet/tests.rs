@@ -146,8 +146,10 @@ fn only_the_first_folder_runs_on_the_project_config() {
 }
 
 /// A user's config whose `openai` provider is a loopback port nothing
-/// listens on: enough to build an agent that is never asked anything.
+/// listens on: enough to build an agent that is never asked anything, which
+/// finds its global plugins and skills in a scratch Lulu home.
 fn config_at(dir: &std::path::Path) -> Config {
+    crate::views::test_support::scratch_lulu_home();
     let file = dir.join("config.yaml");
     std::fs::write(
         &file,

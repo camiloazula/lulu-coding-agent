@@ -45,6 +45,6 @@ pub use transcript::{ScrollerState, TranscriptState};
 use session::reserve_session_id;
 
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;

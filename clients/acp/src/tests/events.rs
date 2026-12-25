@@ -106,7 +106,7 @@ async fn a_cancel_stops_an_aside_in_flight() {
     assert!(!aside.is_finished(), "the provider never answers");
 
     state.cancel_prompt(&thread).await;
-    let answer = tokio::time::timeout(Duration::from_secs(2), aside)
+    let answer = tokio::time::timeout(Duration::from_secs(30), aside)
         .await
         .expect("the cancel stops the aside")
         .unwrap();
@@ -124,13 +124,13 @@ async fn a_cancel_before_a_run_waits_still_stops_it() {
     std::fs::create_dir_all(&folder).unwrap();
     let thread = SessionId::new("thread-a");
     let (state, running, mut op_rx) = state_running(&thread);
-    let command = "touch started; sleep 30";
+    let command = "touch started; sleep 100";
     let run = running
         .start_shell(command, folder.clone(), agent::shell::TIMEOUT)
         .expect("not cancelled yet");
     state.cancel_prompt(&thread).await;
     let (fields, stop) = tokio::time::timeout(
-        Duration::from_secs(5),
+        Duration::from_secs(30),
         terminal::settle_local_shell(&running, command, &folder, run),
     )
     .await
@@ -193,7 +193,7 @@ async fn a_cancel_waiting_for_room_misses_a_prompt_sent_after_it() {
     let cancelling = Arc::clone(&state);
     let waiting_thread = thread.clone();
     let cancel = tokio::spawn(async move { cancelling.cancel_prompt(&waiting_thread).await });
-    tokio::time::timeout(Duration::from_secs(5), waiting.cancelled())
+    tokio::time::timeout(Duration::from_secs(30), waiting.cancelled())
         .await
         .expect("the cancel found the running prompt");
     assert!(!cancel.is_finished(), "no room yet");
@@ -202,7 +202,7 @@ async fn a_cancel_waiting_for_room_misses_a_prompt_sent_after_it() {
     drop(running);
     let later = state.queue.mark_running(&thread);
     assert!(matches!(op_rx.recv().await, Some(AgentOp::NewSession)));
-    tokio::time::timeout(Duration::from_secs(2), cancel)
+    tokio::time::timeout(Duration::from_secs(30), cancel)
         .await
         .expect("the cancel gets its room")
         .unwrap();

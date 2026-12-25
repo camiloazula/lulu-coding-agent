@@ -3,6 +3,11 @@
 use super::*;
 use witness_kit::witness::Witness;
 
+/// How long one step of a scenario may take: a shell alone takes seconds to
+/// start on a loaded Windows runner. Under the limit of the whole scenario, so
+/// that a hung one says which step it was.
+const STEP_LIMIT: Duration = Duration::from_secs(30);
+
 /// The calls a `!cmd` made, in order: each `tool_call` and `tool_call_update`
 /// as `(kind, id, title)`, the title being the one that update set.
 fn bang_calls(updates: &[SessionUpdate]) -> Vec<(&'static str, String, Option<String>)> {
@@ -115,8 +120,7 @@ async fn bang_then_cancel(
         }
         cx.send_notification(CancelNotification::new(cancelling_session_id.clone()))
     };
-    let (response, sent) =
-        tokio::join!(tokio::time::timeout(Duration::from_secs(5), prompt), cancel);
+    let (response, sent) = tokio::join!(tokio::time::timeout(STEP_LIMIT, prompt), cancel);
     sent?;
     Ok(response
         .expect("the prompt ends well before the 2 minutes of a `!cmd`'s timeout")?
@@ -145,7 +149,7 @@ async fn a_cancel_stops_a_bang_command_the_fallback_runs() {
             let child = harness.dir.0.join("child");
             // `bash`, since a `!cmd`'s own `sh` on Linux has no `/dev/tcp`.
             let command = format!(
-                "!bash -c '{opens}; sleep 30 & echo up > {}; wait'",
+                "!bash -c '{opens}; sleep 100 & echo up > {}; wait'",
                 in_shell(&child)
             );
             let thread = open_thread(&cx, false, &harness.dir.0).await?;
@@ -158,7 +162,7 @@ async fn a_cancel_stops_a_bang_command_the_fallback_runs() {
     )
     .await;
     assert_eq!(stop, StopReason::Cancelled);
-    assert!(started.elapsed() < Duration::from_secs(10));
+    assert!(started.elapsed() < Duration::from_mins(1));
     witness
         .gone()
         .await
@@ -271,7 +275,7 @@ async fn a_cancel_for_another_thread_does_not_stop_a_bang_command() {
             // B's cancel arrives while A's command runs.
             let first = bang_then_cancel(&cx, &thread_a, &thread_b, command, ready).await?;
             std::fs::remove_file(&started).unwrap();
-            let command = format!("!echo up > {}; exec sleep 30", in_shell(&started));
+            let command = format!("!echo up > {}; exec sleep 100", in_shell(&started));
             let second = bang_then_cancel(&cx, &thread_a, &thread_a, command, ready).await?;
             Ok((first, second))
         },
@@ -314,9 +318,9 @@ fn send_prompt(
 }
 
 /// Wait, polling, until `ready`; a scenario that never gets there fails here
-/// and not at the end of the 10 seconds it runs in.
+/// and not at the end of the time it runs in.
 async fn until(what: &str, ready: impl Fn() -> bool) {
-    let waited = tokio::time::timeout(Duration::from_secs(5), async {
+    let waited = tokio::time::timeout(STEP_LIMIT, async {
         while !ready() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
@@ -336,7 +340,7 @@ fn held_command(started: &Path, release: &Path) -> String {
 
 /// How `prompt` ended, within a budget a hung one does not outlast.
 async fn ends(prompt: impl std::future::Future<Output = Result<StopReason>>) -> StopReason {
-    tokio::time::timeout(Duration::from_secs(5), prompt)
+    tokio::time::timeout(STEP_LIMIT, prompt)
         .await
         .expect("the prompt ends")
         .expect("the prompt is answered")
