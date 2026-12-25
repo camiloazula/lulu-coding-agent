@@ -52,7 +52,7 @@ fn a_name_resolves_to_the_commit_of_its_latest_or_named_release() {
             url: "https://reg/r.git".to_owned(),
             subdir: Some("alpha".to_owned()),
             release: pinned("0.2.0", NEW),
-            rules: GitRules::TYPED,
+            rules: GitRules::typed("https://reg/r.git"),
         }
     );
     for tag in ["0.1.0", "v0.1.0"] {

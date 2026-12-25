@@ -14,7 +14,7 @@ use crate::trust::{MAX_HASHED_BYTES, MAX_HASHED_ENTRIES};
 mod git_run;
 pub(crate) use git_run::shown_address;
 pub use git_run::{
-    clone_shallow, fetch_commit, without_credentials, GitRules, Transport, CLONE_TIMEOUT,
+    clone_shallow, clone_tag, fetch_commit, without_credentials, GitRules, Transport, CLONE_TIMEOUT,
 };
 
 /// The registry `lulu plugin add <name>` and `lulu plugin search` read when
@@ -178,15 +178,30 @@ pub fn repository_name(url: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
+/// The most a Git LFS pointer file holds.
+const MAX_LFS_POINTER_BYTES: u64 = 1024;
+
+/// Whether the file at `path`, of `size` bytes, is what Git LFS leaves in a
+/// file's place when it did not fetch it.
+fn is_lfs_pointer(path: &Path, size: u64) -> bool {
+    size <= MAX_LFS_POINTER_BYTES
+        && std::fs::read(path).is_ok_and(|bytes| {
+            let text = String::from_utf8_lossy(&bytes);
+            text.starts_with("version https://git-lfs.github.com/spec/")
+                && text.contains("\noid sha256:")
+                && text.contains("\nsize ")
+        })
+}
+
 /// Copy the folder `from` to `to` (which must not exist): regular files and
 /// folders only, each file keeping its permissions. A link, anywhere inside,
-/// refuses the copy; the top-level `.git` folder is left out; at most as many
+/// refuses the copy, and so does a Git LFS pointer in a file's place; the top-level `.git` folder is left out; at most as many
 /// entries and bytes as a plugin may be hashed over.
 ///
 /// # Errors
 ///
-/// A link or another kind of entry is inside, the folder is too large, or a
-/// copy failed.
+/// A link, an LFS pointer or another kind of entry is inside, the folder is
+/// too large, or a copy failed.
 pub fn copy_tree(from: &Path, to: &Path) -> Result<(), SourceError> {
     let mut budget = CopyLimits {
         entries: MAX_HASHED_ENTRIES,
@@ -241,6 +256,9 @@ fn copy_dir(
         } else if kind.is_dir() {
             copy_dir(&source, &target, &shown, budget)?;
         } else if kind.is_file() {
+            if is_lfs_pointer(&source, metadata.len()) {
+                return Err(SourceError::LfsPointer { path: shown });
+            }
             budget.bytes = budget
                 .bytes
                 .checked_sub(metadata.len())
@@ -349,6 +367,12 @@ pub enum SourceError {
     Link { path: PathBuf },
     #[error("the plugin holds more than {} MiB", MAX_HASHED_BYTES >> 20)]
     TooLarge,
+    #[error(
+        "{} is a Git LFS pointer, not the file itself: lulu fetches no LFS files, so nothing was \
+         installed",
+        .path.display()
+    )]
+    LfsPointer { path: PathBuf },
     #[error("cannot copy {}: {error}", .path.display())]
     Copy {
         path: PathBuf,

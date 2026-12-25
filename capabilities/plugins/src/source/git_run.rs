@@ -42,6 +42,42 @@ const GIT_PLACE_VARS: [&str; 7] = [
     "GIT_NAMESPACE",
 ];
 
+/// The fetch of one object of an address, which follows.
+const FETCH_ONE: [&str; 7] = [
+    "fetch",
+    "--quiet",
+    "--depth",
+    "1",
+    "--no-tags",
+    "--no-recurse-submodules",
+    "--",
+];
+
+/// How long git may take to say how it rewrites an address, which it does
+/// without reaching it.
+const REWRITE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// `address` as the user's git config rewrites it; as it is when git cannot
+/// say.
+fn rewritten(address: &str) -> String {
+    if address.starts_with('-') {
+        return address.to_owned();
+    }
+    let mut command = git(GitRules::of_transport(Transport::of(address)));
+    command.args(["ls-remote", "--get-url", "--"]).arg(address);
+    match finish(command, Instant::now() + REWRITE_TIMEOUT) {
+        Ok(Some(done)) if done.status.success() => {
+            let said = String::from_utf8_lossy(&done.stdout).trim().to_owned();
+            if said.is_empty() {
+                address.to_owned()
+            } else {
+                said
+            }
+        }
+        _ => address.to_owned(),
+    }
+}
+
 /// How git reaches an address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Transport {
@@ -120,11 +156,28 @@ pub struct GitRules {
 }
 
 impl GitRules {
-    /// For an address the user typed or configured: every transport but the
-    /// ones that run a command.
-    pub const TYPED: Self = Self {
-        protocols: "file:git:http:https:ssh",
-    };
+    /// For an address the user typed or configured: its own transport and no
+    /// other, so that a checked host cannot send the fetch on to an unchecked
+    /// one. An `http` address may be sent on to `https`. The user's git config
+    /// may rewrite an address (`url.insteadOf`): it is the rewritten one's
+    /// transport.
+    #[must_use]
+    pub fn typed(address: &str) -> Self {
+        Self::of_transport(Transport::of(&rewritten(address)))
+    }
+
+    const fn of_transport(transport: Transport) -> Self {
+        let protocols = match transport {
+            Transport::Https => "https",
+            Transport::Ssh => "ssh",
+            Transport::File => "file",
+            Transport::Git => "git",
+            Transport::Http => "http:https",
+            Transport::Other => "https:ssh",
+        };
+        Self { protocols }
+    }
+
     /// For a repository a registry's index names: an authenticated host.
     pub const LISTED: Self = Self {
         protocols: "https:ssh",
@@ -156,6 +209,89 @@ pub fn without_credentials(address: &str) -> String {
     }
 }
 
+/// The user name and password or token of `address`, when it holds any.
+fn userinfo(address: &str) -> Option<&str> {
+    if let Some((_, rest)) = address.split_once("://") {
+        let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        return rest[..end].rsplit_once('@').map(|(held, _)| held);
+    }
+    let (user, _) = address.split_once('@')?;
+    (user.contains(':') && !user.contains(['/', '\\'])).then_some(user)
+}
+
+/// What of `url` must not be shown wherever it stands on its own: the user
+/// info with a password, the password, and a user name long enough to be a
+/// token, each also as it reads once decoded.
+fn secrets_of(url: &str) -> Vec<String> {
+    let Some(held) = userinfo(url) else {
+        return Vec::new();
+    };
+    let found = match held.split_once(':') {
+        Some((_, password)) => vec![held, password],
+        // `git@host` names a user and no secret.
+        None if held.len() >= 6 => vec![held],
+        None => Vec::new(),
+    };
+    found
+        .into_iter()
+        .filter(|secret| secret.len() >= 4)
+        .flat_map(|secret| [secret.to_owned(), percent_decoded(secret)])
+        .collect()
+}
+
+/// `text` with each `%xx` as the byte it stands for.
+fn percent_decoded(text: &str) -> String {
+    let digit = |byte: u8| char::from(byte).to_digit(16);
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&first, after)) = rest.split_first() {
+        let escaped = match after {
+            [high, low, ..] if first == b'%' => digit(*high).zip(digit(*low)),
+            _ => None,
+        };
+        if let Some((high, low)) = escaped {
+            bytes.push((high * 16 + low) as u8);
+            rest = &after[2..];
+        } else {
+            bytes.push(first);
+            rest = after;
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// git's words with no user name, password or token in them. Git writes an
+/// address back without its path (`could not read Password for
+/// 'http://TOKEN@host'`), so every address in the words is cleaned, after the
+/// credentials of `url` are.
+fn without_secrets(said: &str, url: &str) -> String {
+    let mut words = said.to_owned();
+    if !url.is_empty() {
+        words = words.replace(url, &without_credentials(url));
+    }
+    for secret in secrets_of(url) {
+        words = words.replace(&secret, "…");
+    }
+    let mut clean = String::with_capacity(words.len());
+    let mut rest = words.as_str();
+    while let Some(at) = rest.find("://") {
+        let (before, address) = rest.split_at(at + 3);
+        clean.push_str(before);
+        let end = address
+            .find(|ch: char| ch.is_whitespace() || "/?#'\"".contains(ch))
+            .unwrap_or(address.len());
+        let (authority, after) = address.split_at(end);
+        clean.push_str(
+            authority
+                .rsplit_once('@')
+                .map_or(authority, |(_, host)| host),
+        );
+        rest = after;
+    }
+    clean.push_str(rest);
+    clean
+}
+
 /// An address as a message shows it.
 pub(crate) fn shown_address(address: &str) -> String {
     one_line(&without_credentials(address))
@@ -175,10 +311,76 @@ pub fn clone_shallow(
     dest: &Path,
     rules: GitRules,
 ) -> Result<String, SourceError> {
-    if url.starts_with('-') || git_ref.is_some_and(|name| name.starts_with('-')) {
+    clone_by(url, git_ref, dest, rules, Instant::now() + CLONE_TIMEOUT)
+}
+
+/// [`clone_shallow`] of the tag `tag`, and never of a branch of the same name,
+/// which `clone --branch` would take first. The default branch is cloned, so
+/// that git learns the repository's object format, and `refs/tags/<tag>` is
+/// then fetched and checked out. Both have [`CLONE_TIMEOUT`] between them.
+///
+/// # Errors
+///
+/// As [`clone_shallow`], and the repository has no such tag.
+pub fn clone_tag(
+    url: &str,
+    tag: &str,
+    dest: &Path,
+    rules: GitRules,
+) -> Result<String, SourceError> {
+    if tag.starts_with('-') {
         return Err(SourceError::CloneDash);
     }
     let deadline = Instant::now() + CLONE_TIMEOUT;
+    clone_by(url, None, dest, rules, deadline)?;
+    let mut fetch = git(rules);
+    fetch.arg("--git-dir").arg(dest.join(".git"));
+    fetch
+        .args(FETCH_ONE)
+        .arg(url)
+        .arg(format!("refs/tags/{tag}"));
+    clone_step(fetch, url, Some(tag), deadline)?;
+    let mut checkout = git(rules);
+    checkout.arg("--git-dir").arg(dest.join(".git"));
+    checkout.arg("--work-tree").arg(dest);
+    checkout.args(["checkout", "--quiet", "--force", "--detach", "FETCH_HEAD"]);
+    clone_step(checkout, url, Some(tag), deadline)?;
+    head_of(dest, rules, deadline)
+}
+
+/// Run one step of a clone of `url`, as [`SourceError::Clone`] says when it
+/// fails.
+fn clone_step(
+    command: Command,
+    url: &str,
+    git_ref: Option<&str>,
+    deadline: Instant,
+) -> Result<(), SourceError> {
+    let done = finish(command, deadline)?.ok_or_else(|| SourceError::CloneTimedOut {
+        url: shown_address(url),
+        git_ref: git_ref.map(one_line),
+        seconds: CLONE_TIMEOUT.as_secs(),
+    })?;
+    if done.status.success() {
+        return Ok(());
+    }
+    Err(SourceError::Clone {
+        url: shown_address(url),
+        git_ref: git_ref.map(one_line),
+        said: done.last_words(url),
+    })
+}
+
+fn clone_by(
+    url: &str,
+    git_ref: Option<&str>,
+    dest: &Path,
+    rules: GitRules,
+    deadline: Instant,
+) -> Result<String, SourceError> {
+    if url.starts_with('-') || git_ref.is_some_and(|name| name.starts_with('-')) {
+        return Err(SourceError::CloneDash);
+    }
     let mut command = git(rules);
     command.args([
         "clone",
@@ -192,18 +394,7 @@ pub fn clone_shallow(
         command.args(["--branch", name]);
     }
     command.arg("--").arg(url).arg(dest);
-    let done = finish(command, deadline)?.ok_or_else(|| SourceError::CloneTimedOut {
-        url: shown_address(url),
-        git_ref: git_ref.map(one_line),
-        seconds: CLONE_TIMEOUT.as_secs(),
-    })?;
-    if !done.status.success() {
-        return Err(SourceError::Clone {
-            url: shown_address(url),
-            git_ref: git_ref.map(one_line),
-            said: done.last_words(url),
-        });
-    }
+    clone_step(command, url, git_ref, deadline)?;
     head_of(dest, rules, deadline)
 }
 
@@ -242,23 +433,22 @@ pub fn fetch_commit(
         })
     };
     let mut init = git(rules);
-    init.args(["init", "--quiet", "--template=", "--"])
-        .arg(dest);
+    // A pin is a SHA-1 commit, whatever format the user's git makes by default.
+    init.args([
+        "init",
+        "--quiet",
+        "--template=",
+        "--object-format=sha1",
+        "--",
+    ])
+    .arg(dest);
     step(init)?;
     // No `-C`: a relative `url` is read from where lulu runs, as a clone's is.
     let mut fetch = git(rules);
     fetch.arg("--git-dir").arg(dest.join(".git"));
     // Version 2 of the protocol gives a commit that is no branch's tip.
     fetch.args(["-c", "protocol.version=2"]);
-    fetch.args([
-        "fetch",
-        "--quiet",
-        "--depth",
-        "1",
-        "--no-tags",
-        "--no-recurse-submodules",
-        "--",
-    ]);
+    fetch.args(FETCH_ONE);
     fetch.arg(url).arg(commit);
     step(fetch)?;
     let mut checkout = git(rules);
@@ -329,12 +519,9 @@ struct GitOutput {
 
 impl GitOutput {
     /// The last line written to stderr, as a message shows it: without the
-    /// credentials of `url`, cut to 300 characters.
+    /// credentials of `url` or of any address, cut to 300 characters.
     fn last_words(&self, url: &str) -> String {
-        let mut said = String::from_utf8_lossy(&self.stderr).into_owned();
-        if !url.is_empty() {
-            said = said.replace(url, &without_credentials(url));
-        }
+        let said = without_secrets(&String::from_utf8_lossy(&self.stderr), url);
         let last = said
             .lines()
             .rev()

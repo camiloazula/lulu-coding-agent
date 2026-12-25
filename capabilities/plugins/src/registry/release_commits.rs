@@ -244,7 +244,8 @@ impl FetchedRegistry {
     ) -> Result<(String, Option<String>, GitRules), RegistryError> {
         let Some(url) = &entry.repository else {
             let subdir = entry.subdir.clone().unwrap_or_else(|| name.to_owned());
-            return Ok((self.address.clone(), Some(subdir), GitRules::TYPED));
+            let rules = GitRules::typed(&self.address);
+            return Ok((self.address.clone(), Some(subdir), rules));
         };
         let refused = |transport: Transport| RegistryError::Transport {
             name: one_line(name),

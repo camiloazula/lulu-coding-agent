@@ -8,6 +8,11 @@ use crate::source::{self, plain_subdir, GitRules, Source};
 
 use super::{InstallError, Origin, PlanRelease};
 
+/// The folder of a staging folder a plugin's repository is cloned into.
+pub(super) const CLONE_DIR: &str = "clone";
+/// The one the registry is.
+pub(super) const REGISTRY_DIR: &str = "registry";
+
 /// What a source was fetched to.
 pub(super) struct Fetched {
     /// The name the plugin's folder goes by.
@@ -47,8 +52,9 @@ pub(super) fn fetch(
             subdir,
             git_ref,
         } => {
-            let clone = staging.join("clone");
-            let commit = source::clone_shallow(url, git_ref.as_deref(), &clone, GitRules::TYPED)?;
+            let clone = staging.join(CLONE_DIR);
+            let rules = GitRules::typed(url);
+            let commit = source::clone_shallow(url, git_ref.as_deref(), &clone, rules)?;
             let (folder, dir) = inside_clone(&clone, subdir.as_deref(), url)?;
             Ok(Fetched {
                 folder,
@@ -67,7 +73,7 @@ pub(super) fn fetch(
             })
         }
         Source::Name { name, tag } => {
-            let fetched = crate::registry::fetch(registry, &staging.join("registry"))?;
+            let fetched = crate::registry::fetch(registry, &staging.join(REGISTRY_DIR))?;
             let found = fetched.release_of(name, tag.as_deref())?;
             let origin = Origin::Registry {
                 registry: source::without_credentials(registry),
@@ -92,13 +98,13 @@ fn release(
         release,
         rules,
     } = found;
-    let clone = staging.join("clone");
+    let clone = staging.join(CLONE_DIR);
     let commit = match release {
         Release::Pinned { commit, .. } => {
             source::fetch_commit(url, commit, &clone, *rules)?;
             commit.clone()
         }
-        Release::Tagged { tag, .. } => source::clone_shallow(url, Some(tag), &clone, *rules)?,
+        Release::Tagged { tag, .. } => source::clone_tag(url, tag, &clone, *rules)?,
         Release::DefaultBranch => source::clone_shallow(url, None, &clone, *rules)?,
     };
     let (_, dir) = inside_clone(&clone, subdir.as_deref(), url)?;

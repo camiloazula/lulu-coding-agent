@@ -104,7 +104,7 @@ fn a_clone_says_which_commit_it_holds() {
         repo.to_str().unwrap(),
         None,
         &tmp.path().join("clone"),
-        GitRules::TYPED,
+        GitRules::typed("."),
     )
     .unwrap();
     assert_eq!(commit, run_git(&repo, &["rev-parse", "HEAD"]));
@@ -115,7 +115,7 @@ fn a_clone_says_which_commit_it_holds() {
 fn a_commit_that_is_no_branchs_tip_is_fetched_with_its_files() {
     let (tmp, repo, first) = two_commits();
     let dest = tmp.path().join("fetched");
-    fetch_commit(repo.to_str().unwrap(), &first, &dest, GitRules::TYPED).unwrap();
+    fetch_commit(repo.to_str().unwrap(), &first, &dest, GitRules::typed(".")).unwrap();
     assert_eq!(std::fs::read_to_string(dest.join("note")).unwrap(), "old");
 }
 
@@ -127,7 +127,7 @@ fn a_commit_the_repository_does_not_have_is_not_fetched() {
         repo.to_str().unwrap(),
         unknown,
         &tmp.path().join("fetched"),
-        GitRules::TYPED,
+        GitRules::typed("."),
     )
     .unwrap_err();
     assert!(
@@ -147,7 +147,7 @@ fn what_is_checked_out_must_be_the_commit_asked_for() {
         repo.to_str().unwrap(),
         &tag,
         &tmp.path().join("fetched"),
-        GitRules::TYPED,
+        GitRules::typed("."),
     )
     .unwrap_err();
     assert!(matches!(error, SourceError::WrongCommit { .. }), "{error}");
@@ -195,18 +195,101 @@ fn a_clone_takes_no_command_transport_and_no_option() {
     let dir = TempDir::new().unwrap();
     let marker = dir.path().join("ran");
     let address = format!("ext::sh -c touch% {}", marker.display());
-    let error = clone_shallow(&address, None, &dir.path().join("clone"), GitRules::TYPED)
-        .unwrap_err()
-        .to_string();
+    let error = clone_shallow(
+        &address,
+        None,
+        &dir.path().join("clone"),
+        GitRules::typed("."),
+    )
+    .unwrap_err()
+    .to_string();
     assert!(error.contains("not allowed"), "{error}");
     assert!(!marker.exists());
     for (url, tag) in [
         ("-uhack", None),
         ("https://x/y.git", Some("--upload-pack=x")),
     ] {
-        let error = clone_shallow(url, tag, &dir.path().join("clone"), GitRules::TYPED)
+        let error = clone_shallow(url, tag, &dir.path().join("clone"), GitRules::typed("."))
             .unwrap_err()
             .to_string();
         assert!(error.contains("may not start with `-`"), "{error}");
     }
+}
+
+#[test]
+fn a_typed_address_is_given_its_own_transport() {
+    for (address, protocols) in [
+        ("https://host.invalid/a.git", "https"),
+        ("ssh://git@host.invalid/a.git", "ssh"),
+        ("git@host.invalid:a.git", "ssh"),
+        ("file:///tmp/repo", "file"),
+        ("git://host.invalid/a.git", "git"),
+        ("http://host.invalid/a.git", "http:https"),
+        ("ftp://host.invalid/a.git", "https:ssh"),
+    ] {
+        assert_eq!(GitRules::typed(address).protocols, protocols, "{address}");
+    }
+}
+
+#[test]
+fn gits_words_hold_no_token() {
+    for (said, url, shown) in [
+        (
+            "fatal: could not read Password for 'http://ghp_secret123@host': terminal prompts \
+             disabled",
+            "http://ghp_secret123@host/x.git",
+            "fatal: could not read Password for 'http://host': terminal prompts disabled",
+        ),
+        (
+            "fatal: unable to access 'https://me:pa%40ss@host/x.git/': refused (pa@ss)",
+            "https://me:pa%40ss@host/x.git",
+            "fatal: unable to access 'https://host/x.git/': refused (…)",
+        ),
+        (
+            "remote: no user ghp_secret123 here",
+            "https://ghp_secret123@host/x.git",
+            "remote: no user … here",
+        ),
+        // Another address than the one asked for, as a redirect names.
+        (
+            "error: https://token@other.host/y said no",
+            "https://host/x.git",
+            "error: https://other.host/y said no",
+        ),
+    ] {
+        assert_eq!(without_secrets(said, url), shown);
+    }
+}
+
+/// The user's `GIT_DEFAULT_HASH` must not give the repository a pinned commit
+/// is fetched into another object format. The variable is set for a second run
+/// of this test, not for every test of this process.
+#[test]
+fn a_pinned_commit_is_fetched_whatever_format_git_makes_by_default() {
+    const NAME: &str = "a_pinned_commit_is_fetched_whatever_format_git_makes_by_default";
+    if std::env::var("GIT_DEFAULT_HASH").is_ok_and(|format| format == "sha256") {
+        // The fixture's own repository must be SHA-1, as a pinned one is.
+        let tmp = TempDir::new().unwrap();
+        let repo = tmp.path().join("repo");
+        run_git(
+            tmp.path(),
+            &["init", "--quiet", "--object-format=sha1", "repo"],
+        );
+        std::fs::write(repo.join("note"), "x").unwrap();
+        run_git(&repo, &["add", "note"]);
+        run_git(&repo, &["commit", "--quiet", "-m", "x"]);
+        let commit = run_git(&repo, &["rev-parse", "HEAD"]);
+        let address = repo.to_str().unwrap();
+        let dest = tmp.path().join("fetched");
+        fetch_commit(address, &commit, &dest, GitRules::typed(".")).unwrap();
+        return;
+    }
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let ran = Command::new(std::env::current_exe().unwrap())
+        .args([&format!("{module}::{NAME}"), "--exact"])
+        .env("GIT_DEFAULT_HASH", "sha256")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&ran.stdout);
+    assert!(ran.status.success() && said.contains("1 passed"), "{said}");
 }
