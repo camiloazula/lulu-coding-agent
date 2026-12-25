@@ -248,6 +248,8 @@ async fn the_plan_of_a_project_plugins_update_says_it_asks_again() {
     );
     apply(first).await.unwrap();
     let dir = registry.work.join(".lulu/plugins/alpha");
+    // Only the plugin is in the project's plugin folder: no lock file.
+    assert_eq!(std::fs::read_dir(dir.parent().unwrap()).unwrap().count(), 1);
     let pins = HashMap::from([(
         trust_key(Scope::Project, &dir, PLUGIN).unwrap(),
         content_hash(&dir).unwrap(),
@@ -383,16 +385,26 @@ async fn an_installed_plugin_that_changed_meanwhile_is_left_alone() {
 #[tokio::test]
 async fn an_install_waits_for_no_other_and_says_one_runs() {
     let (registry, _) = released();
+    // An install leaves the root's lock file in the home, unlocked.
+    apply(prepare(&registry).await).await.unwrap();
+    let lock = std::fs::read_dir(&registry.roots.installs_root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "lock")
+        })
+        .unwrap();
+    std::fs::remove_dir_all(installed(&registry)).unwrap();
     let prepared = prepare(&registry).await;
-    let root = registry.home.join("plugins");
-    let held = std::fs::File::create(root.join(".install.lock")).unwrap();
+    let held = std::fs::File::open(&lock).unwrap();
     held.try_lock().unwrap();
     let error = apply(prepared).await.unwrap_err();
     assert_eq!(
         error.to_string(),
         format!(
             "another install is running in {}: try again when it ends",
-            root.display()
+            registry.home.join("plugins").display()
         )
     );
     assert!(!installed(&registry).exists());

@@ -125,7 +125,7 @@ pub async fn prepare(request: PrepareRequest<'_>) -> Result<Prepared, InstallErr
         ..
     } = request;
     let root = make_root(roots, scope)?;
-    let staging = Staging::new(&root)?;
+    let staging = Staging::new(&root, &roots.installs_root)?;
     let staged = stage(request, &staging.dir).await?;
     let (content_hash, plugin) = read_staged(&staged)?;
     let name = plugin.name.clone();
@@ -228,7 +228,7 @@ impl Prepared {
         } = self;
         let (name, scope) = (plan.name.clone(), plan.scope);
         let root = make_root(&roots, scope)?;
-        let _lock = InstallLock::take(&root)?;
+        let _lock = InstallLock::take(&roots.installs_root, &root)?;
         if !std::fs::symlink_metadata(&staged).is_ok_and(|metadata| metadata.is_dir()) {
             return Err(InstallError::StageGone);
         }

@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use super::InstallError;
+use crate::record_file;
 
 /// How old a folder an install left must be before it is swept.
 const LEFT_BEHIND: Duration = Duration::from_hours(24);
@@ -15,8 +16,6 @@ const LEFT_BEHIND: Duration = Duration::from_hours(24);
 const STAGING_PREFIX: &str = ".install-";
 /// What the folder of a plugin being replaced is renamed to starts with.
 const ASIDE_PREFIX: &str = ".old-";
-/// The lock file in a plugin root. It is never removed, only unlocked.
-const LOCK_FILE: &str = ".install.lock";
 
 /// Tells two staging folders of one process apart.
 static STAGED: AtomicU64 = AtomicU64::new(0);
@@ -30,9 +29,9 @@ pub(super) struct Staging {
 
 impl Staging {
     /// A fresh staging folder in `root`, after the ones an earlier run left
-    /// there are swept.
-    pub(super) fn new(root: &Path) -> Result<Self, InstallError> {
-        sweep(root);
+    /// there are swept. `locks` is where the root's lock is kept.
+    pub(super) fn new(root: &Path, locks: &Path) -> Result<Self, InstallError> {
+        sweep(root, locks);
         let nanos = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0, |elapsed| elapsed.subsec_nanos());
@@ -61,7 +60,7 @@ impl Drop for Staging {
 /// A folder moved aside may be a running swap's, or the only copy of a plugin
 /// a swap did not finish: it goes only under the lock, and only when its
 /// plugin is in its place.
-fn sweep(root: &Path) {
+fn sweep(root: &Path, locks: &Path) {
     let Ok(entries) = std::fs::read_dir(root) else {
         return;
     };
@@ -78,7 +77,7 @@ fn sweep(root: &Path) {
             .strip_prefix(ASIDE_PREFIX)
             .and_then(|rest| rest.rsplit_once('-'))
         {
-            let held = lock.get_or_insert_with(|| InstallLock::take(root).ok());
+            let held = lock.get_or_insert_with(|| InstallLock::take(locks, root).ok());
             if held.is_some() && root.join(plugin).is_dir() {
                 let _ = std::fs::remove_dir_all(&path);
             }
@@ -98,6 +97,18 @@ fn is_old_folder(path: &Path) -> bool {
     })
 }
 
+/// The lock file of `root` in `locks`, named by the folder it guards, so that
+/// two spellings of one folder take one lock. It is never removed, only
+/// unlocked. It is kept out of the root: a project's root is in the user's
+/// repository.
+fn lock_path(locks: &Path, root: &Path) -> PathBuf {
+    let folder = dunce::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    locks.join(record_file::hashed_name(
+        folder.as_os_str().as_encoded_bytes(),
+        "lock",
+    ))
+}
+
 /// The one install that may change a plugin root, while this is held.
 #[derive(Debug)]
 pub(super) struct InstallLock {
@@ -105,15 +116,15 @@ pub(super) struct InstallLock {
 }
 
 impl InstallLock {
-    /// Take the lock of `root`, without waiting.
-    pub(super) fn take(root: &Path) -> Result<Self, InstallError> {
-        let path = root.join(LOCK_FILE);
+    /// Take the lock of `root`, kept in `locks`, without waiting.
+    pub(super) fn take(locks: &Path, root: &Path) -> Result<Self, InstallError> {
+        let path = lock_path(locks, root);
         let cannot = |error| InstallError::Lock {
             path: path.clone(),
             error,
         };
-        // A link a repository planted there would have lulu make a file
-        // wherever it points.
+        secure_storage::ensure_private_dir(locks).map_err(cannot)?;
+        // A link left there would have lulu make a file wherever it points.
         if std::fs::symlink_metadata(&path).is_ok_and(|metadata| !metadata.is_file()) {
             return Err(cannot(std::io::Error::other("it is not a file")));
         }

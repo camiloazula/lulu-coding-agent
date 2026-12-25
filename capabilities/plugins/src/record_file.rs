@@ -16,12 +16,18 @@ use sha2::{Digest as _, Sha256};
 /// A record's file name for the plugin whose folder key is `plugin`: a hash of
 /// the key, so any key makes one plain file name.
 pub(crate) fn file_name(plugin: &str) -> String {
-    let digest = Sha256::digest(plugin.as_bytes());
-    let mut name = String::with_capacity(digest.len() * 2 + 5);
+    hashed_name(plugin.as_bytes(), "json")
+}
+
+/// One plain file name for any `key`: its hash, then `.extension`.
+pub(crate) fn hashed_name(key: &[u8], extension: &str) -> String {
+    let digest = Sha256::digest(key);
+    let mut name = String::with_capacity(digest.len() * 2 + 1 + extension.len());
     for byte in digest {
         let _ = write!(name, "{byte:02x}");
     }
-    name.push_str(".json");
+    name.push('.');
+    name.push_str(extension);
     name
 }
 

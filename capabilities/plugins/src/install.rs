@@ -175,7 +175,7 @@ pub fn plugins_folder(roots: &Roots, scope: Scope) -> Result<PathBuf, InstallErr
 /// The registry cannot be fetched or read.
 pub fn fetch_index(registry: &str, roots: &Roots) -> Result<crate::registry::Index, InstallError> {
     let root = make_root(roots, Scope::Global)?;
-    let staging = Staging::new(&root)?;
+    let staging = Staging::new(&root, &roots.installs_root)?;
     Ok(crate::registry::fetch(registry, &staging.dir.join("registry"))?.index)
 }
 

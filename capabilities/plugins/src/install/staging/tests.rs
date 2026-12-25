@@ -32,7 +32,8 @@ fn a_staging_folder_sweeps_what_a_day_old_run_left() {
     let only_copy = folder(root.path(), ".old-lost-9", two_days);
     let other = folder(root.path(), ".lulu-data", two_days);
 
-    let staging = Staging::new(root.path()).unwrap();
+    let locks = TempDir::new().unwrap();
+    let staging = Staging::new(root.path(), locks.path()).unwrap();
     assert!(!stale.exists());
     assert!(!replaced.exists());
     for dir in [&fresh, &only_copy, &other, &staging.dir] {
@@ -47,11 +48,12 @@ fn a_staging_folder_sweeps_what_a_day_old_run_left() {
 #[test]
 fn a_folder_moved_aside_stays_while_an_install_runs() {
     let root = TempDir::new().unwrap();
+    let locks = TempDir::new().unwrap();
     std::fs::create_dir(root.path().join("kept")).unwrap();
     let two_days = Duration::from_hours(48);
     let aside = folder(root.path(), ".old-kept-9", two_days);
-    let running = InstallLock::take(root.path()).unwrap();
-    let _staging = Staging::new(root.path()).unwrap();
+    let running = InstallLock::take(locks.path(), root.path()).unwrap();
+    let _staging = Staging::new(root.path(), locks.path()).unwrap();
     assert!(aside.exists());
     drop(running);
 }
@@ -59,28 +61,38 @@ fn a_folder_moved_aside_stays_while_an_install_runs() {
 #[test]
 fn a_second_install_into_a_root_is_told_it_is_busy() {
     let root = TempDir::new().unwrap();
-    let first = InstallLock::take(root.path()).unwrap();
-    let error = InstallLock::take(root.path()).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        format!(
-            "another install is running in {}: try again when it ends",
-            root.path().display()
-        )
-    );
+    let locks = TempDir::new().unwrap();
+    let first = InstallLock::take(locks.path(), root.path()).unwrap();
+    // Another spelling of the folder is the same root.
+    let spelled = root.path().join(".");
+    for folder in [root.path(), spelled.as_path()] {
+        let error = InstallLock::take(locks.path(), folder).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "another install is running in {}: try again when it ends",
+                folder.display()
+            )
+        );
+    }
+    let other = TempDir::new().unwrap();
+    InstallLock::take(locks.path(), other.path()).unwrap();
     drop(first);
-    InstallLock::take(root.path()).unwrap();
-    assert!(root.path().join(LOCK_FILE).is_file());
+    InstallLock::take(locks.path(), root.path()).unwrap();
+    assert!(lock_path(locks.path(), root.path()).is_file());
+    // Nothing is written in the plugin root itself.
+    assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 0);
 }
 
 #[cfg(unix)]
 #[test]
 fn a_linked_lock_file_is_refused() {
     let root = TempDir::new().unwrap();
+    let locks = TempDir::new().unwrap();
     let elsewhere = root.path().join("elsewhere");
-    std::os::unix::fs::symlink(&elsewhere, root.path().join(LOCK_FILE)).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, lock_path(locks.path(), root.path())).unwrap();
     assert!(matches!(
-        InstallLock::take(root.path()),
+        InstallLock::take(locks.path(), root.path()),
         Err(InstallError::Lock { .. })
     ));
     assert!(!elsewhere.exists());
