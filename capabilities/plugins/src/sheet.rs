@@ -48,11 +48,12 @@ pub const REGISTRY_NOTHING_NEW: &str = "Everything the registry lists is install
 pub const LINE_CHARS: usize = 400;
 
 /// Text a plugin, a registry or git wrote, as one line a page can draw: every
-/// character a terminal or a reader would obey removed, line breaks and tabs
-/// made spaces, and at most [`LINE_CHARS`] characters, the rest an ellipsis.
+/// character a terminal or a reader would obey, and every one that draws
+/// nothing, removed, line breaks and tabs made spaces, and at most
+/// [`LINE_CHARS`] characters, the rest an ellipsis.
 #[must_use]
 pub fn one_line(text: &str) -> String {
-    let clean = capabilities_core::sanitize_text(text);
+    let clean = capabilities_core::strip_hidden(text);
     let mut out = String::new();
     for (at, ch) in clean.chars().enumerate() {
         if at == LINE_CHARS {

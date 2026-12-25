@@ -204,6 +204,12 @@ fn row(found: &Found, state: PluginState, roots: &Roots, session: &SessionSwitch
     entry
 }
 
+/// A plugin's words as a row shows them: what a reader would obey or would
+/// not see is marked, so that one command cannot read as another.
+fn marked(text: &str) -> String {
+    capabilities_core::mark_hostile(text).into_owned()
+}
+
 /// What `record` says the plugin was installed from, its folder hashing to
 /// `hash_now`. A folder that cannot be hashed counts as changed.
 pub(super) fn origin_row(record: &InstallRecord, hash_now: Option<&str>) -> OriginRow {
@@ -240,7 +246,7 @@ fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots, hash_n
     for refused in &plugin.hooks.refused {
         entry.refused.push(RefusedRow {
             point: refused.point.as_str().to_owned(),
-            reason: refused.reason.clone(),
+            reason: marked(&refused.reason),
             denies: is_gate(refused.point),
         });
     }
@@ -251,7 +257,7 @@ fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots, hash_n
             if !entry.refused.iter().any(|row| row.point == phase.as_str()) {
                 entry.refused.push(RefusedRow {
                     point: phase.as_str().to_owned(),
-                    reason: refusal.to_owned(),
+                    reason: marked(refusal),
                     denies: true,
                 });
             }
@@ -276,6 +282,14 @@ fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots, hash_n
         })
         .collect();
     entry.secrets = plugin.server_secrets();
+    // A key's label is the plugin's words too.
+    for secret in entry
+        .secrets
+        .iter_mut()
+        .flat_map(|server| &mut server.secrets)
+    {
+        secret.label = marked(&secret.label);
+    }
     entry.other_clients = plugin.other_namespaces.len();
     entry.notes = plugin
         .findings
@@ -286,17 +300,17 @@ fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots, hash_n
                 crate::plugin::Component::Hooks | crate::plugin::Component::Namespace
             )
         })
-        .map(|finding| format!("{}: {}", finding.rung.as_str(), finding.message))
+        .map(|finding| marked(&format!("{}: {}", finding.rung.as_str(), finding.message)))
         .collect();
     // A `tools` entry the loader refused is skipped alone, and says why.
     entry
         .notes
         .extend(plugin.hooks.refused_tools.iter().map(|refused| {
-            format!(
+            marked(&format!(
                 "{}: {}",
                 crate::plugin::Rung::Skipped.as_str(),
                 refused.words()
-            )
+            ))
         }));
 }
 
@@ -334,15 +348,15 @@ pub fn server_row(server: &PluginMcpServer, guarded: bool, outside: Option<&str>
                 starts.push_str(&shorten(arg));
             }
             ServerRow {
-                name: server.name.clone(),
-                starts,
+                name: marked(&server.name),
+                starts: marked(&starts),
                 guarded,
-                outside: outside.map(str::to_owned),
+                outside: outside.map(marked),
             }
         }
         PluginMcpTransport::Http { url, .. } => ServerRow {
-            name: server.name.clone(),
-            starts: url.clone(),
+            name: marked(&server.name),
+            starts: marked(url),
             guarded: false,
             outside: None,
         },
@@ -358,7 +372,7 @@ fn hook_row(
     let matcher = point.is_tool_hook().then(|| {
         match spec.matcher.as_ref().map(|matcher| matcher.source().trim()) {
             None | Some("" | "*") => "every tool".to_owned(),
-            Some(source) => source.to_owned(),
+            Some(source) => marked(source),
         }
     });
     HookRow {
@@ -367,7 +381,7 @@ fn hook_row(
         is_async: spec.is_async,
         timeout: spec.timeout,
         runs: spec.runs(),
-        status_message: spec.status_message.clone(),
+        status_message: spec.status_message.as_deref().map(marked),
         check: record.map_or(CheckState::NotChecked, |record| {
             record.state_of(point.as_str())
         }),
@@ -376,7 +390,7 @@ fn hook_row(
             .noted
             .iter()
             .filter(|note| note.point == point)
-            .map(|note| note.message.clone())
+            .map(|note| marked(&note.message))
             .collect(),
     }
 }

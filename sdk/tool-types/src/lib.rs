@@ -22,7 +22,7 @@ mod turn_markers;
 
 pub use code_fence::CodeFence;
 pub use external_content::{mark_external_content, EXTERNAL_CONTENT_NOTICE};
-pub use plain_text::{is_hostile, mark_hostile, sanitize_text};
+pub use plain_text::{is_hostile, mark_hostile, sanitize_text, strip_hidden};
 pub use read_summary::{is_listing, LISTING_WORD};
 pub use tool_golden::{check as check_golden, model_schema, render as render_golden, GoldenError};
 pub use tool_identity::{
