@@ -28,6 +28,7 @@ pub(crate) mod edit;
 pub(crate) mod jobs;
 pub(crate) mod near_file;
 pub(crate) mod read;
+pub(crate) mod redaction_marks;
 pub(crate) mod repo_map;
 pub(crate) mod result_paths;
 pub(crate) mod search_failure;
