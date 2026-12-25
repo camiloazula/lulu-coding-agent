@@ -17,10 +17,10 @@ use gpui_kit::{
     ParentElement as _, SharedString, Styled as _, TestSupportExt as _, WeakEntity, Window,
 };
 
+use super::answers::DrawnAnswer;
 use super::diff::{self, Edits};
 use super::frame::TranscriptFrame;
 use super::plan::{Opened, PlanRow};
-use super::prose::Linked;
 use super::scroller::{Scroller, ScrollerState};
 use super::{button, cards, keep_current, live, row_view, TranscriptState};
 use crate::pictures::{Picture, Pictures};
@@ -56,8 +56,9 @@ pub(in crate::views) struct RowPaint {
     pub(super) running: HashMap<String, u64>,
     /// The window's 80 ms tick: what turns the ring.
     pub(super) tick: u32,
-    /// Each answer's links (`TranscriptState::linked`).
-    pub(super) linked: Rc<HashMap<(usize, usize), (u64, Linked)>>,
+    /// Each answer's links, and a long one's view
+    /// (`TranscriptState::answers`).
+    pub(super) answers: Rc<HashMap<(usize, usize), DrawnAnswer>>,
     pub(super) edits: Rc<RefCell<Edits>>,
     /// What the session's tools wrote, from the io capability's record.
     pub(super) files_changed: usize,
@@ -218,7 +219,7 @@ impl TranscriptShown {
                 .flatten(),
             running,
             tick: session_view.ticker().tick(),
-            linked: session_view.transcript.linked.clone(),
+            answers: session_view.transcript.answers.clone(),
             edits: session_view.transcript.edits.clone(),
             files_changed: session_view.files_changed,
             pane_shown: session_view.pane.shown_key(),

@@ -13,6 +13,7 @@
 //! the turn rail's gutter (`rail::RailMetrics::gutter`) at the most, so no dot of
 //! the rail lands on a row's words, at every window width.
 
+mod answers;
 mod button;
 mod cards;
 mod diff;
@@ -27,6 +28,7 @@ mod transcript_shown;
 mod turn;
 
 use std::cell::RefCell;
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
@@ -39,6 +41,7 @@ use gpui_kit::{
     TestSupportExt as _, Window,
 };
 
+use self::answers::DrawnAnswer;
 pub(in crate::views) use self::button::{icon_button, open_in_editor, openable};
 pub(in crate::views) use self::cards::card_button::{pill, pill_off};
 use self::diff::Edits;
@@ -47,7 +50,6 @@ pub(in crate::views) use self::diff::{
 };
 use self::frame::TranscriptFrame;
 use self::plan::{Opened, PlanRow, RowId};
-use self::prose::Linked;
 pub use self::scroller::ScrollerState;
 use self::transcript_shown::RowPaint;
 pub(super) use self::transcript_shown::TranscriptShown;
@@ -70,11 +72,11 @@ pub struct TranscriptState {
     rows: Rc<Vec<PlanRow>>,
     opened: Rc<Opened>,
     edits: Rc<RefCell<Edits>>,
-    /// Each answer's text with its file spans made links, by turn and block,
-    /// for the stamp of the text it was made from: made once when the text
-    /// changes, never while drawing (it asks the file system).
-    linked: Rc<HashMap<(usize, usize), (u64, Linked)>>,
-    /// Files found to be files of the workspace, for `linked`.
+    /// Each answer, by turn and block, its text with its file spans made
+    /// links: made once when the text changes, never while drawing (it asks
+    /// the file system).
+    answers: Rc<HashMap<(usize, usize), DrawnAnswer>>,
+    /// Files found to be files of the workspace, for `answers`.
     known_files: HashSet<String>,
     /// The cards of the live area: the question, the `!cmd` runs, the aside.
     cards: cards::Cards,
@@ -110,7 +112,7 @@ impl TranscriptState {
             rows: Rc::new(Vec::new()),
             opened: Rc::new(Opened::default()),
             edits: Rc::new(RefCell::new(Edits::new())),
-            linked: Rc::new(HashMap::new()),
+            answers: Rc::new(HashMap::new()),
             known_files: HashSet::new(),
             cards: cards::Cards::new(cx),
             stale: true,
@@ -172,7 +174,7 @@ impl TranscriptState {
         self.frame = Rc::new(TranscriptFrame::default());
         self.opened = Rc::new(Opened::default());
         self.edits.borrow_mut().clear();
-        self.linked = Rc::new(HashMap::new());
+        self.answers = Rc::new(HashMap::new());
         self.cards.reset();
         self.stale = true;
         self.revision += 1;
@@ -222,7 +224,7 @@ impl TranscriptState {
         for turn in reveal.into_iter().chain(self.unfold.take()) {
             Rc::make_mut(&mut self.opened).reveal(&self.frame, turn);
         }
-        self.link_answers(workspace);
+        self.link_answers(workspace, cx);
         let rows = plan::plan(&self.frame, notices, &self.opened);
         let change = plan::change(&self.rows, &rows);
         self.rows = Rc::new(rows);
@@ -277,9 +279,9 @@ impl TranscriptState {
     }
 
     /// Make the links of every answer whose text changed since it was last
-    /// linked, in the turns that are drawn open.
-    fn link_answers(&mut self, workspace: &Path) {
-        let mut linked = (*self.linked).clone();
+    /// linked, in the turns that are drawn open, and give its view the text.
+    fn link_answers(&mut self, workspace: &Path, cx: &mut Context<SessionView>) {
+        let mut answers = (*self.answers).clone();
         let mut changed = false;
         let mut seen = HashSet::new();
         for (turn, kept) in self.frame.turns.iter().enumerate() {
@@ -293,23 +295,42 @@ impl TranscriptState {
                     continue;
                 }
                 seen.insert((turn, block));
-                if linked
+                if answers
                     .get(&(turn, block))
-                    .is_some_and(|(stamp, _)| *stamp == entry.stamp)
+                    .is_some_and(|answer| answer.stamp == entry.stamp)
                 {
                     continue;
                 }
                 let made = prose::linkify(text, workspace, &mut self.known_files);
-                linked.insert((turn, block), (entry.stamp, made));
+                match answers.entry((turn, block)) {
+                    Entry::Occupied(answer) => {
+                        answer
+                            .into_mut()
+                            .set_text(turn, block, entry.stamp, made, cx);
+                    }
+                    Entry::Vacant(place) => {
+                        place.insert(DrawnAnswer::new(turn, block, entry.stamp, made, cx));
+                    }
+                }
                 changed = true;
             }
         }
-        if linked.len() != seen.len() {
-            linked.retain(|key, _| seen.contains(key));
+        if answers.len() != seen.len() {
+            answers.retain(|key, _| seen.contains(key));
             changed = true;
         }
         if changed {
-            self.linked = Rc::new(linked);
+            self.answers = Rc::new(answers);
+        }
+    }
+
+    /// The answer at block `block` of turn `turn` was parsed: its row,
+    /// wherever it is now, is measured again, with the reader's place kept.
+    fn remeasure_answer(&self, turn: usize, block: usize, cx: &mut Context<SessionView>) {
+        let place = RowId::Block(turn, block);
+        if let Some(at) = self.rows.iter().position(|row| row.place == place) {
+            self.list
+                .update(cx, |list, cx| list.remeasure_items(at..at + 1, cx));
         }
     }
 
@@ -545,8 +566,8 @@ fn block_view(
         Block::Thinking { text, elapsed_ms } => {
             step::thought_row(paint, row_index, turn, at, text, *elapsed_ms)
         }
-        Block::Text { .. } => match paint.linked.get(&(turn, at)) {
-            Some((_, linked)) => prose::answer(paint, row_index, turn, at, linked),
+        Block::Text { .. } => match paint.answers.get(&(turn, at)) {
+            Some(answer) => prose::answer(paint, row_index, turn, at, answer),
             None => div().into_any_element(),
         },
         Block::ToolCall { .. } => match paint.frame.turns[turn].blocks[at].calls.first() {

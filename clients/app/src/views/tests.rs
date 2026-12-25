@@ -1,8 +1,10 @@
 //! The pins of the session's view: its tick, what it asks of your
 //! attention, the messages that wait behind a turn, the pane and the trace.
 //! Each opens the view alone in a window of gpui's test platform
-//! ([`session_of`]), on Linux as on macOS, and reads state, never bounds.
+//! ([`session_of`]), on Linux as on macOS, and reads state, or the bounds of
+//! what is drawn where its pin is of where things are.
 
+mod answer_scroll;
 mod attention;
 mod caret;
 mod composer;
