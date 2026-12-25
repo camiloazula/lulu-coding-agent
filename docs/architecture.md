@@ -431,6 +431,9 @@ rules are in [GUIDELINES.md](../GUIDELINES.md#errors).
 a hook. The secret shapes are the secrets guard's; `sdk/redaction` adds only a
 few wider ones (`supplements.rs`), since a scrub may over-redact where a gate
 must not over-ask. `capability-redaction` is config and `after_tool`.
+The JSON documents a text begins with are scrubbed string by string, and
+`edit` and `write` refuse to leave a file with more of a mark (`[redacted:…]`)
+than it holds.
 
 **File traversal** is `capabilities_core::workspace_fs`, so no tool follows a
 symlink out of the workspace. Its walks honour the root's ignore files (and

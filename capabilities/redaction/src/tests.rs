@@ -3,6 +3,7 @@
 use capabilities_core::{CapabilityContext, CapabilityKind, ToolResultHooks};
 
 use super::*;
+use crate::capability::HIDDEN_NOTE;
 
 fn fake_anthropic_key() -> String {
     [
@@ -48,10 +49,8 @@ fn default_config_lists_both_opt_in_passes_off() {
     assert_eq!(defaults["phone"], "false");
 }
 
-#[tokio::test]
-async fn after_tool_scrubs_the_result_in_place() {
-    let key = fake_anthropic_key();
-    let mut result = format!("found {key} in .env");
+async fn after_tool(result: &str) -> String {
+    let mut result = result.to_string();
     RedactionCapability {}
         .after_tool(
             &CapabilityContext::detached(),
@@ -60,6 +59,60 @@ async fn after_tool_scrubs_the_result_in_place() {
             &mut result,
         )
         .await;
+    result
+}
+
+#[tokio::test]
+async fn after_tool_scrubs_the_result_in_place() {
+    let key = fake_anthropic_key();
+    let result = after_tool(&format!("found {key} in .env")).await;
     assert!(!result.contains(&key), "{result}");
-    assert_eq!(result, "found [redacted:api_key] in .env");
+    assert_eq!(
+        result,
+        format!("found [redacted:api_key] in .env\n({HIDDEN_NOTE})")
+    );
+}
+
+/// The note rides in the envelope, whose code and data stay, and is not
+/// itself scrubbed by the passes that follow.
+#[tokio::test]
+async fn a_scrubbed_envelope_says_that_something_was_hidden() {
+    let envelope = serde_json::json!({
+        "code": "error",
+        "data": {"output": fake_anthropic_key()},
+        "error": "exit 1",
+    });
+    let mut result = after_tool(&envelope.to_string()).await;
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&result).expect("an envelope"),
+        serde_json::json!({
+            "code": "error",
+            "data": {"output": "[redacted:api_key]"},
+            "error": "exit 1",
+            "note": HIDDEN_NOTE,
+        })
+    );
+    let noted = result.clone();
+    assert_eq!(redaction::scrub_text(&mut result), 0);
+    assert_eq!(result, noted);
+    assert_eq!(redaction::find_marks(HIDDEN_NOTE).next(), None);
+}
+
+/// A note after an array leaves it no whole document: the request scrub still
+/// reads it as one, and leaves its source lines alone.
+#[tokio::test]
+async fn a_noted_array_stays_as_it_is_at_the_request_scrub() {
+    let source = "secrets::Rule::GenericSecret => true,\n379: api_key: Option<String>,";
+    let array = serde_json::json!([{"text": source}, {"text": fake_anthropic_key()}]);
+    let result = after_tool(&array.to_string()).await;
+    assert!(result.ends_with(&format!("]\n({HIDDEN_NOTE})")), "{result}");
+    let mut again = result.clone();
+    assert_eq!(redaction::scrub_text(&mut again), 0);
+    assert_eq!(again, result);
+}
+
+#[tokio::test]
+async fn a_result_with_nothing_hidden_has_no_note() {
+    let clean = r#"{"code":"ok","data":{"output":"done"}}"#;
+    assert_eq!(after_tool(clean).await, clean);
 }

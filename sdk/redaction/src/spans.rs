@@ -1,16 +1,20 @@
 //! The scrub of one string: what the secrets guard (`milo_guards::secrets`)
 //! finds, replaced by `[redacted:<rule>]`, where `<rule>` is the guard's own
-//! stable wire name (`api_key`, `cloud_key`, `generic_secret`).
+//! stable wire name (`api_key`, `cloud_key`, `generic_secret`). The JSON
+//! objects and arrays that begin a string are read string by string
+//! (`json.rs`), any other text as plain text.
 //!
 //! The table of shapes lives in the guard, with its masking and hostile-text
 //! tests; this module only decides which findings to scrub and replaces them.
 
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 use milo_guards::secrets::{find_high_entropy, find_spans, Rule, Span};
 use regex::Regex;
 
+use crate::marks::mark;
 use crate::supplements;
 
 /// Whether the entropy pass runs. OFF by default: over a coding agent's output
@@ -31,20 +35,148 @@ pub(super) static PHONE_ON: AtomicBool = AtomicBool::new(false);
 /// out of this pass, which is what 4.0 needed a hex check for.
 const ENTROPY_BITS: f64 = 4.0;
 
+/// How many strings deep a JSON document is still read as one; a text nested
+/// further is read as plain text. An escape written as `\u005c` grows by a few
+/// bytes a level, so the size of a text does not bound its depth.
+const MAX_NESTING: u8 = 8;
+
+/// What a scrub took out, across a text and every string inside it.
+#[derive(Default)]
+pub(super) struct Matched {
+    rules: Vec<Rule>,
+    learned: bool,
+}
+
+impl Matched {
+    pub(super) fn add(&mut self, rule: Rule) {
+        if !self.rules.contains(&rule) {
+            self.rules.push(rule);
+        }
+    }
+
+    pub(super) fn merge(&mut self, other: Self) {
+        self.learned |= other.learned;
+        for rule in other.rules {
+            self.add(rule);
+        }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        !self.learned && self.rules.is_empty()
+    }
+
+    /// The number of rules that matched, the learned secrets counted as one.
+    fn count(&self) -> u32 {
+        u32::try_from(self.rules.len())
+            .unwrap_or(u32::MAX)
+            .saturating_add(u32::from(self.learned))
+    }
+}
+
 /// Scrub every finding of the guard (and, when switched on, the entropy pass)
 /// in `text`, in place. Returns the number of rules that matched, for logging.
 ///
 /// Fail-safe: a secret the guard cannot read is not found, and what it finds is
 /// replaced in whole, so no byte of a found secret stays in the text.
 pub(super) fn redact(text: &mut String) -> u32 {
+    let mut matched = Matched::default();
+    scrub(text, &mut matched, 0);
+    matched.count()
+}
+
+/// [`redact`] for a text `nesting` JSON strings deep, adding what it took out
+/// to `matched`.
+pub(super) fn scrub(text: &mut String, matched: &mut Matched, nesting: u8) {
     // A value lulu handed a server first: it is known exactly, whatever its
     // shape, and the guard then reads text that no longer holds it.
-    let learned = u32::from(crate::learned::scrub(text));
-    let phone_on = PHONE_ON.load(Ordering::Relaxed);
-    let mut spans: Vec<Span> = find_spans(text)
+    matched.learned |= crate::learned::scrub(text);
+    if nesting >= MAX_NESTING || !crate::json::scrub(text, matched, nesting) {
+        scrub_plain(text, matched);
+    }
+}
+
+/// Scrub `text` as plain text: as one string, whatever it holds.
+pub(super) fn scrub_plain(text: &mut String, matched: &mut Matched) {
+    let spans = findings(text);
+    replace(text, &spans, matched);
+}
+
+/// Scrub the shaped secrets that can lie across the strings of a document, or
+/// need the key beside their string: a private key split over lines or array
+/// items, and a cloud key, API key or registry login the guard knows by what
+/// is written around it. For a text that is then read string by string.
+///
+/// A span of the last three that may reach outside one string is left to that
+/// reading: its mark would break the document. Returns whether it took any out.
+pub(super) fn scrub_across_strings(text: &mut String, matched: &mut Matched) -> bool {
+    let mut spans = find_spans(text);
+    for span in &mut spans {
+        // A password before a key that runs on into it is one span with the
+        // key: it begins at the key here, and the password is its string's.
+        if span.rule == Rule::PrivateKey {
+            span.start += text[span.start..span.end].find("----").unwrap_or(0);
+        }
+    }
+    spans.retain(|span| match span.rule {
+        Rule::PrivateKey => true,
+        Rule::CloudKey | Rule::ApiKey | Rule::BasicAuth => {
+            is_within_a_string(&text[span.start..span.end]) && is_scrubbed(text, span)
+        }
+        Rule::ConnectionString
+        | Rule::UrlCredentials
+        | Rule::Jwt
+        | Rule::BearerToken
+        | Rule::GenericSecret
+        | Rule::CreditCard
+        | Rule::GovernmentId
+        | Rule::Email
+        | Rule::Phone
+        | Rule::PublicIp => false,
+    });
+    replace(text, &spans, matched);
+    !spans.is_empty()
+}
+
+/// Whether `found`, a part of a document's text, lies inside one string: it
+/// holds no quote, no escape, nothing that stands between values, and more
+/// than a bare number does.
+fn is_within_a_string(found: &str) -> bool {
+    let leaves =
+        |ch: char| matches!(ch, '"' | '\\' | ',' | '[' | ']' | '{' | '}') || ch.is_whitespace();
+    !found.contains(leaves)
+        && found
+            .bytes()
+            .any(|byte| !matches!(byte, b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E'))
+}
+
+/// The characters that show nothing and that the guard reads past.
+const INVISIBLE: [char; 8] = [
+    '\u{200b}', '\u{200c}', '\u{200d}', '\u{2060}', '\u{feff}', '\u{ad}', '\u{34f}', '\u{180e}',
+];
+
+/// The rule of the secret that is `assignment[value]`, invisible characters
+/// around it aside, where `assignment` is a key and its value as written
+/// (`"password": "…"`). A secret that is only a part of the value does not
+/// count: a key such as `text` would hand the whole of a long value to the
+/// mark.
+pub(super) fn named_secret(assignment: &str, value: &Range<usize>) -> Option<Rule> {
+    let invisible = |rest: &str| rest.chars().all(|ch| INVISIBLE.contains(&ch));
+    find_spans(assignment)
         .into_iter()
-        .filter(|span| (phone_on || span.rule != Rule::Phone) && !stays_readable(text, span))
-        .collect();
+        .find(|span| {
+            span.start >= value.start
+                && span.end <= value.end
+                && invisible(&assignment[value.start..span.start])
+                && invisible(&assignment[span.end..value.end])
+                && is_scrubbed(assignment, span)
+        })
+        .map(|span| span.rule)
+}
+
+/// What the scrub takes out of a plain text, in order and apart.
+fn findings(text: &str) -> Vec<Span> {
+    let mut spans = find_spans(text);
+    spans.retain(|span| is_scrubbed(text, span));
     let mut guessed = supplements::find(text);
     if ENTROPY_ON.load(Ordering::Relaxed) {
         guessed.extend(find_high_entropy(text, ENTROPY_BITS));
@@ -52,27 +184,29 @@ pub(super) fn redact(text: &mut String) -> u32 {
     if !guessed.is_empty() {
         spans = merge(spans, guessed);
     }
+    spans
+}
+
+/// Whether the scrub takes out what the guard found at `span`.
+fn is_scrubbed(text: &str, span: &Span) -> bool {
+    (PHONE_ON.load(Ordering::Relaxed) || span.rule != Rule::Phone) && !stays_readable(text, span)
+}
+
+/// Put each span's mark where it was.
+fn replace(text: &mut String, spans: &[Span], matched: &mut Matched) {
     if spans.is_empty() {
-        return learned;
+        return;
     }
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
-    let mut rules: Vec<Rule> = Vec::new();
-    for span in &spans {
+    for span in spans {
         out.push_str(&text[last..span.start]);
-        out.push_str("[redacted:");
-        out.push_str(span.rule.name());
-        out.push(']');
+        out.push_str(&mark(span.rule.name()));
         last = span.end;
-        if !rules.contains(&span.rule) {
-            rules.push(span.rule);
-        }
+        matched.add(span.rule);
     }
     out.push_str(&text[last..]);
     *text = out;
-    u32::try_from(rules.len())
-        .unwrap_or(u32::MAX)
-        .saturating_add(learned)
 }
 
 /// The guard's spans and the guessed ones (the supplements' and the entropy

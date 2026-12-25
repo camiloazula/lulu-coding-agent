@@ -7,8 +7,8 @@
 //!
 //! - the config (`entropy`, `phone`), seeded into the engine at boot;
 //! - the `after_tool` hook, which scrubs a tool result before it enters
-//!   context and history (registered before `grounding`, so grounding reads
-//!   the scrubbed text).
+//!   context and history, and notes in the result that something was hidden
+//!   (registered before `grounding`, so grounding reads the scrubbed text).
 
 mod capability;
 
