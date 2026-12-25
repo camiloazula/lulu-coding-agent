@@ -88,13 +88,15 @@ fn gate(locks: &Path, parent: &Path) -> io::Result<File> {
 
 /// A folder only its owner reads, on Unix.
 fn create_private_dir(dir: &Path) -> io::Result<()> {
-    let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt as _;
-        builder.mode(0o700);
+        std::fs::DirBuilder::new().mode(0o700).create(dir)
     }
-    builder.create(dir)
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir(dir)
+    }
 }
 
 /// A folder an install works in, locked while this lives and removed when it
