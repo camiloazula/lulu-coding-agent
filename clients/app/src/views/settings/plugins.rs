@@ -26,6 +26,8 @@
 //! folder). An opened plugin
 //! in a plugin folder lulu may remove has **Uninstall** beside its switch,
 //! which removes it at once; a typed `/plugins remove` asks on the row first.
+//! **Trust** lists on the row what would be pinned and asks: **Trust** or
+//! **Keep asking**.
 //! Under **From the registry**, the plugins the registry lists that are not
 //! installed, each with **Install**.
 //!
@@ -59,7 +61,9 @@ use std::sync::Arc;
 
 use gpui_kit::{Bounds, Context, Global, Pixels};
 use lulu_sdk::capabilities::plugins::install;
-use lulu_sdk::capabilities::plugins::ops::{self, Command, Place, PluginFormNext, Removal};
+use lulu_sdk::capabilities::plugins::ops::{
+    self, Command, Place, PluginFormNext, Removal, TrustAsk,
+};
 use lulu_sdk::capabilities::plugins::registry::Index;
 use lulu_sdk::capabilities::plugins::sheet::{GLOBAL_GROUP, PROJECT_GROUP, REGISTRY_GROUP};
 use lulu_sdk::capabilities::plugins::{PluginsConfigExt as _, Roots, Scope, DEFAULT_REGISTRY};
@@ -92,6 +96,8 @@ pub const NEW_KEY: &str = "s.plugin-new";
 const WHERE_ID: &str = "plugin-where";
 /// A line of an install's report.
 const REPORT_ID: &str = "plugin-report";
+/// A line of what a trust would pin.
+const TRUST_LINE_ID: &str = "plugin-trust-line";
 /// A line of an install's plan.
 const PLAN_LINE_ID: &str = "plugin-plan-line";
 /// A hook line, a refused entry or a loader finding under a plugin's row.
@@ -175,6 +181,8 @@ enum Report {
 pub struct PluginsPageState {
     /// The removal being asked on its plugin's row: the plugin by its folder.
     removing: Option<Removal>,
+    /// The trust being asked on its plugin's row, with what it would pin.
+    trusting: Option<TrustAsk>,
     /// What the page lists, as last read.
     found: Rc<FoundPlugins>,
     /// What the page lists was read since anything changed it; until then
@@ -207,27 +215,28 @@ impl PluginsPageState {
         self.fresh = false;
     }
 
-    /// The removal being asked and the install's plan go unanswered: another
-    /// session came to the front.
+    /// The questions being asked and the install's plan go unanswered:
+    /// another session came to the front.
     pub(super) fn withdraw(&mut self) {
         self.removing = None;
-        self.installing.cancel();
+        self.leave();
     }
 
     /// The page is left, or its sheet closes: a plan shown goes with it, and
-    /// what it fetched.
+    /// what it fetched, and so does a trust question.
     pub(super) fn leave(&mut self) {
         self.installing.cancel();
+        self.trusting = None;
     }
 
-    /// `esc` on the page: the Add plugin menu goes, else an install's plan or
-    /// a removal being asked; `true` when one went.
+    /// `esc` on the page: the Add plugin menu goes, else an install's plan, a
+    /// removal or a trust being asked; `true` when one went.
     pub(super) fn dismiss(&mut self) -> bool {
         if self.menu {
             self.menu = false;
             return true;
         }
-        self.installing.cancel() || self.removing.take().is_some()
+        self.installing.cancel() || self.removing.take().is_some() || self.trusting.take().is_some()
     }
 
     /// Where the panels make a plugin. A plan the Add panel showed was for the
@@ -344,21 +353,27 @@ impl SettingsSheet {
         self.plugins_run(command, cx);
     }
 
+    /// `act` where the page's forms act: the session in front.
+    fn at_the_place(
+        &self,
+        cx: &gpui_kit::App,
+        act: impl FnOnce(&Place<'_>) -> PluginFormNext,
+    ) -> PluginFormNext {
+        let (config, at) = (self.backend.saver.config(), self.skills_at(cx));
+        act(&Place {
+            config: &config,
+            home: agent::StorageDirs::lulu_home(),
+            profile: at.profile,
+            workspace_dirs: &at.folders,
+            skill_names: Some(&capability_skills::skill_names),
+        })
+    }
+
     fn plugins_run(&mut self, command: Command, cx: &mut Context<Self>) {
         if self.refuse_while_busy(cx) {
             return;
         }
-        let (config, at) = (self.backend.saver.config(), self.skills_at(cx));
-        let step = ops::run(
-            command,
-            &Place {
-                config: &config,
-                home: agent::StorageDirs::lulu_home(),
-                profile: at.profile,
-                workspace_dirs: &at.folders,
-                skill_names: Some(&capability_skills::skill_names),
-            },
-        );
+        let step = self.at_the_place(cx, |place| ops::run(command, place));
         self.plugins_follow(step, cx);
     }
 
@@ -369,19 +384,9 @@ impl SettingsSheet {
         if self.refuse_while_busy(cx) {
             return;
         }
-        let (config, at) = (self.backend.saver.config(), self.skills_at(cx));
-        let step = ops::run(
-            command,
-            &Place {
-                config: &config,
-                home: agent::StorageDirs::lulu_home(),
-                profile: at.profile,
-                workspace_dirs: &at.folders,
-                skill_names: Some(&capability_skills::skill_names),
-            },
-        );
-        match step {
+        match self.at_the_place(cx, |place| ops::run(command, place)) {
             PluginFormNext::Ask(removal) => {
+                self.plugins.trusting = None;
                 self.plugins.removing = Some(removal);
                 self.confirm_plugin_removal(cx);
             }
@@ -397,20 +402,36 @@ impl SettingsSheet {
         if self.refuse_while_busy(cx) {
             return;
         }
-        let (config, at) = (self.backend.saver.config(), self.skills_at(cx));
-        let step = removal.confirm(&Place {
-            config: &config,
-            home: agent::StorageDirs::lulu_home(),
-            profile: at.profile,
-            workspace_dirs: &at.folders,
-            skill_names: Some(&capability_skills::skill_names),
-        });
+        let step = self.at_the_place(cx, |place| removal.confirm(place));
         self.plugins_follow(step, cx);
     }
 
+    /// The trust asked on a row was answered Trust: what was listed is
+    /// pinned, if the folder still holds it.
+    fn confirm_plugin_trust(&mut self, cx: &mut Context<Self>) {
+        let Some(ask) = self.plugins.trusting.take() else {
+            return;
+        };
+        if self.refuse_while_busy(cx) {
+            return;
+        }
+        let step = self.at_the_place(cx, |place| ask.confirm(place));
+        self.plugins_follow(step, cx);
+    }
+
+    /// Open the row of the plugin in `dir` and bring it into view, for the
+    /// question asked on it.
+    fn plugins_show_row(&mut self, dir: &std::path::Path, cx: &mut Context<Self>) {
+        let found = self.plugins_found(cx);
+        if let Some(row) = found.entries.iter().position(|entry| entry.dir == dir) {
+            self.aim = Some(kit::SearchAim::new((PLUGIN_ID, row).into()));
+        }
+        self.plugins.open.insert(dir.to_path_buf());
+        cx.notify();
+    }
+
     /// Do what the plugins capability says comes next: write and reload, ask
-    /// on the plugin's row (opened and brought into view), or say why nothing
-    /// was done.
+    /// on the plugin's row, or say why nothing was done.
     fn plugins_follow(&mut self, step: PluginFormNext, cx: &mut Context<Self>) {
         match step {
             PluginFormNext::Open(_) => {}
@@ -427,18 +448,16 @@ impl SettingsSheet {
                 self.status = None;
                 self.saved(Some(saved.words), Vec::new(), cx);
             }
+            // One question at a time.
             PluginFormNext::Ask(removal) => {
-                let found = self.plugins_found(cx);
-                if let Some(row) = found
-                    .entries
-                    .iter()
-                    .position(|entry| entry.dir == removal.dir)
-                {
-                    self.aim = Some(kit::SearchAim::new((PLUGIN_ID, row).into()));
-                }
-                self.plugins.open.insert(removal.dir.clone());
+                self.plugins_show_row(&removal.dir, cx);
+                self.plugins.trusting = None;
                 self.plugins.removing = Some(removal);
-                cx.notify();
+            }
+            PluginFormNext::AskTrust(ask) => {
+                self.plugins_show_row(&ask.dir, cx);
+                self.plugins.removing = None;
+                self.plugins.trusting = Some(ask);
             }
             PluginFormNext::Refuse(words) => self.say(Tone::Err, words, cx),
         }

@@ -67,6 +67,7 @@ impl Fx {
             data_root: home.join("plugins").join("data"),
             checks_root: home.join("plugin-checks"),
             installs_root: home.join("plugin-installs"),
+            trust_root: home.join("plugin-trust"),
         };
         Self {
             _tmp: tmp,

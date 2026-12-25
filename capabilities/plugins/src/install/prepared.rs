@@ -318,6 +318,7 @@ async fn stage(request: PrepareRequest<'_>, staging: &Path) -> Result<StagedCopy
         data_root: roots.data_root.clone(),
         checks_root: roots.checks_root.clone(),
         installs_root: roots.installs_root.clone(),
+        trust_root: roots.trust_root.clone(),
     };
     Ok(StagedCopy {
         folder,
@@ -486,7 +487,7 @@ impl Installation {
 
 /// The parts of `plugin` that are off, or a gate that denies every call: the
 /// listing leaves them out, and a person should know they were there.
-fn parts_off(plugin: &Plugin) -> impl Iterator<Item = String> + '_ {
+pub(crate) fn parts_off(plugin: &Plugin) -> impl Iterator<Item = String> + '_ {
     plugin
         .findings
         .iter()

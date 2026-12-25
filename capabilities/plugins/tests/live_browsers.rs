@@ -210,6 +210,7 @@ async fn install_both(registry: &Path, home: &TempDir) {
         data_root: home.path().join("plugins").join("data"),
         checks_root: home.path().join("plugin-checks"),
         installs_root: home.path().join("plugin-installs"),
+        trust_root: home.path().join("plugin-trust"),
     };
     for plugin in PLUGINS {
         let report = agreed::install(install::PrepareRequest {

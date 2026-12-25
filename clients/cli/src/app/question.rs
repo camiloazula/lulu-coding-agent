@@ -205,8 +205,8 @@ fn rows_of(preview: &Preview) -> usize {
     }
 }
 
-/// A destructive action waiting on a confirmation (`enter delete ·
-/// esc keep`).
+/// An action waiting on a confirmation: a destructive one (`enter delete ·
+/// esc keep`), or a trust (`enter trust · esc keep asking`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Confirmation {
     /// `Delete session 3fa2c1`: asked with `?`.
@@ -233,6 +233,9 @@ pub(crate) enum Confirmed {
     /// Remove the plugin the question named, by its name and its folder, from
     /// a plugin root (`/plugins remove`).
     RemovePlugin(lulu_sdk::capabilities::plugins::ops::Removal),
+    /// Trust the project plugin that was listed, as it was listed
+    /// (`/plugins trust`).
+    TrustPlugin(lulu_sdk::capabilities::plugins::ops::TrustAsk),
 }
 
 #[cfg(test)]

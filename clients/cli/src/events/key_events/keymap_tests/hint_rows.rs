@@ -186,7 +186,7 @@ fn a_confirmation_is_answered_by_enter_or_esc() {
     assert!(app.confirmation.is_some());
     assert!(matches!(
         press(&mut app, KeyCode::Enter),
-        KeyAction::Confirm(crate::app::question::Confirmed::DeleteSession(id)) if id == "3fa2c1"
+        KeyAction::Confirm(Confirmed::DeleteSession(id)) if id == "3fa2c1"
     ));
     assert!(app.confirmation.is_none());
 

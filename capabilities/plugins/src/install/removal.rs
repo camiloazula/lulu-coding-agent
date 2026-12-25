@@ -30,7 +30,7 @@ impl Pending {
         match ops::run(ops::Command::Remove(name.to_owned()), place) {
             PluginFormNext::Ask(removal) => Ok(Self { removal }),
             PluginFormNext::Refuse(words) => Err(InstallError::Refused(words)),
-            PluginFormNext::Open(_) | PluginFormNext::Save(_) => {
+            PluginFormNext::Open(_) | PluginFormNext::Save(_) | PluginFormNext::AskTrust(_) => {
                 Err(InstallError::Refused(ops::unknown(name)))
             }
         }
@@ -68,7 +68,7 @@ impl Pending {
         let saved = match self.removal.confirm(place) {
             PluginFormNext::Save(saved) => saved,
             PluginFormNext::Refuse(words) => return Err(InstallError::Refused(words)),
-            PluginFormNext::Ask(_) | PluginFormNext::Open(_) => {
+            PluginFormNext::Ask(_) | PluginFormNext::AskTrust(_) | PluginFormNext::Open(_) => {
                 return Err(InstallError::Changed);
             }
         };

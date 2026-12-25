@@ -1,6 +1,8 @@
 //! The screens drawn from a sheet or a scene of more than a line: one
 //! function a screen, each what its arm of `Screen::draw` was.
 
+use lulu_sdk::capabilities::plugins::ops::{self, Place, PluginFormNext};
+
 use super::*;
 
 /// The welcome block on a new session.
@@ -107,6 +109,26 @@ pub(super) fn plugins(size: Size) -> (Buffer, Option<Position>) {
     let mut page = crate::panels::PluginsSheet::new(&cfg, agent::config::Profile::Off, dirs);
     SheetOwner::sheet_mut(&mut page).set_focus("project:shell-guard");
     app.panel = crate::panels::ActivePanel::Plugins(page);
+    terminal(&mut app, Vec::new(), size)
+}
+
+/// `/plugins trust shell-guard` after a turn.
+pub(super) fn trust_question(size: Size) -> (Buffer, Option<Position>) {
+    let workspace = tempfile::tempdir().unwrap();
+    let cfg = crate::panels::plugins::testing::fixtures::three_plugins(workspace.path());
+    let dirs = [workspace.path().to_path_buf()];
+    let place = Place {
+        config: &cfg,
+        home: agent::StorageDirs::lulu_home(),
+        profile: agent::config::Profile::Off,
+        workspace_dirs: &dirs,
+        skill_names: None,
+    };
+    let PluginFormNext::AskTrust(ask) = ops::run(ops::parse("trust shell-guard"), &place) else {
+        panic!("an untrusted project plugin is asked about");
+    };
+    let mut app = after_a_turn(cfg);
+    crate::slash::plugins_command::ask_to_trust(&mut app, ask);
     terminal(&mut app, Vec::new(), size)
 }
 

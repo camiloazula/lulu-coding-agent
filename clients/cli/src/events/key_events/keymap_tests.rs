@@ -63,7 +63,7 @@ fn confirm(app: &mut App) {
     app.confirmation = Some(crate::app::Confirmation {
         question: "Delete session 3fa2c1".to_string(),
         detail: "Turns end early".to_string(),
-        action: crate::app::question::Confirmed::DeleteSession("3fa2c1".to_string()),
+        action: Confirmed::DeleteSession("3fa2c1".to_string()),
     });
 }
 

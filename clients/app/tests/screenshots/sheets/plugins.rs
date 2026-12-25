@@ -87,9 +87,8 @@ pub(super) fn plugins_are_managed_in_settings(mut cx: HeadlessAppContext) {
         .iter()
         .all(|entry| entry.state == PluginState::Untrusted));
 
-    // Trust pins redact-paths (the first), and the row reads Untrust.
-    click(&mut cx, ("plugin-trust", 0));
-    assert_eq!(rig.saver.config().plugins_trusted_pins().len(), 1);
+    // redact-paths (the first) is trusted, and the row reads Untrust.
+    trust_the_first_plugin(&mut cx, &rig);
     assert_eq!(rows()[0].state, PluginState::On);
 
     // The switch turns it off in the config, which every frontend reads.
@@ -148,6 +147,18 @@ pub(super) fn plugins_are_managed_in_settings(mut cx: HeadlessAppContext) {
     );
     // Leave the Lulu home with no plugin: the flows after this one read it.
     plugins_home();
+}
+
+/// Trust lists the first plugin on its row and asks: a yes pins it.
+fn trust_the_first_plugin(cx: &mut HeadlessAppContext, rig: &Rig) {
+    use lulu_sdk::capabilities::plugins::PluginsConfigExt as _;
+
+    press_on(cx, rig, ("plugin-trust", 0_usize).into());
+    let asks = shows(cx, rig, ("plugin-trust-question", 0_usize).into());
+    assert!(asks, "it asks");
+    assert!(rig.saver.config().plugins_trusted_pins().is_empty());
+    press_on(cx, rig, ("plugin-trust-yes", 0_usize).into());
+    assert_eq!(rig.saver.config().plugins_trusted_pins().len(), 1);
 }
 
 /// A crowded Plugins page keeps each plugin's lines apart: a dozen plugins

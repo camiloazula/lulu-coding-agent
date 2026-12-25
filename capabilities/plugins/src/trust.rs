@@ -15,6 +15,9 @@ use sha2::{Digest, Sha256};
 
 use crate::plugin::{Discovered, Found, Scope};
 
+mod listing;
+pub(crate) use listing::TrustedListing;
+
 /// The most entries a folder may hold and still be hashed.
 pub(crate) const MAX_HASHED_ENTRIES: usize = 20_000;
 /// The most bytes of file content a folder may hold and still be hashed.

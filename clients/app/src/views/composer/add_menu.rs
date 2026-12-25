@@ -534,7 +534,8 @@ impl SessionView {
                     }
                     plugins::ops::PluginFormNext::Refuse(words) => Switched::Refused(words),
                     plugins::ops::PluginFormNext::Open(_)
-                    | plugins::ops::PluginFormNext::Ask(_) => Switched::Nothing,
+                    | plugins::ops::PluginFormNext::Ask(_)
+                    | plugins::ops::PluginFormNext::AskTrust(_) => Switched::Nothing,
                 }
             }
             Submenu::Skills => {

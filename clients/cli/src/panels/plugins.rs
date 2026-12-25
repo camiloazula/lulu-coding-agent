@@ -141,6 +141,7 @@ impl PluginsSheet {
                 let step = removal.confirm(&self.place(cfg));
                 self.follow(step, cfg, global_cfg, writer)
             }
+            PluginFormNext::AskTrust(ask) => PanelAction::PluginsAskTrust(Box::new(ask)),
             PluginFormNext::Refuse(words) => PanelAction::Message(words),
             PluginFormNext::Open(_) => PanelAction::None,
         }

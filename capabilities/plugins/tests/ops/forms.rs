@@ -2,7 +2,7 @@
 
 use super::*;
 
-fn refused(step: PluginFormNext) -> String {
+pub(super) fn refused(step: PluginFormNext) -> String {
     let PluginFormNext::Refuse(words) = step else {
         panic!("expected a refusal, got {step:?}");
     };
@@ -140,7 +140,7 @@ fn trust_and_untrust_pin_and_unpin_a_project_plugin_and_its_skills_follow() {
     let mut cfg = config();
     assert_eq!(fixture.state(&cfg, "proj"), PluginState::Untrusted);
 
-    let trusted = saved(fixture.run(trust("proj", true), &cfg), &mut cfg);
+    let trusted = fixture.trusted("proj", &mut cfg);
     assert_eq!(
         trusted.changes,
         [Change::Pin {
@@ -277,7 +277,7 @@ fn remove_asks_first_deletes_the_folder_and_keeps_the_data() {
     let fixture = Fx::new();
     let dir = fixture.skill_plugin(true, "proj");
     let mut cfg = config();
-    saved(fixture.run(trust("proj", true), &cfg), &mut cfg);
+    fixture.trusted("proj", &mut cfg);
     saved(fixture.run(switch("proj", false), &cfg), &mut cfg);
     saved(fixture.run(switch("proj", true), &cfg), &mut cfg);
     std::fs::create_dir_all(fixture.data("proj")).unwrap();

@@ -33,10 +33,12 @@ pub use list_lines::{find_plugin, list_lines};
 pub use parts_listing::{
     FileChanges, FileDigests, HookPart, OutsidePart, PartsListing, ServerPart,
 };
+pub(crate) use plan::outside_sentence;
 pub use plan::{
     Before, Consent, ConsentFlags, InstallPlan, PlanChanges, PlanKind, PlanLine, PlanRelease,
     PlanSandbox,
 };
+pub(crate) use prepared::parts_off;
 pub use prepared::{prepare, PrepareRequest, Prepared};
 pub use record::{InstallRecord, Origin};
 pub use removal::{apply_removal_changes, Pending, Removed};

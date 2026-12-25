@@ -290,22 +290,7 @@ impl InstallPlan {
                 format!("Replace {name} {} with {new_or_none}?", old(before))
             }
         };
-        match self.outside_servers().as_slice() {
-            [] => {}
-            [server] => {
-                let _ = write!(
-                    question,
-                    " Its server {server} runs outside the OS sandbox."
-                );
-            }
-            servers => {
-                let servers = servers.join(", ");
-                let _ = write!(
-                    question,
-                    " Its servers {servers} run outside the OS sandbox."
-                );
-            }
-        }
+        question.push_str(&outside_sentence(&self.outside_servers()));
         if self.scope == Scope::Global && !self.parts.hooks.is_empty() {
             question.push_str(" Its hooks run once now, to check them.");
         }
@@ -392,6 +377,19 @@ impl InstallPlan {
             });
         }
         lines
+    }
+}
+
+/// What a question says of the servers that run outside the OS sandbox, after
+/// its first sentence; nothing when there is none.
+pub(crate) fn outside_sentence(servers: &[String]) -> String {
+    match servers {
+        [] => String::new(),
+        [server] => format!(" Its server {server} runs outside the OS sandbox."),
+        servers => format!(
+            " Its servers {} run outside the OS sandbox.",
+            servers.join(", ")
+        ),
     }
 }
 

@@ -326,6 +326,14 @@ impl Keymap {
         }
     }
 
+    /// The confirmation before a trust: `enter trust · esc keep asking`,
+    /// `esc` as [`Self::confirmation`] takes it.
+    pub(crate) fn trust_confirmation(esc: Action) -> Self {
+        let mut keymap = Self::confirmation(esc);
+        keymap.bindings[0] = Binding::new(&[Key::ENTER], Action::Trust);
+        keymap
+    }
+
     /// A sheet showing a list: `bindings` are what it answers to.
     pub(crate) fn sheet(bindings: Vec<Binding>) -> Self {
         Self {

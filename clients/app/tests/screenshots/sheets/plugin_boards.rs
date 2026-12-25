@@ -49,7 +49,11 @@ pub(crate) fn plugins_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
             workspace_dirs: std::slice::from_ref(&folder),
             skill_names: None,
         };
-        let PluginFormNext::Save(saved) = ops::run(command, &place) else {
+        let step = match ops::run(command, &place) {
+            PluginFormNext::AskTrust(ask) => ask.confirm(&place),
+            step => step,
+        };
+        let PluginFormNext::Save(saved) = step else {
             panic!("the board's change is saved");
         };
         rig.saver.with_docs(|cfg, global, writer| {

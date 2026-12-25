@@ -9,7 +9,7 @@ fn a_changed_hook_file_flips_a_trusted_project_plugin_to_untrusted_on_reload() {
     let fixture = Fx::new();
     let dir = fixture.full_plugin(true, "proj");
     let mut cfg = config();
-    saved(fixture.run(trust("proj", true), &cfg), &mut cfg);
+    fixture.trusted("proj", &mut cfg);
     fixture.plugins.bind_resources(
         &capabilities_core::CapabilityResources::new(None)
             .with_workspace_dirs(fixture.dirs.clone()),
@@ -55,7 +55,7 @@ fn a_changed_hook_file_flips_a_trusted_project_plugin_to_untrusted_on_reload() {
     );
 
     // Trusting it again pins the new content.
-    saved(fixture.run(trust("proj", true), &cfg), &mut cfg);
+    fixture.trusted("proj", &mut cfg);
     assert_eq!(fixture.state(&cfg, "proj"), PluginState::On);
 }
 
@@ -143,7 +143,7 @@ async fn trust_and_untrust_reach_the_hooks_the_skills_and_the_servers_in_one_ste
     assert!(fixture.skill_names(&bundle).is_empty());
     assert!(fixture.server_tools().is_empty());
 
-    saved(fixture.run(trust("proj", true), &cfg), &mut cfg);
+    fixture.trusted("proj", &mut cfg);
     let bundle = fixture.build(&cfg);
     fixture.settled();
     assert!(matches!(

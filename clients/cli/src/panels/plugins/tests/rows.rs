@@ -120,31 +120,26 @@ fn enter_turns_a_plugin_off_and_on_in_the_capabilitys_words() {
     assert_eq!(open.cfg.plugins_off().len(), 1, "turn-log stays off");
 }
 
-/// The trust action pins an untrusted project plugin and takes the pin
-/// from a trusted one; the switch is apart from it.
+/// The trust action of an untrusted project plugin asks, listing what it
+/// would pin, and pins nothing before the answer.
 #[test]
-fn the_trust_action_pins_and_unpins() {
+fn the_trust_action_asks_before_it_pins() {
     let mut open = Open::new();
     assert_eq!(open.cfg.plugins_trusted_pins().len(), 2);
     open.panel.sheet.set_focus("trust:project:shell-guard");
-    let action = open.press(KeyCode::Enter);
-    assert!(
-        matches!(&action, PanelAction::PluginsRefresh(words)
-            if words.starts_with("Trusted plugin shell-guard")),
-        "{action:?}"
-    );
-    assert_eq!(open.cfg.plugins_trusted_pins().len(), 3);
+    let PanelAction::PluginsAskTrust(ask) = open.press(KeyCode::Enter) else {
+        panic!("the trust action asks");
+    };
+    assert_eq!(ask.name, "shell-guard");
+    assert!(ask.question.starts_with("Trust plugin shell-guard?"));
     assert_eq!(
-        open.row("project:shell-guard").detail,
-        "Trusted: loads without asking · .lulu/plugins"
+        ask.lines[0].text,
+        "shell-guard, a project plugin in .lulu/plugins/shell-guard"
     );
-    assert!(
-        open.panel
-            .sheet
-            .rows()
-            .iter()
-            .all(|row| row.id != "trust:project:shell-guard"),
-        "a trusted plugin is not asked for trust again"
+    assert_eq!(
+        open.cfg.plugins_trusted_pins().len(),
+        2,
+        "nothing is pinned before the answer"
     );
 }
 

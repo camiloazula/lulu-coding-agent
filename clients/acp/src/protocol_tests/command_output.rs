@@ -188,9 +188,11 @@ async fn skills_remove_deletes_a_lulu_skill_once_the_editor_answers_remove() {
 /// refused in words.
 #[tokio::test]
 async fn plugins_forms_save_the_change_and_keep_a_plugin_the_editor_keeps() {
+    // `trust` answers the trust question yes, and keeps the plugin when the
+    // question is the removal's.
     let (config_file, harness) = run(
         Script::new(),
-        "allow",
+        "trust",
         Some("openai:alpha"),
         async |cx, harness| {
             let dir = write_project_plugin(&harness.dir.0, "acp-proj");
@@ -230,6 +232,60 @@ async fn plugins_forms_save_the_change_and_keep_a_plugin_the_editor_keeps() {
         saved.contains("trusted:") && saved.contains("off:"),
         "{saved}"
     );
+}
+
+/// `/plugins trust` asks the editor with what it would pin, and pins only on
+/// `Trust`: `Keep asking`, a cancel or any other answer changes nothing.
+#[tokio::test]
+async fn plugins_trust_lists_the_plugin_and_pins_only_on_trust() {
+    for answer in ["keep", "cancelled", "allow"] {
+        let (config_file, harness) = run(
+            Script::new(),
+            answer,
+            Some("openai:alpha"),
+            async |cx, harness| {
+                write_project_plugin(&harness.dir.0, "acp-proj");
+                let session_id = initialize_and_open(&cx, &harness.dir.0).await?;
+                prompt(&cx, &session_id, "/plugins trust acp-proj").await?;
+                Ok(harness.dir.0.join("config.yaml"))
+            },
+        )
+        .await;
+        let client = harness.client.lock().unwrap();
+        let text = all_agent_text(&client);
+        assert!(
+            text.contains("Plugin acp-proj still asks before it loads."),
+            "{answer}: {text}"
+        );
+        assert_eq!(harness.seen.lock().unwrap().refreshes, 0, "{answer}");
+        let saved = std::fs::read_to_string(&config_file).unwrap_or_default();
+        assert!(!saved.contains("trusted:"), "{answer}: {saved}");
+        assert_eq!(client.permission_requests.len(), 1, "{answer}");
+        let request = &client.permission_requests[0];
+        assert_eq!(
+            request.tool_call.fields.title.as_deref(),
+            Some("Trust plugin acp-proj? Its hooks, skills and servers run without asking."),
+            "{answer}"
+        );
+        let asked = serde_json::to_string(&request.tool_call.fields.content).unwrap();
+        assert!(
+            asked.contains("a project plugin in .lulu/plugins/acp-proj")
+                && asked.contains("hooks: "),
+            "{asked}"
+        );
+        let options: Vec<(String, String)> = request
+            .options
+            .iter()
+            .map(|option| (option.option_id.0.to_string(), option.name.clone()))
+            .collect();
+        assert_eq!(
+            options,
+            [
+                ("trust".to_string(), "Trust".to_string()),
+                ("keep".to_string(), "Keep asking".to_string())
+            ]
+        );
+    }
 }
 
 /// `/plugins` lists the plugins of the home the server was given, not the

@@ -3,6 +3,7 @@ mod builtins;
 mod capability_commands;
 mod catalog;
 mod choice_commands;
+mod editor_question;
 mod session_commands;
 
 pub(crate) use answering::{Answering, CommandReply, FollowUp};

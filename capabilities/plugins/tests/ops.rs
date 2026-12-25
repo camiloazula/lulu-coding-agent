@@ -23,7 +23,9 @@ use capabilities_core::{
 };
 use capability_io::LocalIo;
 use capability_mcp::McpCapability;
-use capability_plugins::ops::{self, Change, Command, Place, PluginFormNext, Removal, Saved};
+use capability_plugins::ops::{
+    self, Change, Command, Place, PluginFormNext, Removal, Saved, TrustAsk,
+};
 use capability_plugins::{
     content_hash, state_of, Discovered, Found, PluginState, PluginsCapability,
     PluginsConfigExt as _, Scope,
@@ -40,6 +42,8 @@ mod forms;
 mod one_step;
 #[expect(dead_code, reason = "each test target uses its own part of it")]
 mod support;
+#[path = "ops/trust.rs"]
+mod trust_question;
 
 const SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
 const MCP_SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json";
@@ -237,6 +241,21 @@ impl Fx {
 
     fn run(&self, command: Command, cfg: &Config) -> PluginFormNext {
         ops::run(command, &self.place(cfg))
+    }
+
+    /// Trust `name` as a person does: it asks, and the answer is yes.
+    fn trusted(&self, name: &str, cfg: &mut Config) -> Saved {
+        let ask = self.asked_to_trust(name, cfg);
+        saved(ask.confirm(&self.place(cfg)), cfg)
+    }
+
+    /// The question `/plugins trust <name>` asks.
+    fn asked_to_trust(&self, name: &str, cfg: &Config) -> TrustAsk {
+        let step = self.run(trust(name, true), cfg);
+        let PluginFormNext::AskTrust(ask) = step else {
+            panic!("a trust asks first, got {step:?}");
+        };
+        ask
     }
 
     /// One assembly of the agent, as a reload does: registered in `lulu`'s
