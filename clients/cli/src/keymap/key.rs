@@ -223,7 +223,7 @@ pub(crate) enum Action {
     HideField,
     Open,
     Keep,
-    /// `enter` answers the trust question yes.
+    /// `y` answers the trust question yes.
     Trust,
     /// `esc` answers it no.
     KeepAsking,

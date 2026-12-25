@@ -118,6 +118,7 @@ where
     B: ratatui::backend::Backend<Error = io::Error> + io::Write,
 {
     let tick = next_tick(app, Instant::now());
+    let asked_to_trust = app.shows_trust_card();
     let flow = match wakes.next(tick, event_rx, *agent_events_open).await {
         Wake::Key(key) => on_key(terminal, app, senders, key).await?,
         Wake::Paste(pasted) => on_paste(app, pasted),
@@ -134,6 +135,11 @@ where
     }
     reflow_if_due(terminal, app)?;
     flush_and_draw(terminal, app)?;
+    // A trust is answered only by a key pressed once its card is on the
+    // screen.
+    if !asked_to_trust && app.shows_trust_card() {
+        wakes.drop_typed_ahead();
+    }
     Ok(ControlFlow::Continue(()))
 }
 

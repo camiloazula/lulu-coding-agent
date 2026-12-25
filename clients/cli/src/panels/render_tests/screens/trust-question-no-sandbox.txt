@@ -1,0 +1,32 @@
+  Added a line for --json to lulu status --help.
+
+  1.1s · 2k in · 64 out
+
+  → shell-guard, a project plugin in .lulu/plugins/shell-guard
+      hooks: before_tool  ./dev.lulu/gate
+      servers: none
+      outside the OS sandbox: none
+      skills: notes
+      asks for a key: none
+      warning: the OS sandbox is unavailable here (unavailable on Windows): its hooks and servers run without one
+    Trust plugin shell-guard? Its hooks, skills and servers run without asking.
+
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ ⊘ Trust plugin shell-guard?  .lulu/plugins                                                                       │
+  │ y trust  ·  esc keep asking                                                                                      │
+  ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ❯ Answer the question above to continue                                                                              │
+├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤
+│ ‖ Manual   openai │ nemotron-3.5-lightning   ✻ Low   ♙ Off                                                     ◑ 47% │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+
+
+
+
+
+
+

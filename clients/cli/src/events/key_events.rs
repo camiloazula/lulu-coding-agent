@@ -4,7 +4,7 @@
 //! keyboard ([`keymap`]), the same value the hint rows are drawn from, and
 //! `esc` walks the esc ladder ([`escape_step`]).
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 
 use crate::app::question::{choice_of, ApprovalChoice, Confirmed};
 use crate::app::App;
@@ -381,6 +381,10 @@ fn answer(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
         return answer_approval(app, choice);
     }
     if !matches!(action, Action::Delete | Action::Trust) {
+        return KeyAction::None;
+    }
+    // A held key is no answer to a trust.
+    if action == Action::Trust && key.kind == KeyEventKind::Repeat {
         return KeyAction::None;
     }
     app.confirmation

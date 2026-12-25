@@ -71,7 +71,7 @@ const TRUST_QUESTION: &[(&str, Paint)] = &[
     ("a project plugin in", Fg(Muted)),
     ("Trust plugin shell-guard?  ", Bold(Warn)),
     (".lulu/plugins  ", Fg(Muted)),
-    ("enter trust", Fg(Text)),
+    ("y trust", Fg(Text)),
 ];
 
 const WELCOME_PROJECT: &[(&str, Paint)] = &[

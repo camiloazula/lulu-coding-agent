@@ -326,11 +326,13 @@ impl Keymap {
         }
     }
 
-    /// The confirmation before a trust: `enter trust · esc keep asking`,
-    /// `esc` as [`Self::confirmation`] takes it.
+    /// The confirmation before a trust: `y trust · esc keep asking`, `esc`
+    /// as [`Self::confirmation`] takes it. Not `enter`: the question opens on
+    /// an `enter` (a typed command, a sheet's row), and one typed ahead or
+    /// held must not answer it.
     pub(crate) fn trust_confirmation(esc: Action) -> Self {
         let mut keymap = Self::confirmation(esc);
-        keymap.bindings[0] = Binding::new(&[Key::ENTER], Action::Trust);
+        keymap.bindings[0] = Binding::new(const { &[Key::char('y')] }, Action::Trust);
         keymap
     }
 

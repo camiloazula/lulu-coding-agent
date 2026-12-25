@@ -281,11 +281,14 @@ impl Screen {
 
     /// The golden text's file.
     fn golden(self) -> PathBuf {
-        // Without an OS sandbox the Security screens say so: their words are
-        // another file's, blessed by a `--cfg lulu_no_sandbox` build.
+        // Without an OS sandbox the Security screens and the trust question
+        // say so: their words are another file's, blessed by a
+        // `--cfg lulu_no_sandbox` build.
         let platform = if !agent::capabilities_core::sandbox::PLATFORM_HAS_SANDBOX
-            && matches!(self, Self::Security | Self::SecurityKeys)
-        {
+            && matches!(
+                self,
+                Self::Security | Self::SecurityKeys | Self::TrustQuestion
+            ) {
             "-no-sandbox"
         } else {
             ""
