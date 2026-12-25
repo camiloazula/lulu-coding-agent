@@ -21,7 +21,7 @@ use agent::capabilities_core::SessionMeta;
 
 use super::*;
 use crate::theme;
-use crate::views::test_support::{facts, settle};
+use crate::views::test_support::{facts, scratch_lulu_home, settle};
 
 /// The folders the workspaces of [`window_of`] are made in, in order.
 const FOLDERS: [&str; 4] = ["alpha", "beta", "gamma", "delta"];
@@ -110,6 +110,7 @@ pub(super) fn window_with(
     groups: &[&[(&str, &str)]],
     open: &[(usize, Option<&str>)],
 ) -> Opened {
+    scratch_lulu_home();
     let folders: Vec<PathBuf> = FOLDERS[..groups.len()]
         .iter()
         .map(|name| {

@@ -12,6 +12,7 @@ mod outbox;
 mod pane;
 mod pane_flows;
 mod pane_frames;
+mod scratch_home;
 mod slash;
 mod ticker;
 mod trace;
@@ -24,7 +25,7 @@ use std::time::Duration;
 use agent::{AgentEvent, AgentOp};
 use gpui::{TestAppContext, WindowHandle};
 
-use super::test_support::{facts, settle};
+use super::test_support::{facts, scratch_lulu_home, settle};
 use super::{Link, SessionView};
 use crate::bridge::Bridge;
 
@@ -68,6 +69,7 @@ fn silent_link(home: &std::path::Path) -> (Link, tokio::sync::mpsc::Receiver<Age
 /// A session's view alone in a window, on a clock that runs as `time` says,
 /// with a link to an agent that never answers when `linked`.
 pub(super) fn session_of(cx: &mut TestAppContext, time: Time, linked: bool) -> Session {
+    scratch_lulu_home();
     let home = tempfile::tempdir().unwrap();
     let folder = home.path().to_path_buf();
     let (link, ops) = if linked {

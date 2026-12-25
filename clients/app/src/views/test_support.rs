@@ -2,11 +2,24 @@
 //! (`shell/tests.rs`) share: settling the test platform's window, a scripted
 //! session's facts, and a question the agent asks.
 
+use std::sync::OnceLock;
+
 use agent::AgentEvent;
 use gpui::TestAppContext;
 use serde_json::json;
 
 use crate::facts::Facts;
+
+/// Make the Lulu home of this test process a scratch folder, not the
+/// developer's `~/.lulu`: a window and an agent read the plugins and skills
+/// installed there. Every helper that opens a window, or makes the config an
+/// agent starts on, calls this first.
+pub(crate) fn scratch_lulu_home() {
+    static HOME: OnceLock<tempfile::TempDir> = OnceLock::new();
+    let home = HOME.get_or_init(|| tempfile::tempdir().unwrap());
+    // Set once: a later call leaves the first in place.
+    let _ = agent::StorageDirs::set_lulu_home_override(home.path());
+}
 
 /// Run the window until it is parked, with what the runtime sent it
 /// delivered (`bridge::settle`).

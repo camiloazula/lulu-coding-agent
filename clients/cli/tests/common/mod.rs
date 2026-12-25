@@ -14,15 +14,51 @@
 
 pub(crate) mod fake_openai;
 
+use std::io::Write as _;
 use std::path::Path;
 use std::process::Command;
+use std::sync::Once;
 
 /// A throwaway `HOME`, under the build's `target` rather than the system's
 /// temp folder: every sandboxed command may write the temp folder, and on
 /// Linux, where Landlock cannot keep a path read-only inside a grant, lulu
 /// refuses its sandbox while the Lulu home is there.
+///
+/// Above it stands [`EMPTY_PROJECT_CONFIG`]: lulu looks for a project's config
+/// from its working folder up, and `target` is inside the developer's home in
+/// an ordinary checkout, so a run in a throwaway home would otherwise read the
+/// developer's own `~/.lulu/config.yaml` as a project's. It does not cover a
+/// workspace a test makes in the system's temp folder, which Windows keeps
+/// inside the user's home.
 pub(crate) fn home_dir() -> tempfile::TempDir {
+    static STOPPED: Once = Once::new();
+    STOPPED.call_once(stop_the_project_search);
     tempfile::TempDir::new_in(env!("CARGO_TARGET_TMPDIR")).expect("a home under target")
+}
+
+/// A project config that says nothing.
+pub(crate) const EMPTY_PROJECT_CONFIG: &str = "{}\n";
+
+/// Write [`EMPTY_PROJECT_CONFIG`] as the config of the folder the throwaway
+/// homes are made in. Tests in many processes write it at once, so it is put
+/// in place whole, and left alone once right: Windows can refuse to replace a
+/// file another process has open.
+fn stop_the_project_search() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(".lulu");
+    std::fs::create_dir_all(&folder).expect("a .lulu folder under target");
+    let config = folder.join("config.yaml");
+    let in_place =
+        || std::fs::read_to_string(&config).is_ok_and(|text| text == EMPTY_PROJECT_CONFIG);
+    if in_place() {
+        return;
+    }
+    let mut file = tempfile::NamedTempFile::new_in(&folder).expect("a file under target");
+    file.write_all(EMPTY_PROJECT_CONFIG.as_bytes())
+        .expect("write the empty project config");
+    if let Err(refused) = file.persist(&config) {
+        // Another process put it there first.
+        assert!(in_place(), "{}: {}", config.display(), refused.error);
+    }
 }
 
 /// The variables that make `home` the home of a child: `HOME`, which Unix
