@@ -5,6 +5,7 @@
 //! is neither the user's own words nor a tool result is one whole
 //! `<lulu_notice kind="…">…</lulu_notice>` block, so the model can tell lulu
 //! from the user.
+use super::jobs::{let_go, until_go, JobSeenOver};
 use super::*;
 use crate::NudgeKind;
 use capabilities_core::{FinishHooks, RequestEdit, RequestHooks};
@@ -251,7 +252,7 @@ async fn the_job_notes_are_labelled() {
         .expect("a workspace root")
         .without_sandbox()
         .with_foreground_secs(3);
-    let job = "echo $$ > job.pid; while [ ! -f go ]; do sleep 0.1; done; echo built-ok";
+    let job = until_go("built-ok");
     let model = ScriptedModel::new(vec![
         call_turn(
             "b1",
@@ -260,23 +261,16 @@ async fn the_job_notes_are_labelled() {
         ),
         // Held once for the job, which the model never waited on.
         text_turn("The build runs."),
-        // The job ends during this call, which returns once its shell is
-        // gone; its end reaches the next request.
-        call_turn(
-            "g1",
-            "bash",
-            &serde_json::json!({
-                "command": r#"touch go; while kill -0 "$(cat job.pid)" 2>/dev/null; do sleep 0.05; done"#
-            })
-            .to_string(),
-        ),
+        // The job ends during this call, and lulu has seen it before the run
+        // goes on: its end reaches the next request.
+        call_turn("g1", "bash", &let_go()),
         text_turn("The build finished."),
     ]);
     let requests = model.requests.clone();
     runner_over(
         model,
         io,
-        Vec::new(),
+        vec![Arc::new(JobSeenOver)],
         None,
         Vec::new(),
         capability_grounding::register(),
