@@ -112,9 +112,10 @@ pub(crate) fn plugins_empty_board(mut cx: HeadlessAppContext, out: &Path, dark: 
 }
 
 /// The plan board: the Add panel showing what installing a folder would do,
-/// before anything of it runs. The plugin has a hook, a server that runs
-/// outside the OS sandbox and a refused declaration, which is its warning. Its
-/// folder is in the boards' scratch, so its path is the same on every run.
+/// before anything of it runs. The plugin has a hook, a key it asks for and a
+/// server that runs outside the OS sandbox on a folder outside the plugin's,
+/// which is its warning. Its folder is in the boards' scratch, so its path is
+/// the same on every run.
 pub(crate) fn plugins_plan_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
     if !dark {
         cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
@@ -164,7 +165,7 @@ fn plan_source(folder: &Path) -> std::path::PathBuf {
         dir.join("mcp.json"),
         format!(
             r#"{{"$schema":"{schema}/mcp.schema.json","mcpServers":{{
-                "notes":{{"type":"stdio","command":"npx","args":["-y","notes-mcp@1.2.0"],"env":{{"NOTES_DIR":"notes"}}}}}}}}"#
+                "notes":{{"type":"stdio","command":"npx","args":["-y","notes-mcp@1.2.0","../notes"],"env":{{"NOTES_DIR":"notes"}}}}}}}}"#
         ),
     )
     .unwrap();
@@ -173,7 +174,7 @@ fn plan_source(folder: &Path) -> std::path::PathBuf {
         r#"{"protocol":1,
             "hooks":{"after_turn":{"command":["./dev.lulu/log"],"async":true}},
             "outside_sandbox":[{"server":"notes","why":"It writes beside the project"}],
-            "secrets":[{"server":"notes","env":"NOTES_DIR","label":"Folder"}]}"#,
+            "secrets":[{"server":"notes","env":"NOTES_API_KEY","label":"Notes key"}]}"#,
     )
     .unwrap();
     dir

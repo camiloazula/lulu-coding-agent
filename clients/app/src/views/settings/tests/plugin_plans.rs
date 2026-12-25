@@ -113,15 +113,13 @@ fn cancel_and_esc_let_the_plan_and_its_copy_go(cx: &mut TestAppContext) {
 fn closing_the_panel_lets_the_plan_go(cx: &mut TestAppContext) {
     let alpha = Alpha::new();
     let sheet = asking(cx, &alpha);
-    for close in ["plugins-add-cancel", "plugins-add"] {
-        if !has(&sheet, cx, "plugins-add-panel") {
-            sheet.click(cx, "plugins-add");
-            show(&sheet, cx, &alpha, None);
-        }
-        sheet.click(cx, close);
-        assert!(!has(&sheet, cx, "plugins-add-panel"), "{close}");
-        assert_eq!(alpha.kept(), Vec::<PathBuf>::new(), "{close}");
+    // The plan's own Install and Cancel stand alone.
+    for gone in ["plugins-install", "plugins-add-cancel"] {
+        assert!(!has(&sheet, cx, gone), "{gone}");
     }
+    sheet.click(cx, "plugins-add");
+    assert!(!has(&sheet, cx, "plugins-add-panel"));
+    assert_eq!(alpha.kept(), Vec::<PathBuf>::new());
     // New plugin… takes the panel's place.
     sheet.click(cx, "plugins-add");
     show(&sheet, cx, &alpha, None);

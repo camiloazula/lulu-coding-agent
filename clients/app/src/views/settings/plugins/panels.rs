@@ -379,12 +379,13 @@ impl PluginsShown {
         cx: &mut Context<SettingsSheet>,
     ) -> AnyElement {
         let busy = settings.plugins.installing.busy_words(&Install::Typed);
-        // With a plan shown, the Install under it is the one to press.
+        // A plan shown brings its own Install and Cancel: these two go, so no
+        // two buttons of the panel say Install.
         let asked = settings.plugins.installing.asks(&Install::Typed);
         let install = kit::button(
             "plugins-install",
             busy.unwrap_or("Install"),
-            if busy.is_some() || asked {
+            if busy.is_some() {
                 ButtonPurpose::Plain
             } else {
                 ButtonPurpose::Primary
@@ -420,7 +421,10 @@ impl PluginsShown {
                     tokens,
                 ),
                 choices: self.where_choices(settings, tokens, cx),
-                buttons: h_flex().gap(px(space::SMALL)).child(install).child(cancel),
+                buttons: h_flex()
+                    .gap(px(space::SMALL))
+                    .children((!asked).then_some(install))
+                    .children((!asked).then_some(cancel)),
                 report,
             },
             tokens,
