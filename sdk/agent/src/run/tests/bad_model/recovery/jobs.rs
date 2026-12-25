@@ -22,9 +22,7 @@ async fn a_cancelled_turn_ends_the_job_it_started_and_the_journal_names_it() {
     let session = Session::in_mode(model, "20261210-cancelled-job", Some("bypass"));
 
     // The background grace is 2 s: the stop is made on the second request.
-    session
-        .cancelled_turn_after(QUESTION, std::time::Duration::from_secs(5))
-        .await;
+    session.turn_cancelled_at(QUESTION, 2).await;
 
     let board = JobBoard::existing(&session.bundle.session_states().get(&session.id))
         .expect("the job had a board");
@@ -87,9 +85,7 @@ async fn a_later_run_that_started_the_job_again_is_not_told_the_old_stop_killed_
     .failing(&[3]);
     let session = Session::in_mode(model, "20261210-stop-then-restart", Some("bypass"));
 
-    session
-        .cancelled_turn_after(QUESTION, std::time::Duration::from_secs(5))
-        .await;
+    session.turn_cancelled_at(QUESTION, 2).await;
     assert!(
         session.turn("go on", false).await.is_none(),
         "the second run failed"
