@@ -419,7 +419,7 @@ mode starts at `auto`:
 | --- | --- |
 | `manual` | Every write, every file read beyond the workspace (`read /etc/hosts`) and every command that changes the machine or reads beyond the workspace (`cat /etc/passwd`) is shown before it runs. A command or a read that stays inside the workspace (`ls`, `git status`) runs without a question. |
 | `auto` (the default) | The shell and file guards let a safe command or edit run and ask about a risky one, and a separate model screens what no guard reads, asking whenever it cannot tell. In `auto` a write beyond the workspace asks, and allowing it for the session allows that folder. |
-| `bypass` | Never asks. It refuses a few destructive kinds of command outright instead. |
+| `bypass` | Never asks. It refuses a few destructive kinds of command outright instead, which catches a model's mistake, not a line written to get past it. |
 
 Change it with `/mode` (`/mode manual`, `/mode auto`, `/mode bypass`), on the
 Security page, or with `Shift+Tab`, which cycles the modes. The mode you pick

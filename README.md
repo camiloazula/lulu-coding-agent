@@ -108,7 +108,7 @@ and ask no model.
 
 They also read the arguments of MCP tools. In `manual` and `auto` a finding asks
 you first. In `bypass` it runs, except the most destructive commands, which are
-refused.
+refused: that catches a mistake, not a line written to get past it.
 
 ### Plugins
 

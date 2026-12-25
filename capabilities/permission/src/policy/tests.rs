@@ -7,6 +7,7 @@ use milo_guards::shell::Shell;
 use milo_guards::Paths;
 use std::path::{Path, PathBuf};
 
+mod bypass_lines;
 mod drive_mounts;
 mod git_bash;
 
