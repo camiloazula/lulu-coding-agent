@@ -7,16 +7,16 @@
 //! `${PLUGIN_DATA}`: a plugin's hooks may write those, and a plugin must not
 //! be able to say it passed. The file is named by a hash of the plugin's
 //! folder key ([`crate::switch_key`]) and holds that key, so a record read
-//! for another plugin is no record. A hook with no entry, or a plugin with no
-//! file, reads as "not checked": nothing is assumed to have passed.
+//! for another plugin is no record (`record_file`). A hook with no entry, or a
+//! plugin with no file, reads as "not checked": nothing is assumed to have
+//! passed.
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest as _, Sha256};
+
+use crate::record_file;
 
 pub mod probe;
 
@@ -98,13 +98,7 @@ impl CheckRecord {
     /// a hash of the key, so any key makes one plain file name.
     #[must_use]
     pub fn file_name(plugin: &str) -> String {
-        let digest = Sha256::digest(plugin.as_bytes());
-        let mut name = String::with_capacity(digest.len() * 2 + 5);
-        for byte in digest {
-            let _ = write!(name, "{byte:02x}");
-        }
-        name.push_str(".json");
-        name
+        record_file::file_name(plugin)
     }
 
     /// The record's file in `checks_root` for `plugin`.
@@ -118,18 +112,7 @@ impl CheckRecord {
     /// another plugin's: the sheet then says "not checked".
     #[must_use]
     pub fn read(checks_root: &Path, plugin: &str) -> Option<Self> {
-        let relative = PathBuf::from(Self::file_name(plugin));
-        let file =
-            capabilities_core::workspace_fs::open_file_nofollow(checks_root, &relative, "plugins")
-                .ok()?;
-        let mut text = String::new();
-        file.take(MAX_RECORD_BYTES + 1)
-            .read_to_string(&mut text)
-            .ok()?;
-        if text.len() as u64 > MAX_RECORD_BYTES {
-            return None;
-        }
-        let record: Self = serde_json::from_str(&text).ok()?;
+        let record: Self = record_file::read(checks_root, plugin, MAX_RECORD_BYTES)?;
         (record.plugin == plugin).then_some(record)
     }
 
@@ -162,30 +145,18 @@ impl CheckRecord {
     }
 
     /// Keep the record in `checks_root` (created private when it is
-    /// missing), under its plugin's key. Written whole to a private sibling
-    /// and renamed over the old one, so a link left in its place is replaced,
-    /// never written through.
+    /// missing), under its plugin's key.
     ///
     /// # Errors
     ///
     /// The folder or the file cannot be written.
     pub fn write(&self, checks_root: &Path) -> std::io::Result<()> {
-        secure_storage::ensure_private_dir(checks_root)?;
-        let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
-        secure_storage::write_private_atomic(
-            &Self::path(checks_root, &self.plugin),
-            text.as_bytes(),
-        )
+        record_file::write(checks_root, &self.plugin, self)
     }
 
     /// Drop the record of `plugin` from `checks_root`, as its folder goes.
     /// A record that is not there is fine.
     pub fn forget(checks_root: &Path, plugin: &str) {
-        let path = Self::path(checks_root, plugin);
-        if let Err(error) = std::fs::remove_file(&path) {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                tracing::warn!(path = %path.display(), %error, "could not remove a plugin's check record");
-            }
-        }
+        record_file::forget(checks_root, plugin);
     }
 }

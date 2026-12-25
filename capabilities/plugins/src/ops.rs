@@ -244,6 +244,7 @@ impl Removal {
         }
         // What a check found was of the folder that is gone.
         crate::check::CheckRecord::forget(&roots.checks_root, &entry.switch_key());
+        crate::install::InstallRecord::forget(&roots.installs_root, &entry.switch_key());
         let mut changes = vec![Change::On {
             key: entry.switch_key(),
         }];

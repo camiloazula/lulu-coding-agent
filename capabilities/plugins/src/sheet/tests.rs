@@ -28,7 +28,29 @@ fn entry(name: &str, state: PluginState) -> Entry {
         secrets: Vec::new(),
         other_clients: 0,
         notes: Vec::new(),
+        origin: None,
     }
+}
+
+#[test]
+fn the_from_line_says_the_source_the_commit_and_a_change() {
+    let mut entry = entry("lulu-chrome", PluginState::On);
+    assert_eq!(entry.from_words(), "not recorded");
+    entry.origin = Some(OriginRow {
+        from: "camiloazula/lulu-coding-agents-plugins#lulu-chrome".to_owned(),
+        version: Some("0.4.0".to_owned()),
+        commit: Some("98b9d7a3c991".to_owned()),
+        changed: false,
+    });
+    let words = "camiloazula/lulu-coding-agents-plugins#lulu-chrome · 0.4.0 · commit 98b9d7a3c991";
+    assert_eq!(entry.from_words(), words);
+    if let Some(origin) = &mut entry.origin {
+        origin.changed = true;
+    }
+    assert_eq!(
+        entry.from_words(),
+        format!("{words} · changed since it was installed")
+    );
 }
 
 #[test]

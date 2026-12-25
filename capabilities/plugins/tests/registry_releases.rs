@@ -9,8 +9,11 @@
 #[expect(dead_code, reason = "each test target uses its own part of it")]
 mod registry_repo;
 
-use capability_plugins::install::{self, AddReport, InstallError};
-use capability_plugins::{Scope, Source};
+use capability_plugins::install::{self, AddReport, InstallError, InstallRecord, Origin, Pending};
+use capability_plugins::ops::Place;
+use capability_plugins::sheet::{self, Entry};
+use capability_plugins::{switch_key, Scope, Source};
+use config::{Config, Profile, StorageDirs};
 use registry_repo::Registry;
 use serde_json::json;
 
@@ -122,4 +125,91 @@ async fn a_listed_repository_over_an_unchecked_transport_is_refused() {
         "{error}"
     );
     assert_eq!(installed_note(&registry), None);
+}
+
+/// The row the sheet shows of `alpha`.
+fn row(registry: &Registry) -> Entry {
+    let entries = sheet::entries_in(&Config::default(), &registry.roots);
+    sheet::find(&entries, "alpha").cloned().unwrap()
+}
+
+#[tokio::test]
+async fn an_install_is_recorded_shown_and_forgotten_with_its_folder() {
+    let (registry, commit) = released();
+    registry.pins(&json!({"alpha": {"0.1.0": commit}}));
+    registry.commit();
+    add(&registry, "alpha").await.unwrap();
+
+    let folder = registry.home.join("plugins/alpha");
+    let installs = &registry.roots.installs_root;
+    let record = InstallRecord::read(installs, &switch_key(&folder)).unwrap();
+    assert_eq!(
+        record.origin,
+        Origin::Registry {
+            registry: registry.address(),
+            name: "alpha".to_owned()
+        }
+    );
+    assert_eq!(record.commit.as_deref(), Some(commit.as_str()));
+    assert_eq!(record.version.as_deref(), Some("0.1.0"));
+    assert_eq!(record.subdir.as_deref(), Some("alpha"));
+    assert_eq!(
+        Some(record.content_hash),
+        capability_plugins::content_hash(&folder)
+    );
+    let words = format!(
+        "{}#alpha · 0.1.0 · commit {}",
+        registry.address(),
+        &commit[..12]
+    );
+    assert_eq!(row(&registry).from_words(), words);
+    let listing = sheet::listing(&[row(&registry)], "");
+    assert!(listing.contains(&format!("from: {words}")), "{listing}");
+
+    std::fs::write(folder.join("note"), "edited by hand").unwrap();
+    assert_eq!(
+        row(&registry).from_words(),
+        format!("{words} · changed since it was installed")
+    );
+
+    let config = Config::default();
+    let place = Place {
+        config: &config,
+        home: StorageDirs::at(&registry.home),
+        profile: Profile::Off,
+        workspace_dirs: std::slice::from_ref(&registry.work),
+        skill_names: None,
+    };
+    Pending::of("alpha", &place)
+        .unwrap()
+        .confirm(&place, &registry.roots, false)
+        .unwrap();
+    assert!(!InstallRecord::path(installs, &switch_key(&folder)).exists());
+}
+
+#[tokio::test]
+async fn a_folder_copied_is_recorded_as_a_folder() {
+    let (registry, _) = released();
+    let source = registry.repo.join("alpha");
+    install::add(install::AddRequest {
+        source: &Source::Path(source.clone()),
+        registry: &registry.address(),
+        roots: &registry.roots,
+        scope: Scope::Project,
+        force: false,
+        secret_env: &[],
+        sandbox: None,
+    })
+    .await
+    .unwrap();
+
+    let folder = registry.work.join(".lulu/plugins/alpha");
+    // A project plugin's record is in the home, where no repository ships one.
+    let record = InstallRecord::read(&registry.roots.installs_root, &switch_key(&folder)).unwrap();
+    assert_eq!(record.commit, None);
+    let real = dunce::canonicalize(source).unwrap();
+    assert_eq!(
+        row(&registry).from_words(),
+        format!("{} (a folder, copied)", real.display())
+    );
 }

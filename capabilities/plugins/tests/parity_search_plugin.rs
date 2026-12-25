@@ -199,6 +199,7 @@ async fn install_the_plugin(registry: &Path, home: &TempDir) -> PathBuf {
         }],
         data_root: home.path().join("plugins").join("data"),
         checks_root: home.path().join("plugin-checks"),
+        installs_root: home.path().join("plugin-installs"),
     };
     // `file:///C:/…` on Windows.
     let root = if cfg!(windows) { "/" } else { "" };

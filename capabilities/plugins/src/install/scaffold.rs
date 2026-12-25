@@ -48,6 +48,9 @@ pub fn new_plugin(name: &str, roots: &Roots, scope: Scope) -> Result<PathBuf, In
     if std::fs::symlink_metadata(&dir).is_ok() {
         return Err(InstallError::Exists { path: dir });
     }
+    // A plugin that was here and was deleted by hand left its record: the new
+    // one did not come from there.
+    super::InstallRecord::forget(&roots.installs_root, &crate::trust::switch_key(&dir));
     let manifest = serde_json::json!({
         "$schema": SCHEMA_ID,
         "name": name,

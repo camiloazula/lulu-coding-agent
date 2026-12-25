@@ -105,6 +105,7 @@ async fn install_from_the_registry(registry: &Path, home: &TempDir) {
         }],
         data_root: home.path().join("plugins").join("data"),
         checks_root: home.path().join("plugin-checks"),
+        installs_root: home.path().join("plugin-installs"),
     };
     let address = format!("file://{}", registry.display());
     let report = install::add(install::AddRequest {

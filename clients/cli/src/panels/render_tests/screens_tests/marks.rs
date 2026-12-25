@@ -236,7 +236,9 @@ const PLUGINS: &[(&str, Paint)] = &[
     ("╭", Fg(Hint)),
     ("Plugins", Bold(Text)),
     ("saved to", Fg(Hint)),
-    ("redact-paths", Fg(Text)),
+    // The label of a row that is not selected; the plugin above the selected
+    // one has scrolled off.
+    ("Trust", Fg(Text)),
 ];
 
 const SKILLS: &[(&str, Paint)] = &[

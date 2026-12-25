@@ -21,13 +21,15 @@ use crate::source::{self, Source};
 mod error;
 mod fetch;
 mod list_lines;
+mod record;
 mod removal;
 mod report;
 mod scaffold;
 pub(crate) mod semver;
 pub use error::InstallError;
-use fetch::{fetch, Fetched};
+use fetch::{fetch, Fetched, Provenance};
 pub use list_lines::{find_plugin, list_lines};
+pub use record::{InstallRecord, Origin};
 pub use removal::{apply_removal_changes, Pending, Removed};
 pub use report::{AddReport, Installed};
 pub use scaffold::{hook_example, new_plugin, HOOK_COMMANDS};
@@ -161,6 +163,7 @@ pub async fn add(request: AddRequest<'_>) -> Result<AddReport, InstallError> {
         copy: staged,
         roots: stage_roots,
         asked,
+        provenance,
     } = stage(request, &staging).await?;
     let (name, incoming_version) = candidate(&stage_roots, folder)?;
     refuse_other_version(&name, asked.as_deref(), incoming_version.as_deref())?;
@@ -169,6 +172,9 @@ pub async fn add(request: AddRequest<'_>) -> Result<AddReport, InstallError> {
     }
 
     let target = root.join(&name);
+    // Taken before anything of the plugin runs: what the record holds is what
+    // was fetched.
+    let content_hash = crate::trust::content_hash(&staged);
     let installed = put_in_place(
         request,
         &root,
@@ -177,6 +183,13 @@ pub async fn add(request: AddRequest<'_>) -> Result<AddReport, InstallError> {
         &target,
         incoming_version.as_deref(),
     )?;
+    keep_record(
+        &roots.installs_root,
+        &crate::trust::switch_key(&target),
+        provenance,
+        incoming_version,
+        content_hash,
+    );
 
     let Some(found) = discover(roots)
         .into_iter()
@@ -204,6 +217,8 @@ struct StagedCopy {
     /// The version the plugin must say it is, when a registry's release was
     /// fetched.
     asked: Option<String>,
+    /// Where it came from.
+    provenance: Provenance,
 }
 
 /// Fetch `request`'s source into `staging`, and copy the plugin it holds into
@@ -221,6 +236,7 @@ async fn stage(request: AddRequest<'_>, staging: &Staging) -> Result<StagedCopy,
         folder,
         dir: from,
         asked,
+        provenance,
     } = {
         let (source, registry, dir) = (source.clone(), registry.to_owned(), staging.dir.clone());
         tokio::task::spawn_blocking(move || fetch(&source, &registry, &dir))
@@ -243,12 +259,14 @@ async fn stage(request: AddRequest<'_>, staging: &Staging) -> Result<StagedCopy,
         }],
         data_root: roots.data_root.clone(),
         checks_root: roots.checks_root.clone(),
+        installs_root: roots.installs_root.clone(),
     };
     Ok(StagedCopy {
         folder,
         copy: staged,
         roots: stage_roots,
         asked,
+        provenance,
     })
 }
 
@@ -272,6 +290,44 @@ fn candidate(
         Discovered::Shadowed => return Err(InstallError::Shadowed { folder }),
     };
     Ok((candidate.name, incoming_version))
+}
+
+/// Keep what the plugin at `plugin` was installed from. The plugin is in place
+/// whatever happens here: a record that cannot be written is left out, and no
+/// older one stays to speak for the new folder.
+fn keep_record(
+    installs_root: &Path,
+    plugin: &str,
+    provenance: Provenance,
+    version: Option<String>,
+    content_hash: Option<String>,
+) {
+    let Some(content_hash) = content_hash else {
+        InstallRecord::forget(installs_root, plugin);
+        return;
+    };
+    let Provenance {
+        origin,
+        url,
+        subdir,
+        requested,
+        commit,
+    } = provenance;
+    let record = InstallRecord {
+        plugin: plugin.to_owned(),
+        installed_at: InstallRecord::now(),
+        origin,
+        url,
+        subdir,
+        requested,
+        commit,
+        version,
+        content_hash,
+    };
+    if let Err(error) = record.write(installs_root) {
+        InstallRecord::forget(installs_root, plugin);
+        tracing::warn!(plugin, %error, "could not keep what a plugin was installed from");
+    }
 }
 
 /// A release the registry lists is installed only when the `plugin.json`

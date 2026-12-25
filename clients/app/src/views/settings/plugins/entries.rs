@@ -194,6 +194,7 @@ impl PluginEntryShown {
         grid = grid.children(self.runs_lines(&mono, tokens));
         grid = grid.children(self.asks_for_line(tokens));
         grid = grid.children(self.contains_line(tokens));
+        grid = grid.child(self.source_line(tokens));
         grid = grid.child(self.folder_line(mono, tokens));
         let asking = self.removal_ask(settings, tokens, cx);
         v_flex()
@@ -397,6 +398,23 @@ impl PluginEntryShown {
             ));
         }
         Some(line("Contains", 0., contains.into_any_element(), tokens))
+    }
+
+    /// What it was installed from.
+    fn source_line(&self, tokens: &Tokens) -> AnyElement {
+        let (at, entry) = (self.at, &self.entry);
+        line(
+            "Source",
+            0.,
+            kit::note(
+                ("plugin-source", at),
+                entry.from_words(),
+                Tone::Muted,
+                tokens,
+            )
+            .into_any_element(),
+            tokens,
+        )
     }
 
     /// Its folder.

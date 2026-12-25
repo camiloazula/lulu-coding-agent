@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::registry::{Release, ReleaseSource};
 use crate::source::{self, plain_subdir, GitRules, Source};
 
-use super::InstallError;
+use super::{InstallError, Origin};
 
 /// What a source was fetched to.
 pub(super) struct Fetched {
@@ -16,6 +16,18 @@ pub(super) struct Fetched {
     pub(super) dir: PathBuf,
     /// The version the plugin fetched must say it is: the registry's release.
     pub(super) asked: Option<String>,
+    pub(super) provenance: Provenance,
+}
+
+/// Where what was fetched came from, as the install record keeps it.
+pub(super) struct Provenance {
+    pub(super) origin: Origin,
+    /// The repository's address, without credentials.
+    pub(super) url: Option<String>,
+    pub(super) subdir: Option<String>,
+    /// The tag asked for.
+    pub(super) requested: Option<String>,
+    pub(super) commit: Option<String>,
 }
 
 /// Bring the folder `source` names into `staging`. This blocks while git runs.
@@ -32,24 +44,41 @@ pub(super) fn fetch(
             git_ref,
         } => {
             let clone = staging.join("clone");
-            source::clone_shallow(url, git_ref.as_deref(), &clone, GitRules::TYPED)?;
+            let commit = source::clone_shallow(url, git_ref.as_deref(), &clone, GitRules::TYPED)?;
             let (folder, dir) = inside_clone(&clone, subdir.as_deref(), url)?;
             Ok(Fetched {
                 folder,
                 dir,
                 asked: None,
+                provenance: Provenance {
+                    origin: Origin::Repository,
+                    url: Some(source::without_credentials(url)),
+                    subdir: subdir.clone(),
+                    requested: git_ref.clone(),
+                    commit: Some(commit),
+                },
             })
         }
         Source::Name { name, tag } => {
             let fetched = crate::registry::fetch(registry, &staging.join("registry"))?;
             let found = fetched.release_of(name, tag.as_deref())?;
-            release(name, &found, staging)
+            let origin = Origin::Registry {
+                registry: source::without_credentials(registry),
+                name: name.clone(),
+            };
+            release(name, &found, origin, tag.clone(), staging)
         }
     }
 }
 
 /// The release a registry's name resolved to.
-fn release(name: &str, found: &ReleaseSource, staging: &Path) -> Result<Fetched, InstallError> {
+fn release(
+    name: &str,
+    found: &ReleaseSource,
+    origin: Origin,
+    requested: Option<String>,
+    staging: &Path,
+) -> Result<Fetched, InstallError> {
     let ReleaseSource {
         url,
         subdir,
@@ -57,21 +86,27 @@ fn release(name: &str, found: &ReleaseSource, staging: &Path) -> Result<Fetched,
         rules,
     } = found;
     let clone = staging.join("clone");
-    match release {
-        Release::Pinned { commit, .. } => source::fetch_commit(url, commit, &clone, *rules)?,
-        Release::Tagged { tag, .. } => {
-            source::clone_shallow(url, Some(tag), &clone, *rules)?;
+    let commit = match release {
+        Release::Pinned { commit, .. } => {
+            source::fetch_commit(url, commit, &clone, *rules)?;
+            commit.clone()
         }
-        Release::DefaultBranch => {
-            source::clone_shallow(url, None, &clone, *rules)?;
-        }
-    }
+        Release::Tagged { tag, .. } => source::clone_shallow(url, Some(tag), &clone, *rules)?,
+        Release::DefaultBranch => source::clone_shallow(url, None, &clone, *rules)?,
+    };
     let (_, dir) = inside_clone(&clone, subdir.as_deref(), url)?;
     Ok(Fetched {
         // A registry name is the plugin's name, whatever its folder is.
         folder: name.to_owned(),
         dir,
         asked: release.version().map(str::to_owned),
+        provenance: Provenance {
+            origin,
+            url: Some(source::without_credentials(url)),
+            subdir: subdir.clone(),
+            requested,
+            commit: Some(commit),
+        },
     })
 }
 
@@ -92,19 +127,25 @@ fn folder_at(path: &Path) -> Result<Fetched, InstallError> {
             path: path.to_path_buf(),
         });
     }
-    let folder = dunce::canonicalize(path)
-        .ok()
-        .and_then(|real| {
-            real.file_name()
-                .map(|last| last.to_string_lossy().into_owned())
-        })
-        .ok_or_else(|| InstallError::NoFolderName {
-            path: path.to_path_buf(),
-        })?;
+    let unnamed = || InstallError::NoFolderName {
+        path: path.to_path_buf(),
+    };
+    let real = dunce::canonicalize(path).map_err(|_| unnamed())?;
+    let folder = real
+        .file_name()
+        .map(|last| last.to_string_lossy().into_owned())
+        .ok_or_else(unnamed)?;
     Ok(Fetched {
         folder,
         dir: path.to_path_buf(),
         asked: None,
+        provenance: Provenance {
+            origin: Origin::Folder { path: real },
+            url: None,
+            subdir: None,
+            requested: None,
+            commit: None,
+        },
     })
 }
 

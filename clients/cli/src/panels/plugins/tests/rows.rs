@@ -22,15 +22,24 @@ fn every_plugin_is_a_row_with_its_state_and_its_hooks_beneath() {
             "project:redact-paths:1",
             "project:redact-paths:2",
             "project:redact-paths:3",
+            "project:redact-paths:4",
             "project:shell-guard",
             "trust:project:shell-guard",
             "project:shell-guard:0",
             "project:shell-guard:1",
+            "project:shell-guard:2",
             "project:turn-log",
             "project:turn-log:0",
             "project:turn-log:1",
+            "project:turn-log:2",
             "reload",
         ]
+    );
+    // What it was installed from: these were written by hand.
+    assert_eq!(open.row("project:redact-paths:4").label, "  from");
+    assert_eq!(
+        open.row("project:redact-paths:4").value_words(),
+        "not recorded"
     );
     assert_eq!(
         open.row("project:redact-paths").detail,

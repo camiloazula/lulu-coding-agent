@@ -21,7 +21,9 @@
 //! check, and every entry the loader refused, in `err`), **Runs** (each
 //! server it bundles: its name, how lulu guards it, and its command line in
 //! the code face), **Contains** (its skills and servers by count, and what
-//! the loader found about them) and **Folder** (its folder). An opened plugin
+//! the loader found about them), **Source** (what it was installed from, at
+//! which commit, and whether its folder changed since) and **Folder** (its
+//! folder). An opened plugin
 //! in a plugin folder lulu may remove has **Uninstall** beside its switch,
 //! which removes it at once; a typed `/plugins remove` asks on the row first.
 //! Under **From the registry**, the plugins the registry lists that are not

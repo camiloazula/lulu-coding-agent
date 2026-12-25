@@ -135,6 +135,7 @@ const ALPHA: &str = r#"Entry {
     secrets: [],
     other_clients: 0,
     notes: [],
+    origin: None,
 }"#;
 
 /// `beta`: a project plugin that asks.
@@ -210,6 +211,7 @@ const BETA: &str = r#"Entry {
     secrets: [],
     other_clients: 0,
     notes: [],
+    origin: None,
 }"#;
 
 /// `gamma`: a project plugin trusted and turned off.
@@ -285,4 +287,5 @@ const GAMMA: &str = r#"Entry {
     secrets: [],
     other_clients: 0,
     notes: [],
+    origin: None,
 }"#;

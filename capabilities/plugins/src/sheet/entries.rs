@@ -15,13 +15,16 @@ use crate::check::{CheckRecord, CheckState};
 use crate::config_access::PluginsConfigExt as _;
 use crate::discovery::{discover, Roots};
 use crate::hooks::{is_gate, HookSpec};
+use crate::install::InstallRecord;
 use crate::ops;
 use crate::plugin::{Discovered, Found, Plugin, Scope};
 use crate::skill_roots::{session_mcp_servers_in, session_skill_roots_in};
 use crate::status::{state_of, PluginState};
-use crate::trust::hash_pinned;
+use crate::trust::{content_hash, hash_pinned};
 
-use super::{one_line, Entry, EntryActions, HookRow, Parts, RefusedRow, ServerRow, NOTE};
+use super::{
+    one_line, Entry, EntryActions, HookRow, OriginRow, Parts, RefusedRow, ServerRow, NOTE,
+};
 
 /// Every plugin the session in `workspace_dirs` finds under `cfg`: global
 /// ones, then project ones, each by name. A frontend draws them in this order.
@@ -167,12 +170,20 @@ fn row(found: &Found, state: PluginState, roots: &Roots, session: &SessionSwitch
         secrets: Vec::new(),
         other_clients: 0,
         notes: Vec::new(),
+        origin: None,
     };
+    // The folder's hash, taken once for what was recorded of it.
+    let record = InstallRecord::read(&roots.installs_root, &found.switch_key());
+    let hash_now = found
+        .plugin()
+        .and_then(|plugin| plugin.content_hash.clone())
+        .or_else(|| record.as_ref().and_then(|_| content_hash(&found.dir)));
+    entry.origin = record.map(|record| origin_row(&record, hash_now.as_deref()));
     match &found.discovered {
         Discovered::Rejected(rejection) => entry.description.clone_from(&rejection.reason),
         Discovered::Shadowed => {}
         Discovered::Loaded(plugin) => {
-            fill(&mut entry, found, plugin, roots);
+            fill(&mut entry, found, plugin, roots, hash_now.as_deref());
             entry.on = !off.contains(&found.switch_key());
             entry.actions.can_switch = true;
             entry.actions.can_trust = found.scope == Scope::Project && found.trust_key().is_some();
@@ -193,12 +204,29 @@ fn row(found: &Found, state: PluginState, roots: &Roots, session: &SessionSwitch
     entry
 }
 
+/// What `record` says the plugin was installed from, its folder hashing to
+/// `hash_now`. A folder that cannot be hashed counts as changed.
+fn origin_row(record: &InstallRecord, hash_now: Option<&str>) -> OriginRow {
+    let folder = record.commit.is_none();
+    OriginRow {
+        from: record
+            .origin
+            .words(record.url.as_deref(), record.subdir.as_deref()),
+        version: record.version.as_deref().filter(|_| !folder).map(one_line),
+        commit: record
+            .commit
+            .as_deref()
+            .map(|commit| commit.chars().take(12).collect()),
+        changed: hash_now != Some(record.content_hash.as_str()),
+    }
+}
+
 /// The parts of a row only a loaded plugin has.
-fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots) {
+fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots, hash_now: Option<&str>) {
     entry.description = one_line(plugin.manifest.description.as_deref().unwrap_or_default());
     // A plugin changed since its check reads as not checked.
     let record = CheckRecord::read(&roots.checks_root, &found.switch_key())
-        .filter(|record| record.holds_for(&found.dir, plugin.content_hash.as_deref()));
+        .filter(|record| record.holds_for(&found.dir, hash_now));
     entry.hooks = plugin
         .hooks
         .entries
@@ -373,6 +401,7 @@ pub fn listing(entries: &[Entry], filter: &str) -> String {
             let _ = writeln!(out, "{}\n", entry.description);
         }
         let _ = writeln!(out, "{} · {}", entry.state_words(), entry.folder);
+        let _ = writeln!(out, "\nfrom: {}", entry.from_words());
         let parts = entry.parts_words();
         if !parts.is_empty() {
             let _ = writeln!(out, "\n{parts}");

@@ -188,6 +188,22 @@ pub fn search_line(name: &str, entry: &IndexEntry) -> String {
     )
 }
 
+/// Where a plugin's bytes come from, as a person reads it before trusting
+/// them: `owner/name` for GitHub over an authenticated transport, else the
+/// whole address, so no other host passes for it.
+pub(crate) fn place_words(url: &str) -> String {
+    let shown = without_credentials(url.trim());
+    let hosted = [
+        "https://github.com/",
+        "ssh://github.com/",
+        "git@github.com:",
+    ];
+    if hosted.iter().any(|host| shown.starts_with(host)) {
+        return label(&shown);
+    }
+    shown
+}
+
 /// The registry as a person reads it: `owner/name` for a hosted git address
 /// (`https://github.com/camiloazula/lulu-coding-agents-plugins.git`), else the
 /// address as written.

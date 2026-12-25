@@ -256,6 +256,8 @@ fn rows(found: &[Entry], keys: &[KeyRow]) -> Vec<Row> {
             beneath(&mut rows, key, "  note", note, failed);
             key += 1;
         }
+        // What it was installed from, last: the parts above are what it does.
+        beneath(&mut rows, key, "  from", &entry.from_words(), false);
     }
     rows.push(
         Row::action(sheet::RELOAD_ID, sheet::RELOAD_LABEL, false)
