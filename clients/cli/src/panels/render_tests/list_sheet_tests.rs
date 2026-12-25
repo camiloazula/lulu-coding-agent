@@ -202,6 +202,7 @@ fn the_sessions_sheet_loads_and_asks_before_deleting() {
 /// in.
 #[test]
 fn the_skills_panel_says_on_off_trust_and_folder_in_words() {
+    crate::panels::plugins::testing::fixtures::scratch_home();
     let workspace = tempfile::tempdir().unwrap();
     let dir = workspace.path().join(".agents/skills/lint");
     std::fs::create_dir_all(&dir).unwrap();
