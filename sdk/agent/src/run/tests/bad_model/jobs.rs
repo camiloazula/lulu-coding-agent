@@ -64,7 +64,7 @@ impl ToolResultHooks for JobSeenOver {
         args: &serde_json::Value,
         _result: &mut String,
     ) {
-        if args.to_string() != let_go() {
+        if serde_json::from_str::<serde_json::Value>(&let_go()).unwrap() != *args {
             return;
         }
         let running = JobBoard::existing(&ctx.session.state).and_then(|board| board.current());
