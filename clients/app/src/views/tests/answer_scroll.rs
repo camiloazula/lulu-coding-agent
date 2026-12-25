@@ -578,12 +578,12 @@ fn the_rail_keeps_its_marks_in_the_frame_that_draws_a_delta(cx: &mut TestAppCont
     let session = session_of(cx, Time::Held, false);
     for prompt in ["one", "two", "three"] {
         session.update(cx, |session_view, _, cx| {
-            session_view.begin_turn(prompt, cx)
+            session_view.begin_turn(prompt, cx);
         });
         session.apply(cx, said("Done.".to_string()));
     }
     session.update(cx, |session_view, _, cx| {
-        session_view.begin_turn("four", cx)
+        session_view.begin_turn("four", cx);
     });
     let delta = |text: &str| AgentEvent::TextDelta {
         data: text.to_string(),
