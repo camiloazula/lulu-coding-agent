@@ -91,7 +91,8 @@ fn a_swap_that_did_not_end_is_finished_or_undone() {
     // As an earlier lulu named it.
     folder(root.path(), ".old-before-it-77");
 
-    tidy(root.path(), locks.path());
+    let put_back = tidy(root.path(), locks.path());
+    assert_eq!(put_back, ["before-it", "lost-one"]);
     assert_eq!(names(root.path()), ["before-it", "kept", "lost-one"]);
     let note = std::fs::read_to_string(root.path().join("lost-one/note")).unwrap();
     assert_eq!(note, ".old-lost-one_200-9-0");
@@ -104,7 +105,8 @@ fn a_folder_moved_aside_stays_while_an_install_runs() {
     let aside = folder(root.path(), ".old-kept_1-9-0");
     let running = InstallLock::take(locks.path(), root.path()).unwrap();
     tidy(root.path(), locks.path());
-    forget_swaps(root.path(), locks.path(), "kept");
+    let error = forget_swaps(root.path(), locks.path(), "kept").unwrap_err();
+    assert!(matches!(error, InstallError::Busy { .. }), "{error}");
     assert!(aside.exists());
     assert!(!root.path().join("kept").exists());
     drop(running);
@@ -117,7 +119,7 @@ fn a_removed_plugin_is_not_put_back() {
     folder(root.path(), ".old-gone_1-9-0");
     folder(root.path(), ".old-gone-77");
     folder(root.path(), ".old-gone-too_1-9-0");
-    forget_swaps(root.path(), locks.path(), "gone");
+    forget_swaps(root.path(), locks.path(), "gone").unwrap();
     assert_eq!(names(root.path()), [".old-gone-too_1-9-0"]);
 }
 
@@ -195,4 +197,115 @@ fn a_linked_lock_file_is_refused() {
         Err(InstallError::Lock { .. })
     ));
     assert!(!elsewhere.exists());
+}
+
+/// The lock of a root is not taken by an install that only looks there, so it
+/// keeps none waiting.
+#[test]
+fn a_root_with_nothing_to_tidy_is_not_locked() {
+    let root = TempDir::new().unwrap();
+    let locks = TempDir::new().unwrap();
+    folder(root.path(), "kept");
+    assert!(tidy(root.path(), locks.path()).is_empty());
+    assert!(!lock_path(locks.path(), root.path(), "lock").exists());
+}
+
+/// A lock that is let go while it is waited for is taken: the first try is
+/// made while it is held, and no other wait is needed to make it so.
+#[tokio::test]
+async fn a_lock_let_go_while_waited_for_is_taken() {
+    let root = TempDir::new().unwrap();
+    let locks = TempDir::new().unwrap();
+    let held = InstallLock::take(locks.path(), root.path()).unwrap();
+    let wait = Duration::from_secs(30);
+    let (taken, ()) = tokio::join!(
+        InstallLock::take_within(locks.path(), root.path(), wait),
+        async { drop(held) }
+    );
+    taken.unwrap();
+}
+
+#[tokio::test]
+async fn a_lock_held_past_the_wait_is_busy() {
+    let root = TempDir::new().unwrap();
+    let locks = TempDir::new().unwrap();
+    let _held = InstallLock::take(locks.path(), root.path()).unwrap();
+    let error = InstallLock::take_within(locks.path(), root.path(), Duration::from_millis(120))
+        .await
+        .unwrap_err();
+    assert!(matches!(error, InstallError::Busy { .. }), "{error}");
+}
+
+/// A staging folder an install left, its lock file in it.
+fn left(parent: &Path) -> PathBuf {
+    let dir = folder(parent, ".install-1-2-0");
+    std::fs::write(dir.join(HELD), "").unwrap();
+    dir
+}
+
+/// Make `dir` look as if nothing changed in it for two days.
+#[cfg(unix)]
+fn age(dir: &Path) {
+    let then = SystemTime::now() - 2 * UNTOLD_AGE;
+    File::open(dir).unwrap().set_modified(then).unwrap();
+}
+
+/// What a lock on a file system without locks answers.
+fn no_locks(_: &File) -> Result<(), TryLockError> {
+    Err(TryLockError::Error(io::ErrorKind::Unsupported.into()))
+}
+
+#[test]
+fn a_folder_whose_lock_cannot_be_tried_is_left() {
+    let parent = TempDir::new().unwrap();
+    let dir = left(parent.path());
+    sweep_stages_with(parent.path(), no_locks);
+    assert!(dir.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_whose_lock_cannot_be_tried_is_swept_when_a_day_old() {
+    let parent = TempDir::new().unwrap();
+    let dir = left(parent.path());
+    age(&dir);
+    sweep_stages_with(parent.path(), no_locks);
+    assert!(!dir.exists());
+
+    // One that is held stays, however old.
+    let dir = left(parent.path());
+    age(&dir);
+    sweep_stages_with(parent.path(), |_| Err(TryLockError::WouldBlock));
+    assert!(dir.exists());
+}
+
+/// NFS locks a file for one process only when it is open for writing.
+#[test]
+fn a_lock_is_tried_on_a_file_open_for_writing() {
+    use std::io::Write as _;
+
+    let parent = TempDir::new().unwrap();
+    let dir = left(parent.path());
+    sweep_stages_with(parent.path(), |mut file| {
+        file.write_all(b"x").map_err(TryLockError::Error)
+    });
+    assert!(!dir.exists(), "the file could not be written");
+}
+
+/// A project's file system without locks takes an install all the same: the
+/// folder it lands in stands unlocked, and no other sweeps it while it is new.
+#[test]
+fn a_landing_folder_needs_no_lock() {
+    let root = TempDir::new().unwrap();
+    let locks = TempDir::new().unwrap();
+    let unsupported = |_: &File| Err(io::Error::from(io::ErrorKind::Unsupported));
+    let landing = Staging::landing_with(root.path(), locks.path(), unsupported).unwrap();
+    assert!(landing.dir.is_dir());
+    sweep_stages_with(root.path(), no_locks);
+    assert!(landing.dir.is_dir());
+    let dir = landing.dir.clone();
+    drop(landing);
+    assert!(!dir.exists());
+    // A staging folder of lulu's home is still locked or not made.
+    assert!(Staging::held_by(root.path(), locks.path(), unsupported).is_err());
 }

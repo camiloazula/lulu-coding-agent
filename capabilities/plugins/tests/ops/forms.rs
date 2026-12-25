@@ -1,5 +1,9 @@
 //! Each form of `/plugins`: what it reads, refuses, writes and removes.
 
+use std::fmt::Write as _;
+
+use sha2::{Digest as _, Sha256};
+
 use super::*;
 
 pub(super) fn refused(step: PluginFormNext) -> String {
@@ -316,6 +320,74 @@ fn remove_asks_first_deletes_the_folder_and_keeps_the_data() {
         refused(fixture.run(remove("proj"), &cfg)),
         ops::unknown("proj")
     );
+}
+
+/// An update cut short between its two renames leaves only the old copy, moved
+/// aside: a removal finds the plugin all the same, and leaves no copy that
+/// would put it back.
+#[test]
+fn a_plugin_an_update_left_aside_is_removed_by_its_name() {
+    let fixture = Fx::new();
+    for project in [false, true] {
+        let dir = fixture.skill_plugin(project, "cut");
+        let aside = dir.with_file_name(".old-cut_1-9-0");
+        std::fs::rename(&dir, &aside).unwrap();
+        let mut cfg = config();
+        assert!(fixture.found(&cfg).iter().all(|found| found.name != "cut"));
+
+        let PluginFormNext::Ask(removal) = fixture.run(remove("cut"), &cfg) else {
+            panic!("the plugin is found and a removal asks first");
+        };
+        saved(removal.confirm(&fixture.place(&cfg)), &mut cfg);
+        assert!(!dir.exists() && !aside.exists());
+        assert_eq!(
+            refused(fixture.run(remove("cut"), &cfg)),
+            ops::unknown("cut")
+        );
+    }
+}
+
+/// The old copies go before the folder: where one cannot go now, because an
+/// install runs, the plugin stays too, and no copy brings it back later.
+#[test]
+fn a_removal_that_cannot_forget_the_old_copies_removes_nothing() {
+    let fixture = Fx::new();
+    let dir = fixture.skill_plugin(false, "kept");
+    let aside = dir.with_file_name(".old-kept_1-9-0");
+    let cfg = config();
+    let PluginFormNext::Ask(removal) = fixture.run(remove("kept"), &cfg) else {
+        panic!("a removal asks first");
+    };
+    std::fs::create_dir(&aside).unwrap();
+    let installs = lulu_home().join("plugin-installs");
+    std::fs::create_dir_all(&installs).unwrap();
+    let held = root_lock(&installs, dir.parent().unwrap());
+
+    let words = refused(removal.confirm(&fixture.place(&cfg)));
+    assert!(
+        words.starts_with("Not removed: another install is running in "),
+        "{words}"
+    );
+    assert!(dir.join("plugin.json").is_file() && aside.is_dir());
+
+    drop(held);
+    let mut cfg = cfg;
+    saved(removal.confirm(&fixture.place(&cfg)), &mut cfg);
+    assert!(!dir.exists() && !aside.exists());
+}
+
+/// The lock an install holds while it changes the plugin root `root`: named
+/// in `installs` by the root's hash.
+fn root_lock(installs: &Path, root: &Path) -> std::fs::File {
+    let root = dunce::canonicalize(root).unwrap();
+    let digest = Sha256::digest(root.as_os_str().as_encoded_bytes());
+    let mut name = String::new();
+    for byte in digest {
+        write!(name, "{byte:02x}").unwrap();
+    }
+    let file = secure_storage::open_private_lock(&installs.join(format!("{name}.lock"))).unwrap();
+    file.try_lock().unwrap();
+    file
 }
 
 /// A yes removes the plugin the question named, by its folder: a removal for

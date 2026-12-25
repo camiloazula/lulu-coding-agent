@@ -116,6 +116,19 @@ fn installed(registry: &Registry) -> PathBuf {
 }
 
 /// The staging folders of the installs shown and not yet applied or dropped.
+/// The lock file of the global root, which an install leaves in the home,
+/// unlocked.
+fn lock_of_the_root(registry: &Registry) -> PathBuf {
+    std::fs::read_dir(&registry.roots.installs_root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "lock")
+        })
+        .unwrap()
+}
+
 fn stages(registry: &Registry) -> Vec<PathBuf> {
     std::fs::read_dir(registry.roots.installs_root.join("staging"))
         .into_iter()
@@ -384,18 +397,11 @@ async fn an_installed_plugin_that_changed_meanwhile_is_left_alone() {
 }
 
 #[tokio::test]
-async fn an_install_waits_for_no_other_and_says_one_runs() {
+async fn an_install_waits_a_moment_for_another_and_then_says_one_runs() {
     let (registry, _) = released();
     // An install leaves the root's lock file in the home, unlocked.
     apply(prepare(&registry).await).await.unwrap();
-    let lock = std::fs::read_dir(&registry.roots.installs_root)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .find(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == "lock")
-        })
-        .unwrap();
+    let lock = lock_of_the_root(&registry);
     std::fs::remove_dir_all(installed(&registry)).unwrap();
     let prepared = prepare(&registry).await;
     let held = std::fs::File::open(&lock).unwrap();
@@ -409,4 +415,21 @@ async fn an_install_waits_for_no_other_and_says_one_runs() {
         )
     );
     assert!(!installed(&registry).exists());
+}
+
+/// Every `prepare` may hold the root's lock for a moment: an agreed install
+/// waits for it instead of being refused.
+#[tokio::test]
+async fn an_agreed_install_waits_for_a_lock_that_is_let_go() {
+    let (registry, _) = released();
+    apply(prepare(&registry).await).await.unwrap();
+    let lock = lock_of_the_root(&registry);
+    std::fs::remove_dir_all(installed(&registry)).unwrap();
+    let prepared = prepare(&registry).await;
+    let held = std::fs::File::open(&lock).unwrap();
+    held.try_lock().unwrap();
+    // The install is polled first, finds the lock held and waits.
+    let (report, ()) = tokio::join!(apply(prepared), async { drop(held) });
+    report.unwrap();
+    assert!(installed(&registry).is_dir());
 }

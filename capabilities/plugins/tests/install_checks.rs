@@ -199,7 +199,62 @@ async fn a_plugin_an_update_left_aside_is_put_back_before_the_plan() {
         prepared.plan().question(),
         "Update alpha from 0.1.0 to 0.2.0?"
     );
+    assert_eq!(warnings(&prepared)[0], PUT_BACK);
     assert!(root.join("alpha/plugin.json").is_file());
+}
+
+const PUT_BACK: &str = "alpha was put back: an update of it that did not end had moved it aside";
+
+/// An installed `alpha` and, in another folder, the plugin `beta`.
+async fn alpha_beside_beta(registry: &Registry) -> (PathBuf, Source) {
+    let first = folder(registry, "first", "0.1.0");
+    install_from(registry, &Source::Path(first), false).await;
+    let beta = registry.tmp.path().join("beta");
+    std::fs::create_dir_all(&beta).unwrap();
+    let manifest = json!({
+        "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+        "name": "beta",
+    });
+    std::fs::write(beta.join("plugin.json"), manifest.to_string()).unwrap();
+    (registry.home.join("plugins"), Source::Path(beta))
+}
+
+fn leave_alpha_aside(root: &Path) {
+    std::fs::rename(root.join("alpha"), root.join(".old-alpha_1-2-0")).unwrap();
+}
+
+#[tokio::test]
+async fn an_install_of_another_plugin_says_what_it_put_back() {
+    let registry = Registry::new();
+    let (root, beta) = alpha_beside_beta(&registry).await;
+    leave_alpha_aside(&root);
+    let prepared = prepare(&registry, &beta, Scope::Global, false)
+        .await
+        .unwrap();
+    assert_eq!(warnings(&prepared), [PUT_BACK]);
+    assert!(root.join("alpha/plugin.json").is_file());
+
+    // Cut short between the plan and the yes, it is the report that says so.
+    leave_alpha_aside(&root);
+    let consent = prepared.plan().agreed_by_answer();
+    let report = prepared.apply(consent, &[]).await.unwrap();
+    assert_eq!(report.put_back, ["alpha"]);
+    assert!(report.lines().iter().any(|line| line == PUT_BACK));
+    assert!(root.join("alpha/plugin.json").is_file());
+}
+
+#[tokio::test]
+async fn an_install_refused_after_putting_a_plugin_back_says_both() {
+    let registry = Registry::new();
+    let (root, _) = alpha_beside_beta(&registry).await;
+    leave_alpha_aside(&root);
+    let same = Source::Path(folder(&registry, "again", "0.1.0"));
+    let error = prepare(&registry, &same, Scope::Global, false)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("is already installed"), "{error}");
+    assert!(error.ends_with(PUT_BACK), "{error}");
 }
 
 #[tokio::test]

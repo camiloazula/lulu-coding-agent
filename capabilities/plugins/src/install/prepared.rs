@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use capabilities_core::sandbox::Settings;
 
@@ -46,6 +47,11 @@ pub struct PrepareRequest<'a> {
     /// makes a trusted project plugin ask again.
     pub pins: &'a HashMap<String, String>,
 }
+
+/// How long [`Prepared::apply`] waits for another to let the root's lock go:
+/// every [`prepare`] takes it for a moment when a swap did not end, and
+/// another agreed install for the time it places and checks its plugin.
+const BUSY_WAIT: Duration = Duration::from_secs(2);
 
 /// A plugin fetched, read and waiting for a yes. Dropping it removes the
 /// fetched copy.
@@ -126,9 +132,6 @@ pub async fn prepare(request: PrepareRequest<'_>) -> Result<Prepared, InstallErr
         ..
     } = request;
     let root = make_root(roots, scope)?;
-    // A swap that did not end is finished or undone before what is installed
-    // is looked at.
-    tidy(&root, &roots.installs_root);
     let staging = new_staging(roots)?;
     let staged = stage(request, &staging.dir).await?;
     let (content_hash, plugin) = read_staged(&staged)?;
@@ -139,10 +142,13 @@ pub async fn prepare(request: PrepareRequest<'_>) -> Result<Prepared, InstallErr
         refuse_global_name(roots, &name)?;
     }
 
+    // A swap that did not end is finished or undone before what is installed
+    // is looked at.
+    let put_back = tidy(&root, &roots.installs_root);
     let target = root.join(&name);
-    let before = TargetSeen::of(&target)?;
-    let installed = Installation::at(roots, &target, &before);
-    let kind = installed.kind(&name, version.as_deref(), force)?;
+    let (before, installed, kind) =
+        Installation::replaced_by(roots, &target, &name, version.as_deref(), force)
+            .map_err(|error| saying_put_back(error, &put_back))?;
     let parts = PartsListing::of(&plugin);
     let changes = installed.changes(&parts, &staged.copy);
     // A project plugin whose folder is pinned loads without asking.
@@ -151,10 +157,8 @@ pub async fn prepare(request: PrepareRequest<'_>) -> Result<Prepared, InstallErr
     let trusted_now =
         !trusted_already && matches!(&before, TargetSeen::Hashed(hash) if pin == Some(hash));
     let sandbox = PlanSandbox::of(request.sandbox, capability_io::sandbox::support());
-    let mut warnings: Vec<String> = sandbox
-        .warning(&outside_names(&parts))
-        .into_iter()
-        .collect();
+    let mut warnings: Vec<String> = put_back.iter().map(|name| put_back_words(name)).collect();
+    warnings.extend(sandbox.warning(&outside_names(&parts)));
     warnings.extend(parts_off(&plugin));
     warnings.extend(reaches_outside(&plugin));
     warnings.extend(source_warnings(&name, &staged.provenance));
@@ -238,8 +242,8 @@ impl Prepared {
         } = self;
         let (name, scope) = (plan.name.clone(), plan.scope);
         let root = make_root(&roots, scope)?;
-        let _lock = InstallLock::take(&roots.installs_root, &root)?;
-        settle_swaps(&root);
+        let _lock = InstallLock::take_within(&roots.installs_root, &root, BUSY_WAIT).await?;
+        let put_back = settle_swaps(&root);
         if !std::fs::symlink_metadata(&staged).is_ok_and(|metadata| metadata.is_dir()) {
             return Err(InstallError::StageGone);
         }
@@ -282,7 +286,26 @@ impl Prepared {
             },
             PlanKind::Replace { .. } => Installed::Replaced,
         };
-        Ok(AddReport::of(plugin, name, scope, target, installed, check))
+        let mut report = AddReport::of(plugin, name, scope, target, installed, check);
+        report.put_back = put_back;
+        Ok(report)
+    }
+}
+
+/// What is said of a plugin lulu put back in its root.
+pub(super) fn put_back_words(name: &str) -> String {
+    format!("{name} was put back: an update of it that did not end had moved it aside")
+}
+
+/// A refusal of an install that had already put plugins back says so too.
+fn saying_put_back(error: InstallError, put_back: &[String]) -> InstallError {
+    if put_back.is_empty() {
+        return error;
+    }
+    let words: Vec<String> = put_back.iter().map(|name| put_back_words(name)).collect();
+    InstallError::AfterPutBack {
+        words: words.join("; "),
+        error: Box::new(error),
     }
 }
 
@@ -308,7 +331,7 @@ fn place(
     plan: &str,
     before: &TargetSeen,
 ) -> Result<(), InstallError> {
-    let landing = Staging::new(root, &roots.installs_root)?;
+    let landing = Staging::landing(root, &roots.installs_root)?;
     let landed = landing.dir.join(name);
     carry(staged, &landed)?;
     if content_hash(&landed).as_deref() != Some(plan) {
@@ -447,6 +470,21 @@ struct Installation {
 }
 
 impl Installation {
+    /// What stands at `target`, and as what a new plugin `name` at `version`
+    /// may take its place.
+    fn replaced_by(
+        roots: &Roots,
+        target: &Path,
+        name: &str,
+        version: Option<&str>,
+        force: bool,
+    ) -> Result<(TargetSeen, Self, PlanKind), InstallError> {
+        let before = TargetSeen::of(target)?;
+        let installed = Self::at(roots, target, &before);
+        let kind = installed.kind(name, version, force)?;
+        Ok((before, installed, kind))
+    }
+
     fn at(roots: &Roots, target: &Path, seen: &TargetSeen) -> Self {
         let mut installation = Self {
             dir: None,

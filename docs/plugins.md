@@ -821,8 +821,9 @@ shows the same plan and asks under it.
   warns when the folder changed, when it comes from another source, and when a
   registry gives the installed version another commit.
 - **An update that is interrupted loses nothing.** The old folder is kept until
-  the new one is in place, and the next install puts it back when the new one
-  never got there.
+  the new one is in place. When the new one never got there, the next install
+  into the same plugin folder puts the old one back and says so, and so does a
+  removal by name before it removes it.
 - **A project plugin is trusted by the hash of its folder** ([Trust](#trust)),
   not by where it came from.
 

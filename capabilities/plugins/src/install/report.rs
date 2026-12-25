@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use super::parts_listing::{shown, shown_version};
+use super::prepared::put_back_words;
 use crate::ops;
 use crate::plugin::{Plugin, Scope};
 use crate::probe::Report;
@@ -49,6 +50,9 @@ pub struct AddReport {
     /// What the check found: the schema half always, the probe for a global
     /// plugin.
     pub check: Report,
+    /// The plugins the install put back in its root, which updates that did
+    /// not end had moved aside.
+    pub put_back: Vec<String>,
 }
 
 impl AddReport {
@@ -109,6 +113,7 @@ impl AddReport {
                 .map(|secrets| shown(&secrets.asks_for()))
                 .collect(),
             check,
+            put_back: Vec::new(),
         }
     }
 
@@ -123,6 +128,7 @@ impl AddReport {
     #[must_use]
     pub fn lines(&self) -> Vec<String> {
         let mut lines = self.check.lines();
+        lines.extend(self.put_back.iter().map(|name| put_back_words(name)));
         let label = ops::folder_label(&self.dir, self.scope);
         let version = self.version.as_deref().map_or_else(String::new, |version| {
             format!(" {}", shown_version(version))

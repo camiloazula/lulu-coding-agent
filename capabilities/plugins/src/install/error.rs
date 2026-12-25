@@ -215,6 +215,13 @@ pub enum InstallError {
          again"
     )]
     InstalledChanged { name: String },
+    /// A refusal of an install that had first put back a plugin an earlier
+    /// update left moved aside.
+    #[error("{error}\n{words}")]
+    AfterPutBack {
+        words: String,
+        error: Box<InstallError>,
+    },
     #[error("another install is running in {}: try again when it ends", .root.display())]
     Busy { root: PathBuf },
     #[error("cannot lock {}: {error}", .path.display())]

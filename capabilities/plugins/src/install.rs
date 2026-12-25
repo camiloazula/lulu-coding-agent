@@ -48,6 +48,30 @@ pub use report::{AddReport, Installed};
 pub use scaffold::{hook_example, new_plugin, HOOK_COMMANDS};
 pub(crate) use staging::forget_swaps;
 
+/// Finish or undo the swaps that did not end in each plugin root that is
+/// there, so that a plugin an interrupted update left moved aside is found by
+/// its name.
+pub(crate) fn settle_roots(roots: &Roots) {
+    for spec in &roots.roots {
+        if let Some(root) = standing_root(spec) {
+            staging::settle(&root, &roots.installs_root);
+        }
+    }
+}
+
+/// The plugin folder of `spec`, when it and each folder on the way from its
+/// base are real ones, as [`make_root`] makes them.
+fn standing_root(spec: &RootSpec) -> Option<PathBuf> {
+    let mut dir = spec.base.clone();
+    for part in Path::new(spec.relative).components() {
+        dir.push(part);
+        if !std::fs::symlink_metadata(&dir).ok()?.file_type().is_dir() {
+            return None;
+        }
+    }
+    Some(dir)
+}
+
 /// The root plugins of `scope` are read from.
 fn spec_of(roots: &Roots, scope: Scope) -> Result<&RootSpec, InstallError> {
     roots
