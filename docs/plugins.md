@@ -696,8 +696,8 @@ answers, so a project's plugin is never loaded on sight.
 - A **global** plugin is trusted, because you put it in `~/.lulu/plugins`.
 - A **project** plugin is listed and does nothing (no hook, no server, no skill)
   until you trust it with `/plugins trust <name>` or the Plugins sheet.
-  Trusting it pins a hash of the whole folder. Any change to any file drops the
-  pin, and lulu asks again. lulu looks again before the plugin's first hook of
+  Trusting it pins a hash of the whole folder. Any change to any file in it
+  drops the pin, and lulu asks again. lulu looks again before the plugin's first hook of
   each turn and before it starts one of its servers. `PLUGIN_DATA` is outside
   the folder, so what a plugin writes there never drops the pin.
 - A plugin's skills and servers are as trusted as the plugin.
@@ -708,9 +708,12 @@ Trust is for good: there is no "trust for this session".
 
 Before it pins anything, lulu lists the plugin: its hooks and their commands,
 its servers and how each starts, the names (never the values) of the variables
-and headers they are given, any server outside the sandbox, its skills and the
-keys it asks for. Then it asks. The terminal asks under the list, an editor
-offers **Trust** and **Keep asking**, and the app asks on the plugin's row.
+and headers they are given, the tools of lulu's its server answers for, any
+server outside the sandbox, its skills and the keys it asks for, with the same
+warnings as [the plan of an install](#what-add-asks). Then it asks. The
+terminal asks under the list and takes `y` for yes: Enter does not trust, so a
+key pressed for something else trusts nothing. An editor offers **Trust** and
+**Keep asking**, and the app asks on the plugin's row.
 Only the content that was listed is pinned: a folder that changes while the
 question is open is not trusted, and `/plugins trust` lists it again.
 
@@ -742,6 +745,9 @@ entries and 64 MiB. lulu clones with your git credentials, runs no git hook,
 never prompts for a password and gives up after 180 seconds. A project plugin
 cannot take a global plugin's name.
 
+lulu fetches no Git LFS files: a plugin that holds a pointer file in place of
+one is refused.
+
 An address says how git reaches it, and lulu treats them by what each checks:
 
 | Transport | Typed by you, or your registry | Named by a registry's index |
@@ -751,16 +757,41 @@ An address says how git reaches it, and lulu treats them by what each checks:
 | `git://`, `http://` | yes, with a warning: they check nothing, so anyone between you and the host can change what arrives | no |
 | Anything else (`ext::`, `fd::`, other schemes) | no | no |
 
+A fetch keeps to the address's own transport, so a redirect cannot send it on:
+an `https` address is not followed to `http` or `git`, and an `http` one may go
+to `https`. lulu reads the address as your git config rewrites it
+(`url.insteadOf`). A repository a registry's index names may use only `https`
+and `ssh`.
+
 Each command exits 0 when it did what it says, 1 when it refused, a hook
 failed its check, or you said no, and 2 for wrong arguments.
 
 ### What add asks
 
-`add` fetches the plugin into a folder of its own and reads it. Nothing of the
-plugin runs and no installed plugin changes. Then it prints the **plan**: the
-name and version, where it comes from and at which commit, its hooks, servers,
-skills and keys, what differs from the installed one, and the warnings. Then
-it asks. Only a yes installs, and it installs exactly what the plan shows.
+`add` fetches the plugin into a folder of lulu's home
+(`~/.lulu/plugin-installs/staging`) and reads it. Nothing of the plugin runs
+and no installed plugin changes. Then it prints the **plan**: the name and
+version, where it comes from and at which commit, its hooks, servers, skills
+and keys, the tools of lulu's its server answers for (`web_search`), what
+differs from the installed one, and the warnings. Then it asks. Only a yes
+installs, and it installs exactly what the plan shows.
+
+The plan warns when:
+
+- the OS sandbox is off, or cannot be used here;
+- part of the plugin is refused, and so off;
+- an argument of a hook or a server holds `..`, so it may reach outside the
+  plugin's folder;
+- the installed copy was changed since it was installed, or came from another
+  source;
+- a release has another commit than the one installed, or a tag or the
+  transport can be changed by someone else;
+- the update makes a trusted project plugin ask again;
+- a line is too long to show whole.
+
+A plugin's own words are shown so that they cannot pass for lulu's: a character
+that draws nothing is marked `�`, a line break `⏎`, a run of spaces is one
+space, and a version that is not a short SemVer is quoted.
 
 | Flag | What it does |
 |---|---|
@@ -777,20 +808,25 @@ shows the same plan and asks under it.
 - **A release is a commit.** A registry with a `pins.json` gives the commit of
   each release, and that commit is what lulu fetches, not the tag. A release it
   lists without a commit is not installed, and a `pins.json` that cannot be
-  read is an error. A registry without the file is installed from by tag, and
-  the plan warns that the tag can be moved.
+  read is an error. A registry without the file is installed from by tag (never
+  a branch of the same name), and the plan warns that the tag can be moved.
 - **Commits are 40 hex digits.** Only SHA-1 repositories can be pinned.
 - **The plan is what is placed.** lulu hashes the fetched folder when it makes
   the plan. A yes to it installs only that content, and only if the installed
   plugin is still as the plan saw it.
 - **lulu keeps a record** in `~/.lulu/plugin-installs` of where each plugin
   came from, its commit, its version and its hash. The plugin's row shows it
-  as **Source** and says whether the folder has changed since. A registry that
-  later gives the same version another commit is warned about.
+  as **Source** and says whether the folder has changed since. A later install
+  warns when the folder changed, when it comes from another source, and when a
+  registry gives the installed version another commit.
+- **An update that is interrupted loses nothing.** The old folder is kept until
+  the new one is in place, and the next install puts it back when the new one
+  never got there.
 - **A project plugin is trusted by the hash of its folder** ([Trust](#trust)),
   not by where it came from.
 
-What none of this covers is what a plugin's server downloads when it starts.
+None of this covers what is outside the plugin's folder: a file a hook or a
+server names elsewhere, and what a server downloads when it starts.
 `npx -y package@version` fetches code from npm that no commit of the plugin
 pins, and both browser plugins start that way.
 

@@ -274,3 +274,20 @@ fn a_registry_description_is_one_bounded_line_with_no_controls() {
     let failed = registry_failed("git said\r\nno\u{1b}[31m");
     assert!(!failed.chars().any(char::is_control), "{failed:?}");
 }
+
+#[test]
+fn an_odd_version_is_quoted_in_the_from_line() {
+    let record = crate::install::InstallRecord {
+        plugin: "key".to_owned(),
+        installed_at: 0,
+        origin: crate::install::Origin::Repository,
+        url: Some("https://github.com/me/x.git".to_owned()),
+        subdir: None,
+        requested: None,
+        commit: Some("a".repeat(40)),
+        content_hash: "hash".to_owned(),
+        version: Some("1.0.0 · changed".to_owned()),
+    };
+    let row = entries::origin_row(&record, Some("hash"));
+    assert_eq!(row.version.as_deref(), Some("\"1.0.0 . changed\""));
+}

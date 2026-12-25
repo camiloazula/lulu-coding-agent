@@ -15,7 +15,7 @@ use crate::check::{CheckRecord, CheckState};
 use crate::config_access::PluginsConfigExt as _;
 use crate::discovery::{discover, Roots};
 use crate::hooks::{is_gate, HookSpec};
-use crate::install::InstallRecord;
+use crate::install::{shown_version, InstallRecord};
 use crate::ops;
 use crate::plugin::{Discovered, Found, Plugin, Scope};
 use crate::skill_roots::{session_mcp_servers_in, session_skill_roots_in};
@@ -206,13 +206,17 @@ fn row(found: &Found, state: PluginState, roots: &Roots, session: &SessionSwitch
 
 /// What `record` says the plugin was installed from, its folder hashing to
 /// `hash_now`. A folder that cannot be hashed counts as changed.
-fn origin_row(record: &InstallRecord, hash_now: Option<&str>) -> OriginRow {
+pub(super) fn origin_row(record: &InstallRecord, hash_now: Option<&str>) -> OriginRow {
     let folder = record.commit.is_none();
     OriginRow {
         from: record
             .origin
             .words(record.url.as_deref(), record.subdir.as_deref()),
-        version: record.version.as_deref().filter(|_| !folder).map(one_line),
+        version: record
+            .version
+            .as_deref()
+            .filter(|_| !folder)
+            .map(shown_version),
         commit: record
             .commit
             .as_deref()

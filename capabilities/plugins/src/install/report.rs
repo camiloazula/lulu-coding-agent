@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use super::parts_listing::{shown, shown_version};
 use crate::ops;
 use crate::plugin::{Plugin, Scope};
 use crate::probe::Report;
@@ -29,9 +30,10 @@ pub struct AddReport {
     /// The plugin's folder.
     pub dir: PathBuf,
     pub installed: Installed,
-    /// The manifest's `version`.
+    /// The manifest's `version`, as written.
     pub version: Option<String>,
     /// Each hook as `before_tool  ./dev.lulu/gate`, an `async` one marked.
+    /// These and the lists below hold the plugin's words as they are shown.
     pub hooks: Vec<String>,
     pub skills: Vec<String>,
     /// Servers by their `<plugin>/<server>` name.
@@ -73,16 +75,16 @@ impl AddReport {
                     format!(
                         "{}  {}{}",
                         point.as_str(),
-                        spec.command.join(" "),
+                        shown(&spec.command.join(" ")),
                         if spec.is_async { "  (async)" } else { "" }
                     )
                 })
                 .collect(),
-            skills: plugin.skills.clone(),
+            skills: plugin.skills.iter().map(|name| shown(name)).collect(),
             servers: plugin
                 .mcp_servers
                 .iter()
-                .map(capabilities_core::PluginMcpServer::id)
+                .map(|server| shown(&server.id()))
                 .collect(),
             outside_sandbox: plugin
                 .hooks
@@ -94,12 +96,17 @@ impl AddReport {
                         .iter()
                         .any(|server| server.name == declared.server)
                 })
-                .map(|declared| format!("{}/{}: {}", plugin.name, declared.server, declared.why))
+                .map(|declared| {
+                    shown(&format!(
+                        "{}/{}: {}",
+                        plugin.name, declared.server, declared.why
+                    ))
+                })
                 .collect(),
             secrets: plugin
                 .server_secrets()
                 .iter()
-                .map(capabilities_core::ServerSecrets::asks_for)
+                .map(|secrets| shown(&secrets.asks_for()))
                 .collect(),
             check,
         }
@@ -117,17 +124,18 @@ impl AddReport {
     pub fn lines(&self) -> Vec<String> {
         let mut lines = self.check.lines();
         let label = ops::folder_label(&self.dir, self.scope);
-        let version = self
-            .version
-            .as_deref()
-            .map_or_else(String::new, |version| format!(" {version}"));
+        let version = self.version.as_deref().map_or_else(String::new, |version| {
+            format!(" {}", shown_version(version))
+        });
         let verb = match &self.installed {
             Installed::New => format!("Installed plugin {}{version}", self.name),
             Installed::Updated { from, to } => format!(
                 "Updated plugin {} from {} to {}",
                 self.name,
-                from.as_deref().unwrap_or("an unversioned release"),
-                to.as_deref().unwrap_or("an unversioned release")
+                from.as_deref()
+                    .map_or_else(|| "an unversioned release".to_owned(), shown_version),
+                to.as_deref()
+                    .map_or_else(|| "an unversioned release".to_owned(), shown_version)
             ),
             Installed::Replaced => format!("Replaced plugin {}{version}", self.name),
         };

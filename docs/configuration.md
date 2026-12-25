@@ -61,7 +61,7 @@ The Lulu home is `~/.lulu`:
 | `skills/` | Lulu's own global skills. |
 | `plugins/` | Installed plugins, and their data folders. |
 | `plugin-checks/` | The result of each plugin's last check. |
-| `plugin-installs/` | What each plugin was installed from, and the lock that keeps two installs apart. |
+| `plugin-installs/` | What each plugin was installed from, the locks that keep two installs apart, and in `staging/` what an install has fetched and you have not answered yet. |
 | `plugin-trust/` | What each trusted project plugin held when it was trusted. |
 
 The first start writes each capability's default settings into `config.yaml`.

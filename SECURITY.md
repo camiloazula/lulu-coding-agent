@@ -391,11 +391,16 @@ said yes, or you passed `--yes`; a server outside the sandbox needs
 `--allow-outside-sandbox` as well when nobody is asked. Fetching runs no git
 hook and nothing of the plugin. A global plugin's hooks run once after the
 yes, to check them. A project plugin runs nothing until you trust it, after a
-list of what it holds, and only that content is trusted.
+list of what it holds, and the trust holds while its folder holds what was
+listed.
 
 A registry with a `pins.json` is installed from by commit, so a moved tag
 changes nothing. Not covered:
 
+- What is outside the plugin's folder. The hash of an install and of a trust is
+  of that folder only: a hook or a server may name a program or a script
+  elsewhere, which can change without lulu asking again. lulu warns of an
+  argument that holds `..`, and shows each command for you to read.
 - What a plugin's server downloads when it starts (`npx -y package@version`).
 - Who is at the other end of a `git://` or `http://` address you typed or
   configured: they check nothing, and the plan warns of it.

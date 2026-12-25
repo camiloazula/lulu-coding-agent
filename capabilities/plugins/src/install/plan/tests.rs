@@ -1,7 +1,7 @@
 //! A plan's sandbox, question, consent and the lines no install in a test
 //! reaches.
 
-use capabilities_core::sandbox::Settings;
+use capabilities_core::sandbox::{Settings, PLATFORM_HAS_SANDBOX};
 
 use super::*;
 use crate::install::parts_listing::OutsidePart;
@@ -50,17 +50,32 @@ fn the_sandbox_is_off_unavailable_or_on() {
     for settings in [None, Some(&off)] {
         for support in [available.clone(), unavailable.clone()] {
             assert_eq!(
-                PlanSandbox::of(settings, support).warning().as_deref(),
+                PlanSandbox::of(settings, support).warning(&[]).as_deref(),
                 Some("the OS sandbox is off: its hooks and servers run with your full access")
             );
         }
     }
-    assert_eq!(
-        PlanSandbox::of(Some(&on), unavailable).warning().as_deref(),
-        Some(
-            "the OS sandbox is unavailable here (no Landlock): its hooks and servers run without one"
-        )
-    );
+    let here = PlanSandbox::of(Some(&on), unavailable);
+    let words = |outside: &[&str]| {
+        let outside: Vec<String> = outside.iter().map(|name| (*name).to_owned()).collect();
+        here.warning(&outside).unwrap()
+    };
+    // A platform with a sandbox starts nothing it cannot put in it; one
+    // without runs everything.
+    let unavailable = "the OS sandbox is unavailable here (no Landlock): its hooks and servers";
+    if PLATFORM_HAS_SANDBOX {
+        assert_eq!(words(&[]), format!("{unavailable} will not start"));
+        assert_eq!(
+            words(&["a"]),
+            format!("{unavailable} will not start, but a, which runs outside it")
+        );
+        assert_eq!(
+            words(&["a", "b"]),
+            format!("{unavailable} will not start, but a, b, which run outside it")
+        );
+    } else {
+        assert_eq!(words(&["a"]), format!("{unavailable} run without one"));
+    }
 }
 
 /// The platform without a sandbox says so of every plan.
@@ -72,7 +87,7 @@ fn a_build_without_a_sandbox_warns_that_it_is_unavailable() {
         capability_io::sandbox::support(),
     );
     assert_eq!(
-        sandbox.warning().as_deref(),
+        sandbox.warning(&[]).as_deref(),
         Some(
             "the OS sandbox is unavailable here (unavailable on Windows): its hooks and servers \
              run without one"

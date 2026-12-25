@@ -2,10 +2,13 @@
 //! between two of them: its parts ([`PartsListing`]) and its files
 //! ([`FileDigests`]).
 //!
-//! Every word of a plugin's own (a hook's command, a server's name, its `why`,
-//! a file's name) is cleaned as the sheet cleans it before it is shown, and
-//! holds no `·` of its own: that mark separates what lulu says of a server, so
-//! a command cannot write one of lulu's words after itself.
+//! The one rule for showing a plugin's own text (a hook's command, a server's
+//! name, its `why`, a file's name, its version), wherever it is shown, is
+//! here ([`shown`], [`shown_version`]). A character that draws nothing or is
+//! obeyed is marked, never removed, which could show another word; a line
+//! break is `⏎` and a run of spaces one space; there is no `·`, the mark that
+//! separates what lulu says of a part, so a command cannot write one of lulu's
+//! words after itself; and a long line is cut, which lulu then says.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -15,25 +18,118 @@ use capabilities_core::PluginMcpTransport;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
+use super::semver::Version;
 use crate::plugin::Plugin;
-use crate::sheet::{one_line, server_row, ServerRow, LINE_CHARS};
+use crate::sheet::{server_row, ServerRow, LINE_CHARS};
 use crate::source::without_credentials;
 use crate::trust::{hex, walk, Content};
 
 /// The most file names one `files:` line holds.
 const MAX_NAMED_FILES: usize = 20;
+/// The most characters of a version lulu shows.
+const MAX_VERSION_CHARS: usize = 40;
+/// What stands for a line break in a plugin's words.
+const LINE_BREAK: char = '⏎';
 /// The variables lulu itself gives every server.
 const OWN_VARIABLES: [&str; 2] = ["PLUGIN_ROOT", "PLUGIN_DATA"];
 
-/// A plugin's words, whole: no character a terminal would obey, one line, and
-/// no `·`.
+/// A plugin's words, whole, as one line with nothing hidden in it and no `·`.
+/// What two listings are compared by: [`shown`] is what a person reads.
 fn plugin_words(text: &str) -> String {
-    capabilities_core::sanitize_text(text)
+    capabilities_core::mark_hostile(text)
         .chars()
         .map(|ch| match ch {
             '·' => '.',
+            '\n' => LINE_BREAK,
             ch if ch.is_whitespace() => ' ',
             ch => ch,
+        })
+        .collect()
+}
+
+/// [`plugin_words`] with each run of spaces made one, so that no padding
+/// pushes what follows out of sight.
+fn closed_up(text: &str) -> String {
+    let mut words = plugin_words(text);
+    let mut after_space = false;
+    words.retain(|ch| {
+        let keep = ch != ' ' || !after_space;
+        after_space = ch == ' ';
+        keep
+    });
+    words
+}
+
+/// The first `most` characters of `text`, and `…` when there are more.
+fn cut(mut text: String, most: usize) -> String {
+    if let Some((end, _)) = text.char_indices().nth(most) {
+        text.truncate(end);
+        text.push('…');
+    }
+    text
+}
+
+/// A plugin's text as a line of a listing shows it.
+pub(crate) fn shown(text: &str) -> String {
+    cut(closed_up(text), LINE_CHARS)
+}
+
+/// The version as it is shown without quotes, when it may be: `plugin.json`'s
+/// `version` is any string, so only a short `SemVer` cannot pass for words of
+/// lulu's. A question holds no other.
+pub(crate) fn bare_version(version: &str) -> Option<&str> {
+    let plain = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'+');
+    (version.len() <= MAX_VERSION_CHARS
+        && version.bytes().all(plain)
+        && Version::parse(version).is_some())
+    .then_some(version)
+}
+
+/// A version as a heading or a row shows it: bare, or else quoted and cut.
+pub(crate) fn shown_version(version: &str) -> String {
+    bare_version(version).map_or_else(
+        || {
+            let words = closed_up(version).replace('"', "'");
+            format!("\"{}\"", cut(words, MAX_VERSION_CHARS))
+        },
+        str::to_owned,
+    )
+}
+
+/// Whether a line cannot hold `text` whole.
+fn too_long(text: &str) -> bool {
+    text.chars().count() > LINE_CHARS
+}
+
+/// What a plan and a trust warn of an argument that may name a file outside the
+/// plugin's folder, which no hash of the folder covers: one with a `..` part,
+/// of a hook or of a server.
+pub(crate) fn reaches_outside(plugin: &Plugin) -> Vec<String> {
+    let parted = |ch: char| ch.is_whitespace() || "/\\=:,;\"'`()<>{}|&$".contains(ch);
+    let climbs = |argument: &String| argument.split(parted).any(|part| part == "..");
+    let hooks = plugin
+        .hooks
+        .entries
+        .iter()
+        .filter(|(_, spec)| spec.command.iter().any(climbs))
+        .map(|(point, _)| format!("its {} hook", point.as_str()));
+    let servers = plugin
+        .mcp_servers
+        .iter()
+        .filter(|server| match &server.transport {
+            PluginMcpTransport::Stdio { command, args, .. } => {
+                climbs(command) || args.iter().any(climbs)
+            }
+            PluginMcpTransport::Http { .. } => false,
+        })
+        .map(|server| format!("its server {}", shown(&server.name)));
+    hooks
+        .chain(servers)
+        .map(|part| {
+            format!(
+                "an argument of {part} holds `..`: it may reach outside the plugin's folder, where \
+                 lulu checks nothing"
+            )
         })
         .collect()
 }
@@ -51,7 +147,7 @@ pub struct HookPart {
 impl HookPart {
     fn words(&self) -> String {
         let mark = if self.is_async { "  (async)" } else { "" };
-        format!("{}  {}{mark}", self.point, one_line(&self.command))
+        format!("{}  {}{mark}", self.point, shown(&self.command))
     }
 }
 
@@ -71,7 +167,7 @@ pub struct ServerPart {
 
 impl ServerPart {
     fn words(&self) -> String {
-        let mut line = format!("{} · {}", one_line(&self.name), one_line(&self.starts));
+        let mut line = format!("{} · {}", shown(&self.name), shown(&self.starts));
         if self.guarded {
             line.push_str(" · ");
             line.push_str(ServerRow::GUARDED);
@@ -81,7 +177,7 @@ impl ServerPart {
                 line.push_str(" · ");
                 line.push_str(label);
                 line.push_str(": ");
-                line.push_str(&one_line(&names.join(", ")));
+                line.push_str(&shown(&names.join(", ")));
             }
         }
         line
@@ -100,8 +196,31 @@ impl OutsidePart {
     fn words(&self) -> String {
         format!(
             "{} · the plugin says: {}",
-            one_line(&self.server),
-            one_line(&self.why)
+            shown(&self.server),
+            shown(&self.why)
+        )
+    }
+}
+
+/// A server tool that stands behind one of lulu's own (`web_search`): the
+/// model calls lulu's tool, and the plugin's server answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolPart {
+    /// lulu's tool.
+    pub tool: String,
+    /// The plugin's server.
+    pub server: String,
+    /// The tool of that server that is called.
+    pub calls: String,
+}
+
+impl ToolPart {
+    fn words(&self) -> String {
+        format!(
+            "{} · by {} · {}",
+            self.tool,
+            shown(&self.server),
+            shown(&self.calls)
         )
     }
 }
@@ -111,6 +230,9 @@ impl OutsidePart {
 pub struct PartsListing {
     pub hooks: Vec<HookPart>,
     pub servers: Vec<ServerPart>,
+    /// The `tools` stanza's aliases.
+    #[serde(default)]
+    pub tools: Vec<ToolPart>,
     pub outside_sandbox: Vec<OutsidePart>,
     pub skills: Vec<String>,
     /// Each server's keys, as `<plugin>/<server>: BRAVE_API_KEY (label)`.
@@ -182,6 +304,22 @@ impl PartsListing {
                 })
                 .collect(),
             servers,
+            tools: plugin
+                .hooks
+                .tools
+                .iter()
+                .filter(|alias| {
+                    plugin
+                        .mcp_servers
+                        .iter()
+                        .any(|server| server.name == alias.server)
+                })
+                .map(|alias| ToolPart {
+                    tool: alias.canonical.as_str().to_owned(),
+                    server: plugin_words(&alias.server),
+                    calls: plugin_words(&alias.tool),
+                })
+                .collect(),
             outside_sandbox,
             skills: plugin
                 .skills
@@ -196,7 +334,8 @@ impl PartsListing {
         }
     }
 
-    /// The listing, a line for each part and `none` where there is none.
+    /// The listing, a line for each part and `none` where there is none; the
+    /// tools of lulu's that a plugin answers for are listed only when it does.
     #[must_use]
     pub fn lines(&self) -> Vec<String> {
         let mut lines = Vec::new();
@@ -212,6 +351,12 @@ impl PartsListing {
             "servers",
             self.servers.iter().map(ServerPart::words).collect(),
         );
+        if !self.tools.is_empty() {
+            part(
+                "answers for lulu's tools",
+                self.tools.iter().map(ToolPart::words).collect(),
+            );
+        }
         part(
             "outside the OS sandbox",
             self.outside_sandbox
@@ -219,21 +364,36 @@ impl PartsListing {
                 .map(OutsidePart::words)
                 .collect(),
         );
-        let skills = (!self.skills.is_empty()).then(|| one_line(&self.skills.join(", ")));
+        let skills = (!self.skills.is_empty()).then(|| shown(&self.skills.join(", ")));
         part("skills", skills.into_iter().collect());
         part(
             "asks for a key",
-            self.secrets.iter().map(|asked| one_line(asked)).collect(),
+            self.secrets.iter().map(|asked| shown(asked)).collect(),
         );
         lines
     }
 
-    /// Whether a command is too long for [`Self::lines`] to show whole.
+    /// Whether a part is too long for [`Self::lines`] to show whole.
     #[must_use]
-    pub fn cuts_a_command(&self) -> bool {
-        let long = |text: &str| text.chars().count() > LINE_CHARS;
-        self.hooks.iter().any(|hook| long(&hook.command))
-            || self.servers.iter().any(|server| long(&server.starts))
+    pub fn cuts_a_line(&self) -> bool {
+        self.hooks.iter().any(|hook| too_long(&hook.command))
+            || self.servers.iter().any(|server| {
+                [&server.name, &server.starts]
+                    .into_iter()
+                    .any(|text| too_long(text))
+                    || too_long(&server.env.join(", "))
+                    || too_long(&server.headers.join(", "))
+            })
+            || self
+                .tools
+                .iter()
+                .any(|alias| too_long(&alias.server) || too_long(&alias.calls))
+            || self
+                .outside_sandbox
+                .iter()
+                .any(|outside| too_long(&outside.server) || too_long(&outside.why))
+            || too_long(&self.skills.join(", "))
+            || self.secrets.iter().any(|asked| too_long(asked))
     }
 
     /// What is in this listing and not in `earlier`, and the other way round.
@@ -254,6 +414,15 @@ impl PartsListing {
         );
         added_and_removed(
             &mut changes,
+            (&self.tools, &earlier.tools),
+            (
+                "now answers for lulu's tool",
+                "no longer answers for lulu's tool",
+            ),
+            ToolPart::words,
+        );
+        added_and_removed(
+            &mut changes,
             (&self.outside_sandbox, &earlier.outside_sandbox),
             (
                 "now outside the OS sandbox",
@@ -265,13 +434,13 @@ impl PartsListing {
             &mut changes,
             (&self.skills, &earlier.skills),
             ("new skill", "removed skill"),
-            |name| one_line(name),
+            |name| shown(name),
         );
         added_and_removed(
             &mut changes,
             (&self.secrets, &earlier.secrets),
             ("asks for a new key", "no longer asks for a key"),
-            |asked| one_line(asked),
+            |asked| shown(asked),
         );
         changes
     }
@@ -348,6 +517,15 @@ pub struct FileChanges {
 }
 
 impl FileChanges {
+    /// Whether a name [`Self::words`] shows is too long to show whole.
+    #[must_use]
+    pub fn cuts_a_name(&self) -> bool {
+        self.names
+            .iter()
+            .take(MAX_NAMED_FILES)
+            .any(|name| too_long(name))
+    }
+
     /// `2 changed, 1 added, 0 removed: mcp.json, …`, the first twenty names.
     #[must_use]
     pub fn words(&self) -> String {
@@ -359,7 +537,7 @@ impl FileChanges {
             .names
             .iter()
             .take(MAX_NAMED_FILES)
-            .map(|name| one_line(name))
+            .map(|name| shown(name))
             .collect();
         if !named.is_empty() {
             words.push_str(": ");

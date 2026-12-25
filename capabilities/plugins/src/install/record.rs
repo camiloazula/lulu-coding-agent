@@ -12,9 +12,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use super::parts_listing::shown;
 use crate::record_file;
 use crate::registry::place_words;
-use crate::sheet::one_line;
 
 /// The most a record may hold, in bytes; a larger file reads as no record.
 const MAX_RECORD_BYTES: u64 = 64 * 1024;
@@ -53,7 +53,7 @@ impl Origin {
             Self::Repository => repository(),
             Self::Folder { path } => format!("{} (a folder, copied)", path.display()),
         };
-        one_line(&words)
+        shown(&words)
     }
 }
 

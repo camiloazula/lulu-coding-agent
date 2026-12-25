@@ -98,5 +98,8 @@ fn an_origin_is_said_by_where_the_bytes_came_from() {
     let folder = Origin::Folder {
         path: PathBuf::from("/tmp/x\u{1b}[31m"),
     };
-    assert_eq!(folder.words(None, None), "/tmp/x[31m (a folder, copied)");
+    assert_eq!(
+        folder.words(None, None),
+        "/tmp/x\u{fffd}[31m (a folder, copied)"
+    );
 }

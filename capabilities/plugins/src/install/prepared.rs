@@ -11,18 +11,19 @@ use crate::discovery::{discover, RootSpec, Roots, DATA_FOLDER};
 use crate::manifest::valid_name;
 use crate::plugin::{Discovered, Plugin, Rung, Scope};
 use crate::probe;
-use crate::sheet::one_line;
 use crate::source::{self, Source, Transport};
 use crate::trust::{content_hash, fingerprint, switch_key, trust_key, Fingerprint};
 
-use super::fetch::{fetch, Fetched, Provenance};
-use super::parts_listing::{FileDigests, PartsListing};
+use super::fetch::{fetch, Fetched, Provenance, CLONE_DIR, REGISTRY_DIR};
+use super::parts_listing::{
+    reaches_outside, shown, shown_version, FileChanges, FileDigests, PartsListing,
+};
 use super::plan::{
-    short, Before, Consent, InstallPlan, PlanChanges, PlanKind, PlanRelease, PlanSandbox,
-    PlanSubject,
+    outside_names, short, Before, Consent, InstallPlan, PlanChanges, PlanKind, PlanRelease,
+    PlanSandbox, PlanSubject,
 };
 use super::semver::is_greater;
-use super::staging::{swap, InstallLock, Staging};
+use super::staging::{carry, settle_swaps, stages_dir, swap, tidy, InstallLock, Staging};
 use super::{make_root, spec_of, AddReport, InstallError, InstallRecord, Installed, Origin};
 
 /// What [`prepare`] is asked to fetch, and where it would go.
@@ -125,7 +126,10 @@ pub async fn prepare(request: PrepareRequest<'_>) -> Result<Prepared, InstallErr
         ..
     } = request;
     let root = make_root(roots, scope)?;
-    let staging = Staging::new(&root, &roots.installs_root)?;
+    // A swap that did not end is finished or undone before what is installed
+    // is looked at.
+    tidy(&root, &roots.installs_root);
+    let staging = new_staging(roots)?;
     let staged = stage(request, &staging.dir).await?;
     let (content_hash, plugin) = read_staged(&staged)?;
     let name = plugin.name.clone();
@@ -147,18 +151,24 @@ pub async fn prepare(request: PrepareRequest<'_>) -> Result<Prepared, InstallErr
     let trusted_now =
         !trusted_already && matches!(&before, TargetSeen::Hashed(hash) if pin == Some(hash));
     let sandbox = PlanSandbox::of(request.sandbox, capability_io::sandbox::support());
-    let mut warnings: Vec<String> = sandbox.warning().into_iter().collect();
+    let mut warnings: Vec<String> = sandbox
+        .warning(&outside_names(&parts))
+        .into_iter()
+        .collect();
     warnings.extend(parts_off(&plugin));
+    warnings.extend(reaches_outside(&plugin));
     warnings.extend(source_warnings(request.registry, &name, &staged.provenance));
-    warnings.extend(installed.moved_commit(version.as_deref(), &staged.provenance));
+    warnings.extend(installed.warnings(version.as_deref(), &staged.provenance));
     if trusted_now {
         warnings.push("it is trusted now: the update makes it ask again".to_owned());
     }
     if trusted_already {
         warnings.push("this content is trusted already, so it loads without asking".to_owned());
     }
-    if parts.cuts_a_command() {
-        warnings.push("a command of it is too long to show whole".to_owned());
+    // What a change line shows may be a part that goes.
+    let cut_name = changes.files.as_ref().is_some_and(FileChanges::cuts_a_name);
+    if parts.cuts_a_line() || installed.parts.cuts_a_line() || cut_name {
+        warnings.push("a line of it is too long to show whole".to_owned());
     }
     let provenance = staged.provenance;
     let plan = InstallPlan::new(
@@ -229,6 +239,7 @@ impl Prepared {
         let (name, scope) = (plan.name.clone(), plan.scope);
         let root = make_root(&roots, scope)?;
         let _lock = InstallLock::take(&roots.installs_root, &root)?;
+        settle_swaps(&root);
         if !std::fs::symlink_metadata(&staged).is_ok_and(|metadata| metadata.is_dir()) {
             return Err(InstallError::StageGone);
         }
@@ -242,11 +253,7 @@ impl Prepared {
         if scope == Scope::Project {
             refuse_global_name(&roots, &name)?;
         }
-        if before == TargetSeen::Absent {
-            std::fs::rename(&staged, &target).map_err(|error| InstallError::Place { error })?;
-        } else {
-            swap(&root, &name, &staged, &target)?;
-        }
+        place(&roots, &root, &name, &staged, plan.content_hash(), &before)?;
         drop(staging);
         keep_record(
             &roots.installs_root,
@@ -276,6 +283,42 @@ impl Prepared {
             PlanKind::Replace { .. } => Installed::Replaced,
         };
         Ok(AddReport::of(plugin, name, scope, target, installed, check))
+    }
+}
+
+/// A fresh staging folder in lulu's home.
+pub(super) fn new_staging(roots: &Roots) -> Result<Staging, InstallError> {
+    let stages = stages_dir(&roots.installs_root);
+    secure_storage::ensure_private_dir(&stages).map_err(|error| InstallError::Staging {
+        root: stages.clone(),
+        error,
+    })?;
+    Staging::new(&stages, &roots.installs_root)
+}
+
+/// Put the fetched copy at `staged`, which holds `content_hash`, in place of
+/// what `before` says stands there in `root`. It lands in a staging folder of
+/// the root first, for the moment it takes: the rename into place must be on
+/// one file system.
+fn place(
+    roots: &Roots,
+    root: &Path,
+    name: &str,
+    staged: &Path,
+    plan: &str,
+    before: &TargetSeen,
+) -> Result<(), InstallError> {
+    let landing = Staging::new(root, &roots.installs_root)?;
+    let landed = landing.dir.join(name);
+    carry(staged, &landed)?;
+    if content_hash(&landed).as_deref() != Some(plan) {
+        return Err(InstallError::StageChanged);
+    }
+    let target = root.join(name);
+    if *before == TargetSeen::Absent {
+        std::fs::rename(&landed, &target).map_err(|error| InstallError::Place { error })
+    } else {
+        swap(root, name, &landed, &target)
     }
 }
 
@@ -309,6 +352,11 @@ async fn stage(request: PrepareRequest<'_>, staging: &Path) -> Result<StagedCopy
     std::fs::create_dir_all(stage_base.join("plugins"))
         .map_err(|error| InstallError::StageFolder { error })?;
     source::copy_tree(&from, &copy)?;
+    // The plugin is copied out: the clones, whose configuration holds the
+    // address they came from, go now and not when the install ends.
+    for fetched in [CLONE_DIR, REGISTRY_DIR] {
+        let _ = std::fs::remove_dir_all(staging.join(fetched));
+    }
     let stage_roots = Roots {
         roots: vec![RootSpec {
             base: stage_base,
@@ -366,8 +414,8 @@ fn refuse_other_version(
     match asked {
         Some(asked) if found != Some(asked) => Err(InstallError::VersionMismatch {
             name: name.to_owned(),
-            asked: one_line(asked),
-            found: found.map_or_else(|| "no version".to_owned(), one_line),
+            asked: shown_version(asked),
+            found: found.map_or_else(|| "no version".to_owned(), shown_version),
         }),
         _ => Ok(()),
     }
@@ -394,6 +442,8 @@ struct Installation {
     version: Option<String>,
     parts: PartsListing,
     record: Option<InstallRecord>,
+    /// The folder is no longer what the record says was installed.
+    changed: bool,
 }
 
 impl Installation {
@@ -403,12 +453,16 @@ impl Installation {
             version: None,
             parts: PartsListing::default(),
             record: None,
+            changed: false,
         };
         if *seen == TargetSeen::Absent {
             return installation;
         }
         installation.dir = Some(target.to_path_buf());
         installation.record = InstallRecord::read(&roots.installs_root, &switch_key(target));
+        installation.changed = installation.record.as_ref().is_some_and(
+            |record| !matches!(seen, TargetSeen::Hashed(hash) if *hash == record.content_hash),
+        );
         let found = discover(roots)
             .into_iter()
             .find(|entry| entry.dir == target);
@@ -432,8 +486,7 @@ impl Installation {
         let before = Before {
             version: self.version.clone(),
             commit: self
-                .record
-                .as_ref()
+                .unchanged_record()
                 .and_then(|record| record.commit.clone()),
         };
         if force {
@@ -446,8 +499,8 @@ impl Installation {
             }
             _ => Err(InstallError::NotGreater {
                 name: name.to_owned(),
-                installed: installed.map(str::to_owned),
-                incoming: incoming.map(str::to_owned),
+                installed: installed.map(shown_version),
+                incoming: incoming.map(shown_version),
             }),
         }
     }
@@ -465,19 +518,50 @@ impl Installation {
         }
     }
 
+    /// The record, while it still speaks for the folder.
+    fn unchanged_record(&self) -> Option<&InstallRecord> {
+        self.record.as_ref().filter(|_| !self.changed)
+    }
+
+    /// What the plan warns of the installed copy: that it was changed since,
+    /// that the new one comes from elsewhere, or that a registry now gives the
+    /// installed version another commit.
+    fn warnings(&self, version: Option<&str>, provenance: &Provenance) -> Vec<String> {
+        let mut warnings = Vec::new();
+        if self.changed {
+            warnings.push("the installed copy was changed since it was installed".to_owned());
+        }
+        if let Some(record) = &self.record {
+            let was = (&record.origin, &record.url, &record.subdir);
+            if was != (&provenance.origin, &provenance.url, &provenance.subdir) {
+                warnings.push(format!(
+                    "it was installed from {}, and this one comes from {}",
+                    record
+                        .origin
+                        .words(record.url.as_deref(), record.subdir.as_deref()),
+                    provenance
+                        .origin
+                        .words(provenance.url.as_deref(), provenance.subdir.as_deref())
+                ));
+            }
+        }
+        warnings.extend(self.moved_commit(version, provenance));
+        warnings
+    }
+
     /// The warning for a registry that now gives this version another commit
     /// than the one it was installed from.
     fn moved_commit(&self, version: Option<&str>, provenance: &Provenance) -> Option<String> {
         if !matches!(provenance.origin, Origin::Registry { .. }) {
             return None;
         }
-        let record = self.record.as_ref()?;
+        let record = self.unchanged_record()?;
         let version = version.filter(|version| record.version.as_deref() == Some(version))?;
         let (old, new) = record.commit.as_deref().zip(provenance.commit.as_deref())?;
         (old != new).then(|| {
             format!(
                 "{} is installed from commit {}, and the registry now gives it {}",
-                one_line(version),
+                shown_version(version),
                 short(old),
                 short(new)
             )
@@ -492,7 +576,7 @@ pub(crate) fn parts_off(plugin: &Plugin) -> impl Iterator<Item = String> + '_ {
         .findings
         .iter()
         .filter(|finding| matches!(finding.rung, Rung::TypeInvalid | Rung::GateClosed))
-        .map(|finding| format!("part of it is off: {}", one_line(&finding.message)))
+        .map(|finding| format!("part of it is off: {}", shown(&finding.message)))
 }
 
 /// What the plan warns of where the plugin comes from: an address anyone on
@@ -522,7 +606,7 @@ fn source_warnings(registry: &str, name: &str, provenance: &Provenance) -> Vec<S
             )),
             PlanRelease::Tag(tag) => warnings.push(format!(
                 "this registry pins no commits: whoever owns the repository can move the tag {}",
-                one_line(tag)
+                shown(tag)
             )),
             PlanRelease::Pinned | PlanRelease::Ref(_) | PlanRelease::Folder => {}
         }

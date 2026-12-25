@@ -3,10 +3,11 @@
 //!
 //! The folder is the registry (`ls ~/.lulu/plugins` is the truth), so this
 //! module only moves folders: an install is two steps, [`prepare`] and
-//! [`Prepared::apply`]. The first fetches into a hidden staging folder inside
-//! the plugin root (same file system, and discovery skips names that start
-//! with a dot), checks what landed with the loader and says what would be
-//! installed; the second, once that is agreed to, renames it into place.
+//! [`Prepared::apply`]. The first fetches into a private staging folder of
+//! lulu's home, checks what landed with the loader and says what would be
+//! installed; the second, once that is agreed to, renames it into place (by
+//! way of a hidden folder of the plugin root, which discovery skips, as the
+//! rename must be on one file system).
 //! `remove` deletes a folder directly under a plugin root and nothing else.
 //! `PLUGIN_DATA` lives outside the folder, so an update never touches it and a
 //! removal leaves it unless asked.
@@ -30,10 +31,11 @@ pub(crate) mod semver;
 mod staging;
 pub use error::InstallError;
 pub use list_lines::{find_plugin, list_lines};
+pub(crate) use parts_listing::{reaches_outside, shown_version};
 pub use parts_listing::{
-    FileChanges, FileDigests, HookPart, OutsidePart, PartsListing, ServerPart,
+    FileChanges, FileDigests, HookPart, OutsidePart, PartsListing, ServerPart, ToolPart,
 };
-pub(crate) use plan::outside_sentence;
+pub(crate) use plan::{outside_names, outside_sentence};
 pub use plan::{
     Before, Consent, ConsentFlags, InstallPlan, PlanChanges, PlanKind, PlanLine, PlanRelease,
     PlanSandbox,
@@ -44,7 +46,7 @@ pub use record::{InstallRecord, Origin};
 pub use removal::{apply_removal_changes, Pending, Removed};
 pub use report::{AddReport, Installed};
 pub use scaffold::{hook_example, new_plugin, HOOK_COMMANDS};
-use staging::Staging;
+pub(crate) use staging::forget_swaps;
 
 /// The root plugins of `scope` are read from.
 fn spec_of(roots: &Roots, scope: Scope) -> Result<&RootSpec, InstallError> {
@@ -117,8 +119,7 @@ pub fn plugins_folder(roots: &Roots, scope: Scope) -> Result<PathBuf, InstallErr
 ///
 /// The registry cannot be fetched or read.
 pub fn fetch_index(registry: &str, roots: &Roots) -> Result<crate::registry::Index, InstallError> {
-    let root = make_root(roots, Scope::Global)?;
-    let staging = Staging::new(&root, &roots.installs_root)?;
+    let staging = prepared::new_staging(roots)?;
     Ok(crate::registry::fetch(registry, &staging.dir.join("registry"))?.index)
 }
 

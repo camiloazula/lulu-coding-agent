@@ -4,9 +4,9 @@
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use capabilities_core::sandbox::Support;
+use capabilities_core::sandbox::{Support, PLATFORM_HAS_SANDBOX};
 
-use super::parts_listing::{FileChanges, PartsListing};
+use super::parts_listing::{bare_version, shown, shown_version, FileChanges, PartsListing};
 use crate::plugin::Scope;
 use crate::sheet::one_line;
 
@@ -58,8 +58,8 @@ impl PlanRelease {
     fn words(&self) -> Option<String> {
         match self {
             Self::Pinned => Some("pinned by the registry".to_owned()),
-            Self::Tag(tag) => Some(format!("tag {}", one_line(tag))),
-            Self::Ref(named) => Some(format!("ref {}", one_line(named))),
+            Self::Tag(tag) => Some(format!("tag {}", shown(tag))),
+            Self::Ref(named) => Some(format!("ref {}", shown(named))),
             Self::DefaultBranch => Some("the default branch as it is now".to_owned()),
             Self::Folder => None,
         }
@@ -95,12 +95,31 @@ impl PlanSandbox {
         }
     }
 
-    pub(crate) fn warning(&self) -> Option<String> {
+    /// What a plan and a trust warn of, for a plugin whose servers `outside`
+    /// run outside the sandbox. A platform that has a sandbox starts nothing
+    /// it cannot put in it; one that has none runs everything without.
+    pub(crate) fn warning(&self, outside: &[String]) -> Option<String> {
         match self {
             Self::On => None,
             Self::Off => Some(
                 "the OS sandbox is off: its hooks and servers run with your full access".to_owned(),
             ),
+            Self::Unavailable { reason } if PLATFORM_HAS_SANDBOX => {
+                let mut words = format!(
+                    "the OS sandbox is unavailable here ({reason}): its hooks and servers will \
+                     not start"
+                );
+                match outside {
+                    [] => {}
+                    [server] => {
+                        let _ = write!(words, ", but {server}, which runs outside it");
+                    }
+                    servers => {
+                        let _ = write!(words, ", but {}, which run outside it", servers.join(", "));
+                    }
+                }
+                Some(words)
+            }
             Self::Unavailable { reason } => Some(format!(
                 "the OS sandbox is unavailable here ({reason}): its hooks and servers run without \
                  one"
@@ -230,11 +249,7 @@ impl InstallPlan {
     /// The servers that would run outside the OS sandbox, by name.
     #[must_use]
     pub fn outside_servers(&self) -> Vec<String> {
-        self.parts
-            .outside_sandbox
-            .iter()
-            .map(|outside| one_line(&outside.server))
-            .collect()
+        outside_names(&self.parts)
     }
 
     /// The consent of a person who was asked [`Self::question`], which names
@@ -266,28 +281,32 @@ impl InstallPlan {
         Ok(self.agreed_by_answer())
     }
 
-    /// The question a person answers, after [`Self::lines`].
+    /// The question a person answers, after [`Self::lines`]. It holds no
+    /// version that could pass for words of its own.
     #[must_use]
     pub fn question(&self) -> String {
         let name = &self.name;
-        let new = self.version.as_deref().map(one_line);
-        let new_or_none = new.clone().unwrap_or_else(|| NO_VERSION.to_owned());
-        let old = |before: &Before| {
-            before
-                .version
-                .as_deref()
-                .map_or_else(|| NO_VERSION.to_owned(), one_line)
+        let new = self.version.as_deref();
+        // What the question says of a version: bare, or nothing at all.
+        let asked = |version: Option<&str>| {
+            version
+                .map_or(Some(NO_VERSION), bare_version)
+                .map(str::to_owned)
         };
         let mut question = match &self.kind {
-            PlanKind::New => match new {
+            PlanKind::New => match new.and_then(bare_version) {
                 Some(version) => format!("Install {name} {version}?"),
                 None => format!("Install {name}?"),
             },
-            PlanKind::Update { before } => {
-                format!("Update {name} from {} to {new_or_none}?", old(before))
-            }
+            PlanKind::Update { before } => match asked(before.version.as_deref()).zip(asked(new)) {
+                Some((old, new)) => format!("Update {name} from {old} to {new}?"),
+                None => format!("Update {name}?"),
+            },
             PlanKind::Replace { before } => {
-                format!("Replace {name} {} with {new_or_none}?", old(before))
+                match asked(before.version.as_deref()).zip(asked(new)) {
+                    Some((old, new)) => format!("Replace {name} {old} with {new}?"),
+                    None => format!("Replace {name}?"),
+                }
             }
         };
         question.push_str(&outside_sentence(&self.outside_servers()));
@@ -301,9 +320,9 @@ impl InstallPlan {
     fn heading(&self) -> String {
         let name = &self.name;
         let scope = self.scope.as_str();
-        let new = self.version.as_deref().map(one_line);
+        let new = self.version.as_deref().map(shown_version);
         let change = |before: &Before| {
-            let old = before.version.as_deref().map(one_line);
+            let old = before.version.as_deref().map(shown_version);
             format!(
                 "{name} {} → {}",
                 old.as_deref().unwrap_or(NO_VERSION),
@@ -378,6 +397,15 @@ impl InstallPlan {
         }
         lines
     }
+}
+
+/// The servers of `parts` that run outside the OS sandbox, by name.
+pub(crate) fn outside_names(parts: &PartsListing) -> Vec<String> {
+    parts
+        .outside_sandbox
+        .iter()
+        .map(|outside| shown(&outside.server))
+        .collect()
 }
 
 /// What a question says of the servers that run outside the OS sandbox, after

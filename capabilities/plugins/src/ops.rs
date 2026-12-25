@@ -247,6 +247,10 @@ impl Removal {
         if let Err(error) = delete_folder(&self.dir, &self.name) {
             return PluginFormNext::Refuse(format!("Not removed: {error}."));
         }
+        // An old copy an update left must not put the plugin back.
+        if let Some(root) = self.dir.parent() {
+            crate::install::forget_swaps(root, &roots.installs_root, &self.name);
+        }
         // What a check found was of the folder that is gone.
         crate::check::CheckRecord::forget(&roots.checks_root, &entry.switch_key());
         crate::install::InstallRecord::forget(&roots.installs_root, &entry.switch_key());

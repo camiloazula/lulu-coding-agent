@@ -8,9 +8,11 @@ use super::{
     find, folder_label, skills_words, Change, Place, PluginFormNext, PluginOpError, Saved,
 };
 use crate::config_access::PluginsConfigExt as _;
-use crate::install::{outside_sentence, parts_off, FileDigests, PartsListing, PlanLine};
+use crate::install::{
+    outside_names, outside_sentence, parts_off, reaches_outside, shown_version, FileDigests,
+    PartsListing, PlanLine, PlanSandbox,
+};
 use crate::plugin::{Discovered, Found, Plugin, Scope};
-use crate::sheet::one_line;
 use crate::trust::{content_hash, TrustedListing};
 
 /// A trust waiting on its question. Only `/plugins trust` makes one, and only
@@ -148,18 +150,32 @@ pub(super) fn ask(name: &str, place: &Place<'_>) -> Result<TrustAsk, PluginOpErr
         parts,
         files,
     };
-    let outside: Vec<String> = listing
-        .parts
-        .outside_sandbox
-        .iter()
-        .map(|outside| one_line(&outside.server))
-        .collect();
+    let outside = outside_names(&listing.parts);
     let question = format!(
         "Trust plugin {name}? Its hooks, skills and servers run without asking.{}",
         outside_sentence(&outside)
     );
+    let sandbox = PlanSandbox::of(
+        Some(&capabilities_core::sandbox::Settings::from_config(
+            place.config,
+        )),
+        capability_io::sandbox::support(),
+    );
+    let changed = changed_since(&listing, place);
     let mut lines = listed_lines(project.plugin, &dir, &listing.parts);
-    lines.extend(changed_lines(&listing, place));
+    lines.extend(
+        sandbox
+            .warning(&outside)
+            .into_iter()
+            .chain(parts_off(project.plugin))
+            .chain(reaches_outside(project.plugin))
+            .chain(
+                (changed.cut || listing.parts.cuts_a_line())
+                    .then(|| "a line of it is too long to show whole".to_owned()),
+            )
+            .map(|warning| warned(format!("  warning: {warning}"))),
+    );
+    lines.extend(changed.lines);
     Ok(TrustAsk {
         name: name.to_owned(),
         dir,
@@ -184,37 +200,45 @@ fn listed_lines(plugin: &Plugin, dir: &std::path::Path, parts: &PartsListing) ->
         .manifest
         .version
         .as_deref()
-        .map_or_else(String::new, |version| format!(" {}", one_line(version)));
+        .map_or_else(String::new, |version| {
+            format!(" {}", shown_version(version))
+        });
     let folder = folder_label(dir, Scope::Project);
     let mut lines = vec![said(format!(
         "{name}{version}, a project plugin in {folder}/{name}"
     ))];
     lines.extend(parts.lines().into_iter().map(said));
-    lines.extend(parts_off(plugin).map(|warning| warned(format!("  warning: {warning}"))));
-    if parts.cuts_a_command() {
-        lines.push(warned(
-            "  warning: a command of it is too long to show whole".to_owned(),
-        ));
-    }
     lines
+}
+
+/// What differs from what was trusted before.
+#[derive(Default)]
+struct ChangedLines {
+    lines: Vec<PlanLine>,
+    /// One of them is cut.
+    cut: bool,
 }
 
 /// What differs from what was trusted before, when the config's pin is of
 /// another content.
-fn changed_lines(listing: &TrustedListing, place: &Place<'_>) -> Vec<PlanLine> {
+fn changed_since(listing: &TrustedListing, place: &Place<'_>) -> ChangedLines {
     let pins = place.config.plugins_trusted_pins();
     let Some(pin) = pins.get(&listing.plugin) else {
-        return Vec::new();
+        return ChangedLines::default();
     };
     if *pin == listing.content_hash {
-        return Vec::new();
+        return ChangedLines::default();
     }
     let kept = TrustedListing::read(&place.roots().trust_root, &listing.plugin)
         .filter(|earlier| earlier.content_hash == *pin);
     let Some(earlier) = kept else {
-        return vec![warned(
-            "It changed since you trusted it; lulu kept no list of what it was then.".to_owned(),
-        )];
+        return ChangedLines {
+            lines: vec![warned(
+                "It changed since you trusted it; lulu kept no list of what it was then."
+                    .to_owned(),
+            )],
+            cut: false,
+        };
     };
     let mut lines = vec![warned("Changed since you trusted it:".to_owned())];
     lines.extend(
@@ -226,7 +250,9 @@ fn changed_lines(listing: &TrustedListing, place: &Place<'_>) -> Vec<PlanLine> {
     );
     let files = listing.files.changes_from(&earlier.files);
     lines.push(said(format!("  files: {}", files.words())));
-    lines
+    // A change line may show a part that is gone.
+    let cut = files.cuts_a_name() || earlier.parts.cuts_a_line();
+    ChangedLines { lines, cut }
 }
 
 /// Take the pin of the project plugin `name` away.

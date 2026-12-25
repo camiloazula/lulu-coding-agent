@@ -115,10 +115,11 @@ fn installed(registry: &Registry) -> PathBuf {
     registry.home.join("plugins").join(PLUGIN)
 }
 
-/// The staging folders in the global plugin root.
+/// The staging folders of the installs shown and not yet applied or dropped.
 fn stages(registry: &Registry) -> Vec<PathBuf> {
-    std::fs::read_dir(registry.home.join("plugins"))
-        .unwrap()
+    std::fs::read_dir(registry.roots.installs_root.join("staging"))
+        .into_iter()
+        .flatten()
         .map(|entry| entry.unwrap().path())
         .filter(|path| {
             path.file_name()

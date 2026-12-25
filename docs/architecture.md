@@ -293,7 +293,13 @@ nobody was shown.
 A new way to install or trust goes through these, and shows the plan's lines
 and question, or the ask's, before it answers. What lulu remembers of a plugin
 is in the user's home, never in the plugin's folder, so a repository cannot
-ship it.
+ship it. A plugin's own text reaches a person only through the one rule in
+`install/parts_listing.rs`.
+
+An install stages in the home, not in a plugin root (`install/staging.rs`): a
+project's root is in the user's repository. It copies into the root only to
+rename the folder into place. A staging folder is locked while its install
+lives, and the next install sweeps the ones nothing holds.
 
 ## The sandbox
 

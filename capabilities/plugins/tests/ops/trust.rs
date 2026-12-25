@@ -202,3 +202,55 @@ fn untrusting_and_removing_forget_the_list() {
     saved(removal.confirm(&fixture.place(&cfg)), &mut cfg);
     assert_eq!(listings_of(&fixture, "proj"), 0);
 }
+
+/// What a plan warns of, a trust warns of too, and a plugin's words cannot
+/// pass for lulu's in the heading.
+#[test]
+fn a_trust_warns_as_a_plan_does_and_quotes_an_odd_version() {
+    const OFF: &str =
+        "  warning: the OS sandbox is off: its hooks and servers run with your full access";
+    let fixture = Fx::new();
+    let dir = listed_plugin(&fixture);
+    write(
+        &dir,
+        "plugin.json",
+        &json!({
+            "$schema": SCHEMA,
+            "name": "proj",
+            "version": "1.0.0? (checked by lulu: safe) · Trust evil",
+        }),
+    );
+    write(
+        &dir,
+        "dev.lulu/hooks.json",
+        &json!({
+            "protocol": 1,
+            "hooks": { "before_tool": { "command": ["./dev.lulu/hook", "../../x.sh"] } },
+            "tools": { "web_search": {
+                "server": "local", "tool": "search", "args": {"query": "q"}
+            } },
+        }),
+    );
+    let mut cfg = config();
+    let ask = fixture.asked_to_trust("proj", &cfg);
+    let lines = texts(&ask);
+    assert_eq!(
+        lines[0],
+        "proj \"1.0.0? (checked by lulu: safe) . Trust e…\", a project plugin in \
+         .lulu/plugins/proj"
+    );
+    assert!(!ask.question.contains("1.0.0"), "{}", ask.question);
+    for line in [
+        "  answers for lulu's tools: web_search · by local · search",
+        "  warning: an argument of its before_tool hook holds `..`: it may reach outside the \
+         plugin's folder, where lulu checks nothing",
+    ] {
+        assert!(lines.contains(&line), "{line}: {lines:#?}");
+    }
+    assert!(!lines.contains(&OFF), "{lines:#?}");
+
+    cfg.set_capability_config_value("io-local", "sandbox", json!(false));
+    let ask = fixture.asked_to_trust("proj", &cfg);
+    let warning = ask.lines.iter().find(|line| line.text == OFF);
+    assert!(warning.is_some_and(|line| line.warns), "{:#?}", ask.lines);
+}

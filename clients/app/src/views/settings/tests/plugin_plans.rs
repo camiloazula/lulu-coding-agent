@@ -52,11 +52,16 @@ impl Alpha {
             .unwrap()
     }
 
-    /// What is in the plugin folder of the home: the fetched copies and the
-    /// installed plugin.
-    fn in_the_plugin_folder(&self) -> Vec<PathBuf> {
-        std::fs::read_dir(self.tmp.path().join("home/plugins"))
-            .unwrap()
+    /// What the home holds of it: the fetched copies and the installed
+    /// plugin.
+    fn kept(&self) -> Vec<PathBuf> {
+        ["plugin-installs/staging", "plugins"]
+            .iter()
+            .flat_map(|folder| {
+                std::fs::read_dir(self.tmp.path().join("home").join(folder))
+                    .into_iter()
+                    .flatten()
+            })
             .map(|entry| entry.unwrap().path())
             .collect()
     }
@@ -68,7 +73,7 @@ fn asking(cx: &mut TestAppContext, alpha: &Alpha) -> Sheet {
     sheet.click(cx, "plugins-add");
     show(&sheet, cx, alpha, None);
     assert!(has(&sheet, cx, "plugin-plan"), "the plan is drawn");
-    assert_eq!(alpha.in_the_plugin_folder().len(), 1, "the fetched copy");
+    assert_eq!(alpha.kept().len(), 1, "the fetched copy");
     sheet
 }
 
@@ -92,12 +97,12 @@ fn cancel_and_esc_let_the_plan_and_its_copy_go(cx: &mut TestAppContext) {
     let sheet = asking(cx, &alpha);
     sheet.click(cx, "plugin-plan-cancel");
     assert!(!has(&sheet, cx, "plugin-plan"));
-    assert_eq!(alpha.in_the_plugin_folder(), Vec::<PathBuf>::new());
+    assert_eq!(alpha.kept(), Vec::<PathBuf>::new());
 
     show(&sheet, cx, &alpha, None);
     sheet.update(cx, SettingsSheet::escape);
     assert!(!has(&sheet, cx, "plugin-plan"));
-    assert_eq!(alpha.in_the_plugin_folder(), Vec::<PathBuf>::new());
+    assert_eq!(alpha.kept(), Vec::<PathBuf>::new());
     assert!(
         cx.update(|cx| sheet.opened.shell.read(cx).sheet_open()),
         "esc answered the plan, not the sheet"
@@ -115,11 +120,7 @@ fn closing_the_panel_lets_the_plan_go(cx: &mut TestAppContext) {
         }
         sheet.click(cx, close);
         assert!(!has(&sheet, cx, "plugins-add-panel"), "{close}");
-        assert_eq!(
-            alpha.in_the_plugin_folder(),
-            Vec::<PathBuf>::new(),
-            "{close}"
-        );
+        assert_eq!(alpha.kept(), Vec::<PathBuf>::new(), "{close}");
     }
     // New plugin… takes the panel's place.
     sheet.click(cx, "plugins-add");
@@ -127,7 +128,7 @@ fn closing_the_panel_lets_the_plan_go(cx: &mut TestAppContext) {
     sheet.click(cx, "plugins-add-menu");
     sheet.click(cx, "plugins-new");
     assert!(has(&sheet, cx, "plugins-new-panel"));
-    assert_eq!(alpha.in_the_plugin_folder(), Vec::<PathBuf>::new());
+    assert_eq!(alpha.kept(), Vec::<PathBuf>::new());
 }
 
 #[gpui::test]
@@ -135,13 +136,13 @@ fn leaving_the_page_or_the_sheet_lets_the_plan_go(cx: &mut TestAppContext) {
     let alpha = Alpha::new();
     let sheet = asking(cx, &alpha);
     sheet.go(cx, NavSection::Skills);
-    assert_eq!(alpha.in_the_plugin_folder(), Vec::<PathBuf>::new());
+    assert_eq!(alpha.kept(), Vec::<PathBuf>::new());
 
     sheet.go(cx, NavSection::Plugins);
     show(&sheet, cx, &alpha, None);
-    assert_eq!(alpha.in_the_plugin_folder().len(), 1);
+    assert_eq!(alpha.kept().len(), 1);
     sheet.update(cx, SettingsSheet::close);
-    assert_eq!(alpha.in_the_plugin_folder(), Vec::<PathBuf>::new());
+    assert_eq!(alpha.kept(), Vec::<PathBuf>::new());
 }
 
 #[gpui::test]
@@ -154,9 +155,9 @@ fn another_session_in_front_lets_the_plan_go(cx: &mut TestAppContext) {
         NavSection::Plugins,
     );
     show(&sheet, cx, &alpha, None);
-    assert_eq!(alpha.in_the_plugin_folder().len(), 1);
+    assert_eq!(alpha.kept().len(), 1);
     bring(&sheet, cx, 0);
-    assert_eq!(alpha.in_the_plugin_folder(), Vec::<PathBuf>::new());
+    assert_eq!(alpha.kept(), Vec::<PathBuf>::new());
 }
 
 /// A second install takes the first one's place, and reading the registry
@@ -166,16 +167,12 @@ fn another_install_or_a_refresh_lets_the_plan_before_go(cx: &mut TestAppContext)
     let alpha = Alpha::new();
     let sheet = asking(cx, &alpha);
     show(&sheet, cx, &alpha, Some("alpha"));
-    assert_eq!(
-        alpha.in_the_plugin_folder().len(),
-        1,
-        "one copy, the new one"
-    );
+    assert_eq!(alpha.kept().len(), 1, "one copy, the new one");
     assert!(!has(&sheet, cx, "plugin-plan"), "not the Add panel's now");
     sheet.update(cx, |settings, _, cx| {
         settings.plugins_command(PluginsCommand::Reload, cx);
     });
-    assert_eq!(alpha.in_the_plugin_folder(), Vec::<PathBuf>::new());
+    assert_eq!(alpha.kept(), Vec::<PathBuf>::new());
 }
 
 #[gpui::test]
@@ -198,5 +195,5 @@ fn install_under_the_plan_installs_what_it_shows(cx: &mut TestAppContext) {
     assert!(has(&sheet, cx, "plugins-report"));
     assert!(installed.is_file());
     assert!(!has(&sheet, cx, "plugin-plan"));
-    assert_eq!(alpha.in_the_plugin_folder().len(), 1, "no copy is left");
+    assert_eq!(alpha.kept().len(), 1, "no copy is left");
 }
