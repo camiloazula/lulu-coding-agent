@@ -10,7 +10,7 @@ fn permission_and_compaction_capabilities_are_discovered() {
     register_capability(&registry, |_cfg| capability_permission::register());
     register_capability(&registry, |_cfg| capability_compaction::register());
 
-    let cfg = agent::config::load_config();
+    let cfg = agent::Config::default();
     let capabilities = discover_external(&cfg, &registry);
     let names: Vec<&str> = capabilities
         .iter()

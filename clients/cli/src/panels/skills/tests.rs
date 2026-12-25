@@ -14,7 +14,10 @@ fn descriptions_truncate_by_terminal_cells() {
     assert_eq!(crate::ui_text::display_width(&clipped), 5);
 }
 
+/// Write the project skill `name` in `workspace`, and leave the developer's own
+/// global skills out of what the sheet finds.
 fn write_project_skill(workspace: &std::path::Path, name: &str) {
+    crate::panels::plugins::testing::fixtures::scratch_home();
     let dir = workspace.join(".agents").join("skills").join(name);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(

@@ -1,5 +1,6 @@
 //! Recovery tests of the background jobs a stopped, failed or resumed run leaves.
 
+use super::super::jobs::{let_go, until_go};
 use super::*;
 
 /// Stopping a turn that started a background job ends the job, with its
@@ -22,9 +23,7 @@ async fn a_cancelled_turn_ends_the_job_it_started_and_the_journal_names_it() {
     let session = Session::in_mode(model, "20261210-cancelled-job", Some("bypass"));
 
     // The background grace is 2 s: the stop is made on the second request.
-    session
-        .cancelled_turn_after(QUESTION, std::time::Duration::from_secs(5))
-        .await;
+    session.turn_cancelled_at(QUESTION, 2).await;
 
     let board = JobBoard::existing(&session.bundle.session_states().get(&session.id))
         .expect("the job had a board");
@@ -87,9 +86,7 @@ async fn a_later_run_that_started_the_job_again_is_not_told_the_old_stop_killed_
     .failing(&[3]);
     let session = Session::in_mode(model, "20261210-stop-then-restart", Some("bypass"));
 
-    session
-        .cancelled_turn_after(QUESTION, std::time::Duration::from_secs(5))
-        .await;
+    session.turn_cancelled_at(QUESTION, 2).await;
     assert!(
         session.turn("go on", false).await.is_none(),
         "the second run failed"
@@ -252,22 +249,6 @@ async fn the_late_stop_of_a_resumed_run_ends_the_failed_runs_job_too() {
     assert_eq!(ended, [job.as_str()]);
     witness.gone().await.expect("its whole group is gone");
     assert!(board.running().is_none());
-}
-
-/// A job that runs until the file `go` exists, writing `line` as it ends. Its
-/// shell's pid is in `job.pid` first, for [`let_go`].
-fn until_go(line: &str) -> String {
-    format!("echo $$ > job.pid; while [ ! -f go ]; do sleep 0.1; done; echo {line}")
-}
-
-/// The foreground command that ends a job waiting for `go`: it makes the file,
-/// and returns once the process in `job.pid` has ended and been reaped, so the
-/// job is over when the call's result is.
-fn let_go() -> String {
-    serde_json::json!({
-        "command": r#"touch go; while kill -0 "$(cat job.pid)" 2>/dev/null; do sleep 0.05; done"#
-    })
-    .to_string()
 }
 
 fn background_call(id: &str, command: &str) -> Vec<StreamEvent> {

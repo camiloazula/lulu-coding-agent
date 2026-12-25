@@ -81,6 +81,30 @@ fn text(output: &std::process::Output) -> String {
     )
 }
 
+/// From anywhere in a throwaway home, the first project config at or above it
+/// is the build's empty one, so no run reads one further up: not the
+/// developer's `~/.lulu/config.yaml`, when the checkout is in their home.
+#[test]
+fn a_throwaway_home_sits_under_a_project_config_that_says_nothing() {
+    let home = common::home_dir();
+    let first = home
+        .path()
+        .ancestors()
+        .map(|folder| folder.join(".lulu").join("config.yaml"))
+        .find(|config| config.exists())
+        .expect("a project config above the home");
+    assert_eq!(
+        first,
+        Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(".lulu")
+            .join("config.yaml")
+    );
+    assert_eq!(
+        std::fs::read_to_string(first).expect("read it"),
+        common::EMPTY_PROJECT_CONFIG
+    );
+}
+
 /// `LULU_HOME` moves everything: the real home gets no `.lulu` at all.
 #[tokio::test]
 async fn lulu_home_keeps_everything_out_of_the_real_home() {

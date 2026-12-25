@@ -17,7 +17,7 @@ async fn what_a_stopped_turn_read_is_kept_in_its_marker_and_the_note() {
     .hanging(&[1]);
     let session = Session::new(model, "20261210-stopped-work");
 
-    session.cancelled_turn(QUESTION).await;
+    session.turn_cancelled_at(QUESTION, 2).await;
 
     let transcript = session.transcript().await;
     assert_eq!(transcript.len(), 2, "{transcript:?}");
