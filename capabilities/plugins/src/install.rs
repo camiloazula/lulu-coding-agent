@@ -15,7 +15,7 @@ use crate::discovery::{discover, RootSpec, Roots, DATA_FOLDER};
 use crate::manifest::valid_name;
 use crate::plugin::{Discovered, Plugin, Scope};
 use crate::probe::{self, Report};
-use crate::source::{self, plain_subdir, Source};
+use crate::source::{self, plain_subdir, GitRules, Source};
 
 mod error;
 mod list_lines;
@@ -510,7 +510,7 @@ fn fetch(
             git_ref,
         } => {
             let clone = staging.join("clone");
-            source::clone_shallow(url, git_ref.as_deref(), &clone)?;
+            source::clone_shallow(url, git_ref.as_deref(), &clone, GitRules::TYPED)?;
             let (folder, dir) = inside_clone(&clone, subdir.as_deref(), url)?;
             Ok((folder, dir))
         }
@@ -525,7 +525,7 @@ fn fetch(
                 return Err(InstallError::NoRepository);
             };
             let clone = staging.join("clone");
-            source::clone_shallow(&url, git_ref.as_deref(), &clone)?;
+            source::clone_shallow(&url, git_ref.as_deref(), &clone, GitRules::TYPED)?;
             let (_, dir) = inside_clone(&clone, subdir.as_deref(), &url)?;
             // A registry name is the plugin's name, whatever its folder is.
             Ok((name.clone(), dir))
@@ -543,7 +543,7 @@ fn inside_clone(
 ) -> Result<(String, PathBuf), InstallError> {
     let Some(subdir) = subdir else {
         let folder = source::repository_name(url).ok_or_else(|| InstallError::Unnameable {
-            url: url.to_owned(),
+            url: source::shown_address(url),
         })?;
         return Ok((folder, clone.to_path_buf()));
     };

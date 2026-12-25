@@ -41,7 +41,9 @@ use serde::Deserialize;
 
 use crate::install::semver::Version;
 use crate::manifest::valid_name;
-use crate::source::{clone_shallow, plain_subdir, Source, SourceError};
+use crate::source::{
+    clone_shallow, plain_subdir, shown_address, without_credentials, GitRules, Source, SourceError,
+};
 
 /// The most an `index.json` may hold.
 const MAX_INDEX_BYTES: u64 = 4 * 1024 * 1024;
@@ -119,7 +121,7 @@ impl Index {
                 if url.trim().is_empty() || url.starts_with('-') {
                     return Err(RegistryError::Repository {
                         name: name.clone(),
-                        url: url.clone(),
+                        url: shown_address(url),
                     });
                 }
             }
@@ -215,7 +217,8 @@ pub fn search_line(name: &str, entry: &IndexEntry) -> String {
 /// address as written.
 #[must_use]
 pub fn label(url: &str) -> String {
-    let url = url.trim().trim_end_matches('/');
+    let url = without_credentials(url.trim());
+    let url = url.trim_end_matches('/');
     let url = url.strip_suffix(".git").unwrap_or(url);
     let path = match url.split_once("://") {
         Some((_, rest)) => rest.split_once('/').map(|(_, path)| path),
@@ -235,14 +238,14 @@ pub fn label(url: &str) -> String {
 /// The clone failed, there is no `index.json` (or it is a link or too large),
 /// or it is not an index.
 pub fn fetch(url: &str, scratch: &Path) -> Result<Index, RegistryError> {
-    clone_shallow(url, None, scratch)?;
+    clone_shallow(url, None, scratch, GitRules::TYPED)?;
     let file = capabilities_core::workspace_fs::open_file_nofollow(
         scratch,
         Path::new("index.json"),
         "registry",
     )
     .map_err(|error| RegistryError::NoIndex {
-        url: url.to_owned(),
+        url: shown_address(url),
         error,
     })?;
     let mut text = String::new();

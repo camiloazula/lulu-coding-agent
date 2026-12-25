@@ -111,3 +111,13 @@ fn a_bad_index_is_refused_with_its_reason() {
         assert!(Index::parse(bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn a_registry_address_is_labelled_without_its_token() {
+    for (url, label) in [
+        ("https://me:secret@github.com/owner/repo.git", "owner/repo"),
+        ("https://secret@host/a/b/c.git", "https://host/a/b/c"),
+    ] {
+        assert_eq!(super::label(url), label, "{url}");
+    }
+}
