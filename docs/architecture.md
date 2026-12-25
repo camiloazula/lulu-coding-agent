@@ -278,6 +278,23 @@ run; a panicking gate denies; a command the sandbox cannot confine does not run.
 A frontend's own shell run (`AgentOp::RunShell`) goes through the same gate. The
 user's `!cmd` is ungated; do not gate it.
 
+## Installing and trusting a plugin
+
+Both are two steps in `capability-plugins`, so that no client can act on what
+nobody was shown.
+
+- `install::prepare` fetches and reads a plugin and returns a `Prepared`, which
+  holds the copy. `Prepared::apply` takes a `Consent`, and only the plan it
+  came with makes one. Dropping a `Prepared` removes the copy, so a client
+  drops it whenever its question goes away.
+- `ops::run` answers a trust with a `TrustAsk`: what would be pinned, and the
+  question. Only `TrustAsk::confirm` pins.
+
+A new way to install or trust goes through these, and shows the plan's lines
+and question, or the ask's, before it answers. What lulu remembers of a plugin
+is in the user's home, never in the plugin's folder, so a repository cannot
+ship it.
+
 ## The sandbox
 
 lulu never sandboxes its own process. A sandboxed command is lulu's own program

@@ -60,6 +60,9 @@ The Lulu home is `~/.lulu`:
 | `logs/` | The daily log files, `lulu.log.<date>`, and with `logger.capture_raw_streams` the raw model streams, `lulu.raw.<date>`. |
 | `skills/` | Lulu's own global skills. |
 | `plugins/` | Installed plugins, and their data folders. |
+| `plugin-checks/` | The result of each plugin's last check. |
+| `plugin-installs/` | What each plugin was installed from, and the lock that keeps two installs apart. |
+| `plugin-trust/` | What each trusted project plugin held when it was trusted. |
 
 The first start writes each capability's default settings into `config.yaml`.
 The file is written anew: its comments and any key the schema does not know
