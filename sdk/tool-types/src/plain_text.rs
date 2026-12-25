@@ -9,8 +9,10 @@ use std::borrow::Cow;
 
 /// `true` when a terminal (or a reader) would treat `ch` as an instruction
 /// rather than a glyph: C0 controls other than newline and tab, DEL, the C1
-/// controls, the Unicode line and paragraph separators, bidi overrides and
-/// isolates, and the zero-width characters that hide or reshape neighbours.
+/// controls, the Unicode line and paragraph separators, bidi marks, overrides
+/// and isolates, the zero-width and invisible characters that hide or reshape
+/// neighbours (the soft hyphen, the word joiner, invisible operators, tag
+/// characters), and the fillers that draw nothing but are no space.
 #[must_use]
 pub fn is_hostile(ch: char) -> bool {
     matches!(
@@ -19,21 +21,41 @@ pub fn is_hostile(ch: char) -> bool {
             | '\u{000B}'..='\u{001F}'
             | '\u{007F}'
             | '\u{0080}'..='\u{009F}'
+            | '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
             | '\u{200B}'..='\u{200F}'
             | '\u{2028}'
             | '\u{2029}'
             | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
             | '\u{2066}'..='\u{2069}'
+            | BLANK_BRAILLE
+            | '\u{3164}'
             | '\u{FEFF}'
+            | '\u{E0000}'..='\u{E007F}'
     )
 }
 
-/// Remove every [`is_hostile`] character. Text that needs no change is
-/// returned borrowed, so the common clean case allocates nothing.
+/// The braille pattern with no dot: it draws as a space, and drawings made of
+/// braille are laid out with it.
+const BLANK_BRAILLE: char = '\u{2800}';
+
+/// Remove every [`is_hostile`] character, but for the blank braille pattern,
+/// which becomes a space: removing it would shift a braille drawing. Text that
+/// needs no change is returned borrowed, so the common clean case allocates
+/// nothing.
 #[must_use]
 pub fn sanitize_text(text: &str) -> Cow<'_, str> {
     if text.chars().any(is_hostile) {
-        Cow::Owned(text.chars().filter(|ch| !is_hostile(*ch)).collect())
+        Cow::Owned(
+            text.chars()
+                .filter_map(|ch| match ch {
+                    BLANK_BRAILLE => Some(' '),
+                    ch => (!is_hostile(ch)).then_some(ch),
+                })
+                .collect(),
+        )
     } else {
         Cow::Borrowed(text)
     }
@@ -91,5 +113,32 @@ mod tests {
         assert_eq!(sanitize_text("line\u{2028}para\u{2029}"), "linepara");
         // Ordinary wide and combining characters survive untouched.
         assert_eq!(sanitize_text("你好 é ✓"), "你好 é ✓");
+    }
+
+    /// Each of these draws nothing, so a name holding one reads as another.
+    #[test]
+    fn characters_that_draw_nothing_are_hostile() {
+        for hidden in [
+            '\u{ad}',
+            '\u{61c}',
+            '\u{180e}',
+            '\u{2060}',
+            '\u{2064}',
+            '\u{3164}',
+            '\u{e0000}',
+            '\u{e0041}',
+            '\u{e007f}',
+        ] {
+            assert!(is_hostile(hidden), "{hidden:?}");
+            assert_eq!(sanitize_text(&format!("sa{hidden}fe")), "safe");
+            assert_eq!(mark_hostile(&format!("sa{hidden}fe")), "sa\u{fffd}fe");
+        }
+    }
+
+    #[test]
+    fn a_blank_braille_pattern_is_marked_in_a_name_and_a_space_in_a_drawing() {
+        assert!(is_hostile('\u{2800}'));
+        assert_eq!(mark_hostile("sa\u{2800}fe"), "sa\u{fffd}fe");
+        assert_eq!(sanitize_text("⣿\u{2800}⣿"), "⣿ ⣿");
     }
 }
