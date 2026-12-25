@@ -1,5 +1,6 @@
 //! Recovery tests of the background jobs a stopped, failed or resumed run leaves.
 
+use super::super::jobs::{let_go, until_go};
 use super::*;
 
 /// Stopping a turn that started a background job ends the job, with its
@@ -248,22 +249,6 @@ async fn the_late_stop_of_a_resumed_run_ends_the_failed_runs_job_too() {
     assert_eq!(ended, [job.as_str()]);
     witness.gone().await.expect("its whole group is gone");
     assert!(board.running().is_none());
-}
-
-/// A job that runs until the file `go` exists, writing `line` as it ends. Its
-/// shell's pid is in `job.pid` first, for [`let_go`].
-fn until_go(line: &str) -> String {
-    format!("echo $$ > job.pid; while [ ! -f go ]; do sleep 0.1; done; echo {line}")
-}
-
-/// The foreground command that ends a job waiting for `go`: it makes the file,
-/// and returns once the process in `job.pid` has ended and been reaped, so the
-/// job is over when the call's result is.
-fn let_go() -> String {
-    serde_json::json!({
-        "command": r#"touch go; while kill -0 "$(cat job.pid)" 2>/dev/null; do sleep 0.05; done"#
-    })
-    .to_string()
 }
 
 fn background_call(id: &str, command: &str) -> Vec<StreamEvent> {

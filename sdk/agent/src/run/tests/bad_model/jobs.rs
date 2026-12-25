@@ -8,11 +8,13 @@
 //!
 //! A job here waits for a file the test's model creates ([`let_go`]), so what
 //! ends it is a step of the script and no clock decides a test: the step
-//! returns once the job's shell is gone, so a `wait` after it finds the job
-//! over, however slow the machine.
+//! returns once the job's shell is gone, and [`JobSeenOver`] holds the run until
+//! lulu has seen it too, so what comes after it finds the job over, however slow
+//! the machine.
 use super::*;
 use crate::{Held, NudgeKind};
 use capabilities_core::jobs::JobBoard;
+use capabilities_core::{Hooks, ToolResultHooks};
 
 mod earlier_runs;
 mod test_runs;
@@ -20,7 +22,7 @@ mod waits;
 
 /// A job that runs until the file `go` exists, writing `line` as it ends. Its
 /// shell's pid is in `job.pid` first, for [`let_go`].
-fn until_go(line: &str) -> String {
+pub(super) fn until_go(line: &str) -> String {
     format!("echo $$ > job.pid; while [ ! -f go ]; do sleep 0.1; done; echo {line}")
 }
 
@@ -28,8 +30,48 @@ fn until_go(line: &str) -> String {
 /// and returns once the process in `job.pid` has ended and been reaped. A
 /// command beside a running job stays in the foreground, so this one never
 /// becomes a job of its own.
-fn let_go() -> String {
+pub(super) fn let_go() -> String {
     command(r#"touch go; while kill -0 "$(cat job.pid)" 2>/dev/null; do sleep 0.05; done"#)
+}
+
+/// Holds the run after [`let_go`]'s command until the job board has the job
+/// over. The job's shell is gone a little before lulu has read the end of its
+/// output, and the news of its end goes in the next request only once it has.
+pub(super) struct JobSeenOver;
+
+impl Capability for JobSeenOver {
+    #[expect(
+        clippy::unnecessary_literal_bound,
+        reason = "the trait method returns &str, and this type's name is a fixed literal"
+    )]
+    fn name(&self) -> &str {
+        "job-seen-over"
+    }
+    fn hooks(&self) -> Hooks<'_> {
+        Hooks {
+            results: Some(self),
+            ..Hooks::none()
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl ToolResultHooks for JobSeenOver {
+    async fn after_tool(
+        &self,
+        ctx: &CapabilityContext,
+        _name: &str,
+        args: &serde_json::Value,
+        _result: &mut String,
+    ) {
+        if args.to_string() != let_go() {
+            return;
+        }
+        let running = JobBoard::existing(&ctx.session.state).and_then(|board| board.current());
+        if let Some((_, process)) = running {
+            process.finished(std::time::Duration::from_secs(30)).await;
+        }
+    }
 }
 
 fn background(command: &str) -> String {
@@ -54,7 +96,7 @@ fn jobs_runner(
     runner_over(
         model,
         io,
-        Vec::new(),
+        vec![Arc::new(JobSeenOver)],
         None,
         Vec::new(),
         capability_grounding::register(),

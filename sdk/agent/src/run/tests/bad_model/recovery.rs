@@ -4,6 +4,7 @@
 //! `lulu` gets. The next message resumes an unfinished turn whatever its
 //! words; a second stall gives up; errored and cancelled turns resume the
 //! same way; `/retry` starts the question over.
+use super::jobs::JobSeenOver;
 use super::*;
 use crate::{AgentBundle, TurnEnd, TurnError, TurnRequest};
 use capability_permission::PermissionConfigExt as _;
@@ -90,6 +91,7 @@ impl Session {
                     Arc::new(memory),
                     capability_grounding::register(),
                     Arc::new(permission),
+                    Arc::new(JobSeenOver),
                 ])
                 .build()
                 .expect("test agent has a model"),
