@@ -6,8 +6,8 @@
 //! again, as `/plugins reload` does, and asks the registry for its index
 //! again) and **Add plugin**, a split button: the face opens the Add panel
 //! (a registry name, a folder or a git address, where it goes, **Install**,
-//! and the install's report), the chevron a menu with **New plugin…** and
-//! **Open plugins folder**.
+//! the plan of the install and then its report), the chevron a menu with
+//! **New plugin…** and **Open plugins folder**.
 //!
 //! Under **Project** and **Global**, one row per plugin: a tile with two
 //! letters of its name, its name with the one state the switch cannot say
@@ -29,8 +29,12 @@
 //! Under **From the registry**, the plugins the registry lists that are not
 //! installed, each with **Install**.
 //!
+//! An **Install** fetches the plugin and shows what installing it would do
+//! (its parts, warnings and question); the **Install** under that installs it
+//! (`installing`).
+//!
 //! Every row and every change are the plugins capability's
-//! (`capability_plugins::sheet`, `ops::run`, `install::add`), the terminal's
+//! (`capability_plugins::sheet`, `ops::run`, `install::prepare`), the terminal's
 //! and the editor's too; a change is written to the user's config and the
 //! agent rebuilt from it, as every page's is. Nothing blocks the window: the
 //! registry's index (a `git clone`) and an install are awaited off the UI
@@ -43,6 +47,7 @@
 
 mod entries;
 mod found;
+mod installing;
 mod marks;
 mod panels;
 
@@ -53,15 +58,14 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::{Bounds, Context, Global, Pixels};
-use lulu_sdk::capabilities::plugins::install::{self, AddReport, InstallError};
+use lulu_sdk::capabilities::plugins::install;
 use lulu_sdk::capabilities::plugins::ops::{self, Command, Place, PluginFormNext, Removal};
 use lulu_sdk::capabilities::plugins::registry::Index;
 use lulu_sdk::capabilities::plugins::sheet::{GLOBAL_GROUP, PROJECT_GROUP, REGISTRY_GROUP};
-use lulu_sdk::capabilities::plugins::{
-    PluginsConfigExt as _, Roots, Scope, Source, DEFAULT_REGISTRY,
-};
+use lulu_sdk::capabilities::plugins::{PluginsConfigExt as _, Roots, Scope, DEFAULT_REGISTRY};
 
 pub use self::found::FoundPlugins;
+use self::installing::{Install, Installing};
 pub(super) use self::panels::PluginsShown;
 use super::kit::{self, Tone};
 use super::SettingsSheet;
@@ -88,6 +92,8 @@ pub const NEW_KEY: &str = "s.plugin-new";
 const WHERE_ID: &str = "plugin-where";
 /// A line of an install's report.
 const REPORT_ID: &str = "plugin-report";
+/// A line of an install's plan.
+const PLAN_LINE_ID: &str = "plugin-plan-line";
 /// A hook line, a refused entry or a loader finding under a plugin's row.
 const PLUGIN_HOOK_ID: &str = "plugin-hook";
 
@@ -187,21 +193,12 @@ pub struct PluginsPageState {
     chevron: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// The Add and New panels put the plugin in the project.
     project: bool,
-    /// What is being installed: the Add panel's text, or a registry name.
-    installing: Option<Install>,
+    /// The install under way, from the Add panel or a registry's row.
+    installing: Installing,
     /// How the last install ended.
     report: Option<Report>,
     /// The plugins opened in place, by folder.
     open: HashSet<PathBuf>,
-}
-
-/// An install running.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Install {
-    /// From the Add panel.
-    Typed,
-    /// From the registry's row of this name.
-    Offered(String),
 }
 
 impl PluginsPageState {
@@ -210,20 +207,45 @@ impl PluginsPageState {
         self.fresh = false;
     }
 
-    /// The removal being asked goes unanswered: another session came to the
-    /// front.
+    /// The removal being asked and the install's plan go unanswered: another
+    /// session came to the front.
     pub(super) fn withdraw(&mut self) {
         self.removing = None;
+        self.installing.cancel();
     }
 
-    /// `esc` on the page: the Add plugin menu goes, else a removal being
-    /// asked; `true` when one went.
+    /// The page is left, or its sheet closes: a plan shown goes with it, and
+    /// what it fetched.
+    pub(super) fn leave(&mut self) {
+        self.installing.cancel();
+    }
+
+    /// `esc` on the page: the Add plugin menu goes, else an install's plan or
+    /// a removal being asked; `true` when one went.
     pub(super) fn dismiss(&mut self) -> bool {
         if self.menu {
             self.menu = false;
             return true;
         }
-        self.removing.take().is_some()
+        self.installing.cancel() || self.removing.take().is_some()
+    }
+
+    /// Where the panels make a plugin. A plan the Add panel showed was for the
+    /// place before, so it goes with a change of place.
+    fn choose_project(&mut self, project: bool) {
+        if self.project != project {
+            self.installing.cancel_typed();
+        }
+        self.project = project;
+    }
+
+    /// Open `panel` under the header. A plan the Add panel showed goes when
+    /// another takes its place.
+    fn open_panel(&mut self, panel: Panel) {
+        if panel != Panel::Add {
+            self.installing.cancel_typed();
+        }
+        self.panel = panel;
     }
 
     /// What the page lists, as last read: what the sheet's search finds.
@@ -316,6 +338,7 @@ impl SettingsSheet {
             return;
         }
         if command == Command::Reload {
+            self.plugins.installing.cancel_offered();
             self.registry_fetch(cx);
         }
         self.plugins_run(command, cx);
@@ -441,107 +464,6 @@ impl SettingsSheet {
         }
     }
 
-    /// Install what the Add panel's text names (`enter` in the box, and
-    /// Install).
-    pub(super) fn plugins_install_typed(&mut self, cx: &mut Context<Self>) {
-        if self.plugins.installing.is_some() {
-            return;
-        }
-        let text = self.plugins_typed(ADD_KEY, cx);
-        match Source::parse(&text) {
-            Ok(source) => {
-                let scope = self.plugins_scope(cx);
-                self.plugins_install(Install::Typed, source, scope, cx);
-            }
-            Err(why) => {
-                self.plugins.report = Some(Report::Refused(why.to_string()));
-                cx.notify();
-            }
-        }
-    }
-
-    /// Install the registry's plugin `name`, globally. It is asked for by its
-    /// name, so every rule of the registry holds for it.
-    fn plugins_install_offered(&mut self, name: &str, cx: &mut Context<Self>) {
-        if self.plugins.installing.is_some() {
-            return;
-        }
-        let source = Source::Name {
-            name: name.to_owned(),
-            tag: None,
-        };
-        self.plugins_install(Install::Offered(name.to_owned()), source, Scope::Global, cx);
-    }
-
-    /// Put `source` in its folder off this thread, then read the plugins again
-    /// and rebuild the agent from them. The button that asked says
-    /// `Installing…` meanwhile.
-    fn plugins_install(
-        &mut self,
-        what: Install,
-        source: Source,
-        scope: Scope,
-        cx: &mut Context<Self>,
-    ) {
-        if self.refuse_while_busy(cx) {
-            return;
-        }
-        let config = self.backend.saver.config();
-        let roots = Roots::lulu(&self.skills_at(cx).folders);
-        let (registry, secret_env) = (self.registry_url(), config.secret_env_vars());
-        // Its hooks are probed in the sandbox, as they run in a session.
-        let sandbox = lulu_sdk::capabilities::io::sandbox::Settings::from_config(&config);
-        let work = self.backend.bridge.run(async move {
-            install::add(install::AddRequest {
-                source: &source,
-                registry: &registry,
-                roots: &roots,
-                scope,
-                force: false,
-                secret_env: &secret_env,
-                sandbox: Some(&sandbox),
-            })
-            .await
-        });
-        self.plugins.installing = Some(what);
-        self.plugins.report = None;
-        // The page is held until the install ends, even when it is closed
-        // meanwhile: a plugin that landed still reloads the agent.
-        let page = cx.entity();
-        cx.spawn(async move |_, cx| {
-            let outcome = work.await;
-            page.update(cx, |settings, cx| settings.plugins_installed(outcome, cx));
-        })
-        .detach();
-        cx.notify();
-    }
-
-    /// An install ended: show its report, and when a plugin landed, read the
-    /// folders again and rebuild the agent.
-    fn plugins_installed(
-        &mut self,
-        outcome: Result<Result<AddReport, InstallError>, crate::bridge::Failed>,
-        cx: &mut Context<Self>,
-    ) {
-        let typed = self.plugins.installing.take() == Some(Install::Typed);
-        match outcome {
-            Ok(Ok(report)) => {
-                if typed {
-                    self.plugins_clear(ADD_KEY);
-                }
-                self.plugins.report = Some(Report::Added {
-                    lines: report.lines(),
-                    failed: report.failed(),
-                });
-                self.plugins_run(Command::Reload, cx);
-            }
-            Ok(Err(why)) => self.plugins.report = Some(Report::Refused(why.to_string())),
-            Err(failed) => self.plugins.report = Some(Report::Refused(failed.to_string())),
-        }
-        self.plugins.forget();
-        cx.notify();
-    }
-
     /// Make the plugin the New panel names, where the choice says, and open
     /// its row, which names its folder. The file manager is not started
     /// unasked.
@@ -552,7 +474,7 @@ impl SettingsSheet {
         match install::new_plugin(&name, &roots, scope) {
             Ok(dir) => {
                 self.plugins_clear(NEW_KEY);
-                self.plugins.panel = Panel::Closed;
+                self.plugins.open_panel(Panel::Closed);
                 self.plugins.forget();
                 let found = self.plugins_found(cx);
                 if let Some(row) = found.entries.iter().position(|entry| entry.dir == dir) {

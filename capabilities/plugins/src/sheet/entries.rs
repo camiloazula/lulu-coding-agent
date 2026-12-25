@@ -98,7 +98,7 @@ pub struct AvailableRow {
 
 /// The plugins `index` lists that none of `installed` carries the name of
 /// (in either scope, whatever state), by name. A frontend draws them with an
-/// install button and installs through [`crate::install::add`].
+/// install button and installs through [`crate::install::prepare`].
 #[must_use]
 pub fn available(installed: &[Entry], index: &crate::registry::Index) -> Vec<AvailableRow> {
     index

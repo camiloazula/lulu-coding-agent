@@ -30,6 +30,7 @@
     reason = "tests: a failed step should fail the test loudly, and a skip says why"
 )]
 
+mod agreed;
 mod live_support;
 
 use std::path::{Path, PathBuf};
@@ -108,7 +109,7 @@ async fn install_from_the_registry(registry: &Path, home: &TempDir) {
         installs_root: home.path().join("plugin-installs"),
     };
     let address = format!("file://{}", registry.display());
-    let report = install::add(install::AddRequest {
+    let report = agreed::install(install::PrepareRequest {
         source: &Source::Name {
             name: "lulu-chrome".to_owned(),
             tag: None,
@@ -117,8 +118,8 @@ async fn install_from_the_registry(registry: &Path, home: &TempDir) {
         roots: &roots,
         scope: Scope::Global,
         force: false,
-        secret_env: &[],
         sandbox: None,
+        pins: &std::collections::HashMap::new(),
     })
     .await
     .expect("lulu-chrome installs from the registry");

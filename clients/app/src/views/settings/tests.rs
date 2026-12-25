@@ -7,6 +7,7 @@ mod boxes;
 mod frames;
 mod front;
 mod picker_keys;
+mod plugin_plans;
 mod questions;
 
 use std::path::Path;

@@ -1,4 +1,4 @@
-//! Bringing what `add` names into the staging folder: a folder where it is, a
+//! Bringing what an install names into the staging folder: a folder where it is, a
 //! clone of a repository, or the release a registry's name resolves to.
 
 use std::path::{Path, PathBuf};

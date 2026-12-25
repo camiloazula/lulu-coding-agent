@@ -28,7 +28,7 @@ use image::RgbaImage;
 /// `rail-long` is a long session's window of dots, `line-waiting` a question
 /// with the pane open, `line-failed` a failure under Trace and
 /// `skills-crowded` many long paths.
-pub(crate) const BOARDS: [&str; 95] = [
+pub(crate) const BOARDS: [&str; 96] = [
     "app-empty",
     "app-workspace-menu",
     "app-working",
@@ -72,6 +72,7 @@ pub(crate) const BOARDS: [&str; 95] = [
     "app-plugins",
     "app-plugins-empty",
     "app-plugins-keys",
+    "app-plugins-plan",
     "app-skills",
     "app-skills-crowded",
     "app-help",

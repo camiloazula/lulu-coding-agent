@@ -15,6 +15,7 @@
     reason = "tests: a failed step should fail the test loudly"
 )]
 
+mod agreed;
 #[expect(dead_code, reason = "each test target uses its own part of it")]
 mod support;
 
@@ -113,14 +114,14 @@ impl Fx {
         scope: Scope,
         force: bool,
     ) -> Result<install::AddReport, String> {
-        install::add(install::AddRequest {
+        agreed::install(install::PrepareRequest {
             source: &Source::Path(dir.to_path_buf()),
             registry: REGISTRY,
             roots: &self.roots,
             scope,
             force,
-            secret_env: &[],
             sandbox: None,
+            pins: &HashMap::new(),
         })
         .await
         .map_err(|error| error.to_string())

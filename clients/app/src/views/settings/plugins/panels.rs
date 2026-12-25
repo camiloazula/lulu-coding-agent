@@ -21,8 +21,8 @@ use super::marks::{
     labelled_button, panel, pill_element, report_lines, section_title, tile, titles, InlinePanel,
 };
 use super::{
-    FoundPlugins, Install, Panel, RegistryIndex, ADD_KEY, GLOBAL, INSTALL_ID, NEW_KEY, OFFER_ID,
-    PROJECT, REGISTRY, ROW_GAP, WHERE_ID,
+    FoundPlugins, Install, Panel, RegistryIndex, ADD_KEY, DETAIL_INDENT, GLOBAL, INSTALL_ID,
+    NEW_KEY, OFFER_ID, PROJECT, REGISTRY, ROW_GAP, WHERE_ID,
 };
 use crate::icons::{Chrome, Glyph};
 use crate::theme::{space, TextRole, Tokens, Type as _};
@@ -189,11 +189,12 @@ impl PluginsShown {
             .child("Add plugin")
             .on_click(cx.listener(|settings, _, _, cx| {
                 settings.plugins.menu = false;
-                settings.plugins.panel = if settings.plugins.panel == Panel::Add {
+                let panel = if settings.plugins.panel == Panel::Add {
                     Panel::Closed
                 } else {
                     Panel::Add
                 };
+                settings.plugins.open_panel(panel);
                 cx.notify();
             }));
         let sensed = Rc::clone(&settings.plugins.chevron);
@@ -292,7 +293,7 @@ impl PluginsShown {
             .child(item("plugins-new", "New plugin…").on_click(cx.listener(
                 |settings, _, _, cx| {
                     settings.plugins.menu = false;
-                    settings.plugins.panel = Panel::New;
+                    settings.plugins.open_panel(Panel::New);
                     cx.notify();
                 },
             )))
@@ -348,7 +349,7 @@ impl PluginsShown {
             !project,
             tokens,
             cx.listener(|settings, _, _, cx| {
-                settings.plugins.project = false;
+                settings.plugins.choose_project(false);
                 cx.notify();
             }),
         )];
@@ -360,7 +361,7 @@ impl PluginsShown {
                 project,
                 tokens,
                 cx.listener(|settings, _, _, cx| {
-                    settings.plugins.project = true;
+                    settings.plugins.choose_project(true);
                     cx.notify();
                 }),
             ));
@@ -369,7 +370,7 @@ impl PluginsShown {
     }
 
     /// The panel that installs: a text box, where it goes, **Install**, and
-    /// the install's report under it.
+    /// the install's plan or report under it.
     fn add_panel(
         &self,
         settings: &SettingsSheet,
@@ -377,15 +378,13 @@ impl PluginsShown {
         tokens: &Tokens,
         cx: &mut Context<SettingsSheet>,
     ) -> AnyElement {
-        let installing = settings.plugins.installing == Some(Install::Typed);
+        let busy = settings.plugins.installing.busy_words(&Install::Typed);
+        // With a plan shown, the Install under it is the one to press.
+        let asked = settings.plugins.installing.asks(&Install::Typed);
         let install = kit::button(
             "plugins-install",
-            if installing {
-                "Installing…"
-            } else {
-                "Install"
-            },
-            if installing {
+            busy.unwrap_or("Install"),
+            if busy.is_some() || asked {
                 ButtonPurpose::Plain
             } else {
                 ButtonPurpose::Primary
@@ -399,15 +398,16 @@ impl PluginsShown {
             ButtonPurpose::Plain,
             tokens,
             cx.listener(|settings, _, _, cx| {
-                settings.plugins.panel = Panel::Closed;
+                settings.plugins.open_panel(Panel::Closed);
                 cx.notify();
             }),
         );
         let report = settings
-            .plugins
-            .report
-            .as_ref()
-            .map(|report| report_lines(report, tokens));
+            .plugins_plan(&Install::Typed, tokens, cx)
+            .or_else(|| {
+                let report = settings.plugins.report.as_ref()?;
+                Some(report_lines(report, tokens))
+            });
         panel(
             InlinePanel {
                 id: "plugins-add-panel",
@@ -448,7 +448,7 @@ impl PluginsShown {
             ButtonPurpose::Plain,
             tokens,
             cx.listener(|settings, _, _, cx| {
-                settings.plugins.panel = Panel::Closed;
+                settings.plugins.open_panel(Panel::Closed);
                 cx.notify();
             }),
         );
@@ -526,7 +526,7 @@ impl PluginsShown {
     }
 
     /// A plugin the registry offers: its tile, name and version, description
-    /// and **Install**.
+    /// and **Install**, then its install's plan while one is shown.
     fn offer_row(
         &self,
         settings: &SettingsSheet,
@@ -535,11 +535,12 @@ impl PluginsShown {
         tokens: &Tokens,
         cx: &mut Context<SettingsSheet>,
     ) -> AnyElement {
-        let running = settings.plugins.installing == Some(Install::Offered(row.name.clone()));
+        let what = Install::Offered(row.name.clone());
+        let busy = settings.plugins.installing.busy_words(&what);
         let name = row.name.clone();
         let button = kit::button(
             (INSTALL_ID, at),
-            if running { "Installing…" } else { "Install" },
+            busy.unwrap_or("Install"),
             ButtonPurpose::Plain,
             tokens,
             cx.listener(move |settings, _, _, cx| settings.plugins_install_offered(&name, cx)),
@@ -549,7 +550,7 @@ impl PluginsShown {
             .as_deref()
             .map(|version| pill_element(("plugin-version", at), version, PillTone::Quiet, tokens));
         let raised = tokens.raised;
-        h_flex()
+        let offer = h_flex()
             .id((OFFER_ID, at))
             .test_support()
             .items_center()
@@ -567,7 +568,16 @@ impl PluginsShown {
                 &row.description,
                 tokens,
             ))
-            .child(div().flex_none().child(button))
-            .into_any_element()
+            .child(div().flex_none().child(button));
+        // The plan starts under the plugin's name, as an opened plugin's
+        // lines do.
+        let plan = settings.plugins_plan(&what, tokens, cx).map(|plan| {
+            div()
+                .pl(px(DETAIL_INDENT))
+                .pr(px(space::MEDIUM))
+                .pb(px(space::SMALL))
+                .child(plan)
+        });
+        v_flex().child(offer).children(plan).into_any_element()
     }
 }

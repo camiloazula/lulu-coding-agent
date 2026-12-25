@@ -6,6 +6,7 @@
     reason = "tests: a failed step should fail the test loudly"
 )]
 
+mod agreed;
 #[expect(dead_code, reason = "each test target uses its own part of it")]
 mod registry_repo;
 
@@ -18,7 +19,7 @@ use registry_repo::Registry;
 use serde_json::json;
 
 async fn add(registry: &Registry, name: &str) -> Result<AddReport, InstallError> {
-    install::add(install::AddRequest {
+    agreed::install(install::PrepareRequest {
         source: &Source::Name {
             name: name.to_owned(),
             tag: None,
@@ -27,8 +28,8 @@ async fn add(registry: &Registry, name: &str) -> Result<AddReport, InstallError>
         roots: &registry.roots,
         scope: Scope::Global,
         force: false,
-        secret_env: &[],
         sandbox: None,
+        pins: &std::collections::HashMap::new(),
     })
     .await
 }
@@ -191,14 +192,14 @@ async fn an_install_is_recorded_shown_and_forgotten_with_its_folder() {
 async fn a_folder_copied_is_recorded_as_a_folder() {
     let (registry, _) = released();
     let source = registry.repo.join("alpha");
-    install::add(install::AddRequest {
+    agreed::install(install::PrepareRequest {
         source: &Source::Path(source.clone()),
         registry: &registry.address(),
         roots: &registry.roots,
         scope: Scope::Project,
         force: false,
-        secret_env: &[],
         sandbox: None,
+        pins: &std::collections::HashMap::new(),
     })
     .await
     .unwrap();

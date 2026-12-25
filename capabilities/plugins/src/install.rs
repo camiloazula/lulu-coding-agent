@@ -11,12 +11,10 @@
 //! `PLUGIN_DATA` lives outside the folder, so an update never touches it and a
 //! removal leaves it unless asked.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::discovery::{RootSpec, Roots};
 use crate::plugin::Scope;
-use crate::source::Source;
 
 mod error;
 mod fetch;
@@ -98,63 +96,6 @@ fn make_root(roots: &Roots, scope: Scope) -> Result<PathBuf, InstallError> {
         }
     }
     Ok(dir)
-}
-
-/// What `add` is asked to install, where, and how.
-#[derive(Debug, Clone, Copy)]
-pub struct AddRequest<'a> {
-    /// Where the plugin comes from.
-    pub source: &'a Source,
-    /// The registry a plugin named by its name is looked up in.
-    pub registry: &'a str,
-    /// The plugin roots, and where plugins keep their data and records.
-    pub roots: &'a Roots,
-    /// The plugin root it goes into.
-    pub scope: Scope,
-    /// Whether it replaces an installed plugin of the same name whatever the
-    /// two versions say.
-    pub force: bool,
-    /// The variables of lulu's environment its secrets may be read from.
-    pub secret_env: &'a [String],
-    /// The sandbox its hooks are probed in; `None` probes them outside one.
-    pub sandbox: Option<&'a capabilities_core::sandbox::Settings>,
-}
-
-/// [`prepare`] and [`Prepared::apply`] in one, agreeing to whatever the plan
-/// says: for a caller whose user already asked for exactly this install and is
-/// shown nothing before it.
-///
-/// An installed plugin of the same name is replaced only by a greater `SemVer`
-/// `version` (in place, `PLUGIN_DATA` kept) or with `force`.
-///
-/// # Errors
-///
-/// Nothing was installed: the source cannot be fetched, holds no valid plugin,
-/// or would overwrite one without the right to. A plugin
-/// that installed and fails its check is an [`AddReport`] that
-/// [`failed`](AddReport::failed), not an error.
-pub async fn add(request: AddRequest<'_>) -> Result<AddReport, InstallError> {
-    let AddRequest {
-        source,
-        registry,
-        roots,
-        scope,
-        force,
-        secret_env,
-        sandbox,
-    } = request;
-    let prepared = prepare(PrepareRequest {
-        source,
-        registry,
-        roots,
-        scope,
-        force,
-        sandbox,
-        pins: &HashMap::new(),
-    })
-    .await?;
-    let consent = prepared.plan().agreed_by_answer();
-    prepared.apply(consent, secret_env).await
 }
 
 /// The folder plugins of `scope` live in, made when it is missing: what a

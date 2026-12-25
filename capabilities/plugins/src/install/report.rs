@@ -1,4 +1,4 @@
-//! What `add` reports: what it did to the plugin root, and the plugin it
+//! What an install reports: what it did to the plugin root, and the plugin it
 //! installed, part by part.
 
 use std::path::PathBuf;
@@ -7,7 +7,7 @@ use crate::ops;
 use crate::plugin::{Plugin, Scope};
 use crate::probe::Report;
 
-/// What `add` did to the plugin root.
+/// What an install did to the plugin root.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Installed {
     /// No plugin of that name was there.
@@ -21,7 +21,7 @@ pub enum Installed {
     Replaced,
 }
 
-/// A plugin `add` put in a plugin root, and what it checked.
+/// A plugin an install put in a plugin root, and what it checked.
 #[derive(Debug, Clone)]
 pub struct AddReport {
     pub name: String,

@@ -222,6 +222,7 @@ impl SettingsSheet {
             self.providers.asking_delete = false;
             self.providers.menu = None;
             self.mcp_servers.asking_delete = false;
+            self.plugins.leave();
         }
         self.section = section;
         let mut now = remembered(cx);
@@ -503,9 +504,9 @@ impl SettingsSheet {
             window.dispatch_action(Box::new(gpui_kit::base::actions::Cancel), cx);
             return;
         }
-        // The Protocol and Engine lists, the Add plugin menu and the delete
-        // questions are drawn by the sheet, with no keyboard of their own:
-        // they go first.
+        // The Protocol and Engine lists, the Add plugin menu, an install's
+        // plan and the delete questions are drawn by the sheet, with no
+        // keyboard of their own: they go first.
         if self.providers.menu.take().is_some()
             || (self.section == NavSection::Plugins && self.plugins.dismiss())
         {
@@ -577,6 +578,7 @@ impl SettingsSheet {
     ) {
         // A colour the picker has put in force and not saved is saved too.
         self.close_picker(window, cx);
+        self.plugins.leave();
         self.leave_dirty(None, window, cx);
     }
 
