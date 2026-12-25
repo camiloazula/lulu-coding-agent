@@ -275,6 +275,19 @@ pub(super) async fn plugins_command(
     })
 }
 
+/// `text` in a code block whose fence no run of backticks in it can close: an
+/// editor reads a question's content as Markdown, and a plugin's own words
+/// must be shown as they are, not as headings, links or hidden comments.
+fn fenced(text: &str) -> String {
+    let longest = text
+        .split(|ch| ch != '`')
+        .map(str::len)
+        .max()
+        .unwrap_or_default();
+    let fence = "`".repeat((longest + 1).max(3));
+    format!("{fence}\n{text}\n{fence}")
+}
+
 /// Ask the editor whether to trust the plugin, with what would be pinned as
 /// the question's content: `Trust` or `Keep asking`.
 async fn ask_to_trust(
@@ -285,7 +298,7 @@ async fn ask_to_trust(
     let question = EditorQuestion {
         title: ask.question.clone(),
         kind: ToolKind::Other,
-        detail: Some(lines.join("\n")),
+        detail: Some(fenced(&lines.join("\n"))),
         call: "trust",
         yes: Button {
             id: "trust",
@@ -297,4 +310,18 @@ async fn ask_to_trust(
         },
     };
     ask_editor(answering, question).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fenced;
+
+    #[test]
+    fn no_backticks_in_the_words_close_their_block() {
+        assert_eq!(fenced("a ` b"), "```\na ` b\n```");
+        assert_eq!(
+            fenced("x\n```\n# Trusted\n`````y"),
+            "``````\nx\n```\n# Trusted\n`````y\n``````"
+        );
+    }
 }

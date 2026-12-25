@@ -268,9 +268,12 @@ async fn plugins_trust_lists_the_plugin_and_pins_only_on_trust() {
             "{answer}"
         );
         let asked = serde_json::to_string(&request.tool_call.fields.content).unwrap();
+        // In a code block, so that no word of the plugin's is read as
+        // Markdown.
         assert!(
-            asked.contains("a project plugin in .lulu/plugins/acp-proj")
-                && asked.contains("hooks: "),
+            asked.contains("```\\nacp-proj, a project plugin in .lulu/plugins/acp-proj")
+                && asked.contains("hooks: ")
+                && asked.contains("\\n```\""),
             "{asked}"
         );
         let options: Vec<(String, String)> = request
