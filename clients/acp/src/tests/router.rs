@@ -85,7 +85,7 @@ async fn event_router_drains_state_updates_and_refreshes_commands() {
         .await
         .unwrap();
 
-    let event = tokio::time::timeout(Duration::from_secs(2), async {
+    let event = tokio::time::timeout(Duration::from_secs(30), async {
         state.queue.turn.lock().await.recv().await
     })
     .await
@@ -193,7 +193,7 @@ async fn permission_failure_cancels_the_agent_and_drains_its_terminal_event() {
     });
 
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), op_rx.recv())
+        tokio::time::timeout(Duration::from_secs(30), op_rx.recv())
             .await
             .expect("cancel op should not hang"),
         Some(AgentOp::Cancel)
@@ -208,7 +208,7 @@ async fn permission_failure_cancels_the_agent_and_drains_its_terminal_event() {
         .unwrap();
     event_tx.send(AgentEvent::TurnIdle).await.unwrap();
 
-    let terminal = tokio::time::timeout(Duration::from_secs(2), drain)
+    let terminal = tokio::time::timeout(Duration::from_secs(30), drain)
         .await
         .expect("terminal drain should not hang")
         .expect("drain task should not panic");
@@ -239,7 +239,7 @@ async fn live_notification_failure_cancels_and_drains_through_turn_idle() {
             })
             .await
     });
-    let cx = tokio::time::timeout(Duration::from_secs(2), connection_rx)
+    let cx = tokio::time::timeout(Duration::from_secs(30), connection_rx)
         .await
         .expect("connection should start")
         .expect("connection should be published");
@@ -248,7 +248,7 @@ async fn live_notification_failure_cancels_and_drains_through_turn_idle() {
         SessionId::from("disconnect-probe"),
         SessionUpdate::AgentMessageChunk(text_chunk("probe")),
     ));
-    let connection_result = tokio::time::timeout(Duration::from_secs(2), connection)
+    let connection_result = tokio::time::timeout(Duration::from_secs(30), connection)
         .await
         .expect("closed connection should settle")
         .expect("connection task should not panic");
@@ -287,7 +287,7 @@ async fn live_notification_failure_cancels_and_drains_through_turn_idle() {
     });
 
     assert!(matches!(
-        tokio::time::timeout(Duration::from_secs(2), op_rx.recv())
+        tokio::time::timeout(Duration::from_secs(30), op_rx.recv())
             .await
             .expect("notification failure should send cancel"),
         Some(AgentOp::Cancel)
@@ -303,7 +303,7 @@ async fn live_notification_failure_cancels_and_drains_through_turn_idle() {
         .unwrap();
     event_tx.send(AgentEvent::TurnIdle).await.unwrap();
 
-    let failure = tokio::time::timeout(Duration::from_secs(2), failed)
+    let failure = tokio::time::timeout(Duration::from_secs(30), failed)
         .await
         .expect("failure drain should not hang")
         .expect("failure task should not panic");

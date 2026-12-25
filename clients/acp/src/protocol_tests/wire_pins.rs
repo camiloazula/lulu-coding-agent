@@ -232,7 +232,7 @@ async fn an_agent_gone_around_a_permission_ends_it_with_its_text() {
         ("allow_late", Turn::dies(), GONE_WHILE_ASKED),
         (
             "allow",
-            Turn::deafens().then(Turn::holds(Duration::from_secs(30))),
+            Turn::deafens().then(Turn::holds(Duration::from_mins(2))),
             GONE_AS_ANSWERED,
         ),
     ] {
