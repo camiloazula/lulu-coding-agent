@@ -248,6 +248,15 @@ impl Shell {
                     .set_size((size.width.as_f32(), size.height.as_f32()));
                 shell.keep_soon(cx);
             }),
+            // What had the keyboard is drawn no more: an answer scrolled out
+            // of sight keeps its focus handle, so `before_draw` does not see
+            // it gone. The shell's own takes it, or no key is heard. Not under
+            // a sheet, which the window's keys stay out of.
+            cx.on_focus_lost(window, |shell, window, cx| {
+                if shell.sheet.is_none() {
+                    window.focus(shell.keyboard.keys(), cx);
+                }
+            }),
             // What this launch posted does not outlive it.
             cx.on_app_quit(|shell, cx| {
                 shell.announcements.dismiss_all(cx);

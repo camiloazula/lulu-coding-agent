@@ -1,9 +1,10 @@
 //! The window's tests: the pins of the window's state. A pin opens a window
 //! of scripted sessions on gpui's test platform ([`window_of`]), on Linux as
-//! on macOS, and reads state, never bounds: what a frame lays out is the
-//! boards'.
+//! on macOS, and reads state: what a frame lays out is the boards', and
+//! `keyboard` reads bounds only to aim its press.
 
 mod archive;
+mod keyboard;
 mod lists;
 mod redraw;
 mod row_flows;

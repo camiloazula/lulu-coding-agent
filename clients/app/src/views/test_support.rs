@@ -1,11 +1,17 @@
 //! What the pins of the session's view (`tests.rs`) and of the window
-//! (`shell/tests.rs`) share: settling the test platform's window, a scripted
-//! session's facts, and a question the agent asks.
+//! (`shell/tests.rs`) share: settling the test platform's window, turning the
+//! wheel over its transcript, a scripted session's facts, and a question the
+//! agent asks.
 
 use std::sync::OnceLock;
 
 use agent::AgentEvent;
-use gpui::TestAppContext;
+use gpui::{
+    AnyWindowHandle, AppContext as _, Modifiers, ScrollDelta, ScrollWheelEvent, TestAppContext,
+    TouchPhase,
+};
+use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::InputEvent as _;
 use serde_json::json;
 
 use crate::facts::Facts;
@@ -25,6 +31,23 @@ pub(crate) fn scratch_lulu_home() {
 /// delivered (`bridge::settle`).
 pub(super) fn settle(cx: &TestAppContext) {
     crate::bridge::settle(|| cx.run_until_parked());
+}
+
+/// Turn the wheel over the transcript of `window` by `dy` pixels (up is
+/// positive), and draw what it asks for.
+pub(super) fn wheel(window: AnyWindowHandle, cx: &mut TestAppContext, dy: f32) {
+    cx.update_window(window, |_, window, cx| {
+        let at = window.find("transcript").bounds().center();
+        let event = ScrollWheelEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(dy))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+        };
+        window.dispatch_event(event.to_platform_input(), cx);
+    })
+    .unwrap();
+    settle(cx);
 }
 
 /// What a scripted session knows of its model.
