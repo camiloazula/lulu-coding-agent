@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use capabilities_core::sandbox::{self as keys, Refusal, Settings, PLATFORM_HAS_SANDBOX};
 use config::Config;
 
-use crate::commands::security::DORMANT_NOTE;
+use crate::commands::security::{waits_for_sandbox, DORMANT_NOTE};
 
 /// What `/sandbox <arg>` asks of a frontend.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,19 +44,23 @@ pub const UNAVAILABLE: &str = "The sandbox is unavailable on Windows: commands r
 /// names it.
 const SWITCHES: &[(&str, &str, &str)] = &[
     ("network", keys::NETWORK, "Sandbox network"),
-    ("secrets", keys::SECRETS, "Hiding credentials from commands"),
+    (
+        "secrets",
+        keys::SECRETS,
+        "Hiding credentials from commands and hooks",
+    ),
     (
         "credentials",
         keys::SECRETS,
-        "Hiding credentials from commands",
+        "Hiding credentials from commands and hooks",
     ),
     ("processes", keys::PROCESSES, "Signals to other processes"),
     ("signals", keys::PROCESSES, "Signals to other processes"),
 ];
 
 /// `/sandbox` with whatever followed it, in `cfg`, the config in force: a
-/// switch saved while `sandbox` is off says it applies when Sandbox is on
-/// ([`DORMANT_NOTE`]).
+/// switch that needs the sandbox, saved while `sandbox` is off, says it
+/// applies when Sandbox is on ([`DORMANT_NOTE`]).
 #[must_use]
 pub fn parse(arg: &str, cfg: &Config) -> SandboxAsk {
     if !PLATFORM_HAS_SANDBOX {
@@ -87,7 +91,7 @@ pub fn parse(arg: &str, cfg: &Config) -> SandboxAsk {
 }
 
 fn set(key: &'static str, on: bool, label: &str, cfg: &Config) -> SandboxAsk {
-    let said = if key != keys::SANDBOX && !Settings::from_config(cfg).enabled {
+    let said = if waits_for_sandbox(key) && !Settings::from_config(cfg).enabled {
         // Saved all the same, and kept for when the sandbox is on again.
         format!("{label} {}. {DORMANT_NOTE}", if on { "on" } else { "off" })
     } else {

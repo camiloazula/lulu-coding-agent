@@ -16,8 +16,9 @@ use std::path::PathBuf;
 use crate::RecoverPoisonedLock;
 
 /// Whether this platform runs commands in a sandbox at all. Windows does not
-/// (nono has no backend there), so the sandbox's settings change nothing and
-/// are not listed. `--cfg lulu_no_sandbox` builds this platform's path on a
+/// (nono has no backend there), so the sandbox's settings are not listed; only
+/// `sandbox_secrets` and `bash_pass_env`, set in the config file, change
+/// anything there. `--cfg lulu_no_sandbox` builds this platform's path on a
 /// Mac or Linux, so the gate compiles and tests it (`just no-sandbox`).
 pub const PLATFORM_HAS_SANDBOX: bool = cfg!(all(unix, not(lulu_no_sandbox)));
 
@@ -65,6 +66,9 @@ pub struct Settings {
     pub processes: bool,
     /// More folders a command may write (`sandbox_writable`).
     pub writable: Vec<PathBuf>,
+    /// Variables a `bash` command is handed though their names read as
+    /// secrets (`bash_pass_env`).
+    pub pass_env: Vec<String>,
 }
 
 impl Default for Settings {
@@ -75,6 +79,7 @@ impl Default for Settings {
             secrets: true,
             processes: true,
             writable: Vec::new(),
+            pass_env: Vec::new(),
         }
     }
 }
@@ -89,6 +94,10 @@ pub const NETWORK: &str = "sandbox_network";
 pub const SECRETS: &str = "sandbox_secrets";
 pub const PROCESSES: &str = "sandbox_processes";
 pub const WRITABLE: &str = "sandbox_writable";
+
+/// The setting that names secret variables a `bash` command is handed all the
+/// same. Set in the user's config file only, so no settings page lists it.
+pub const PASS_ENV: &str = "bash_pass_env";
 
 /// Credentials under the home folder a command may not read when
 /// `sandbox_secrets` is on: keys,
@@ -204,7 +213,9 @@ pub fn description(key: &str) -> &'static str {
         NETWORK => {
             "Off blocks every connection a command makes: no network, no DNS, no listening socket."
         }
-        SECRETS => "On keeps the credential files (SSH keys, cloud logins, tokens) from a command.",
+        SECRETS => {
+            "On keeps secret variables (tokens, passwords) from commands and hooks and, in the sandbox, the credential files (SSH keys, cloud logins)."
+        }
         PROCESSES => {
             "On lets a command signal processes started earlier (kill a dev server); off limits it to its own."
         }
@@ -227,23 +238,14 @@ impl Settings {
             cfg.capability_config_value(CAPABILITY, key)
                 .map_or(default, |value| switch(value).unwrap_or(restrictive))
         };
-        let writable = match cfg.capability_config_value(CAPABILITY, WRITABLE) {
-            Some(serde_json::Value::Array(entries)) => {
-                let lines: Vec<&str> = entries
-                    .iter()
-                    .filter_map(serde_json::Value::as_str)
-                    .collect();
-                parse_writable(&lines.join("\n"))
-            }
-            Some(serde_json::Value::String(text)) => parse_writable(text),
-            _ => Vec::new(),
-        };
+        let listed = |key: &str| listed_text(cfg.capability_config_value(CAPABILITY, key));
         Self {
             enabled: flag(SANDBOX, defaults.enabled, true),
             network: flag(NETWORK, defaults.network, false),
             secrets: flag(SECRETS, defaults.secrets, true),
             processes: flag(PROCESSES, defaults.processes, false),
-            writable,
+            writable: parse_writable(&listed(WRITABLE)),
+            pass_env: parse_variable_names(&listed(PASS_ENV)),
         }
     }
 
@@ -380,14 +382,41 @@ fn under_home(home: &std::path::Path, rest: &str) -> PathBuf {
     home.join(rest.trim_start_matches(std::path::is_separator))
 }
 
-/// `sandbox_writable` as folders: one per line or comma-separated, blanks
-/// dropped, `~/` read as the home folder.
-#[must_use]
-pub fn parse_writable(text: &str) -> Vec<PathBuf> {
-    let home = std::env::home_dir();
+/// A list setting's value as one text: a YAML list's strings a line each, a
+/// text as it is, and nothing for anything else.
+fn listed_text(value: Option<&serde_json::Value>) -> String {
+    match value {
+        Some(serde_json::Value::Array(entries)) => {
+            let lines: Vec<&str> = entries
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .collect();
+            lines.join("\n")
+        }
+        Some(serde_json::Value::String(text)) => text.clone(),
+        _ => String::new(),
+    }
+}
+
+/// The entries of a list setting's text: one per line or comma-separated,
+/// blanks dropped.
+fn entries(text: &str) -> impl Iterator<Item = &str> {
     text.split([',', '\n'])
         .map(str::trim)
         .filter(|entry| !entry.is_empty())
+}
+
+/// `bash_pass_env` as variable names.
+#[must_use]
+pub fn parse_variable_names(text: &str) -> Vec<String> {
+    entries(text).map(str::to_string).collect()
+}
+
+/// `sandbox_writable` as folders, `~/` read as the home folder.
+#[must_use]
+pub fn parse_writable(text: &str) -> Vec<PathBuf> {
+    let home = std::env::home_dir();
+    entries(text)
         .map(|entry| match (entry.strip_prefix("~/"), &home) {
             (Some(rest), Some(home)) => under_home(home, rest),
             _ => PathBuf::from(entry),

@@ -175,8 +175,9 @@ async fn sandbox_says_its_state_and_saves_a_switch() {
 
 /// With the sandbox off, the switches under it are saved and change nothing:
 /// `/sandbox network off` says it applies when Sandbox is on, and the page's
-/// table says so after each of the four values; turning the sandbox back on
-/// takes the words away and keeps the saved value.
+/// table says so after each value that waits for the sandbox, which Hide
+/// credentials does not; turning the sandbox back on takes the words away and
+/// keeps the saved value.
 #[cfg(all(unix, not(lulu_no_sandbox)))]
 #[tokio::test]
 async fn sandbox_off_says_the_other_switches_apply_when_it_is_on() {
@@ -253,17 +254,14 @@ async fn sandbox_off_says_the_other_switches_apply_when_it_is_on() {
         off.contains("| Network | off (applies when Sandbox is on) |"),
         "{off}"
     );
-    assert!(
-        off.contains("| Hide credentials | on (applies when Sandbox is on) |"),
-        "{off}"
-    );
+    assert!(off.contains("| Hide credentials | on |"), "{off}");
     assert!(
         off.contains("| Also writable | none (applies when Sandbox is on) |"),
         "{off}"
     );
     assert_eq!(
         off.matches("(applies when Sandbox is on)").count(),
-        4,
+        3,
         "{off}"
     );
     assert!(on.contains("| Network | off |"), "{on}");

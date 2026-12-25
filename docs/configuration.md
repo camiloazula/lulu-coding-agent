@@ -475,15 +475,17 @@ capabilities:
       sandbox: false                    # commands run without it
       sandbox_network: false            # no connection from a command
       sandbox_writable: ~/scratch       # more folders it may write
+      bash_pass_env: DATABASE_URL, GOOGLE_MAPS_API_KEY   # secret variables commands keep
 ```
 
 | Key | Default | Switch |
 | --- | --- | --- |
 | `sandbox` | on | `/sandbox on\|off` |
 | `sandbox_network` | on | `/sandbox network on\|off` |
-| `sandbox_secrets` | on (credential files unreadable) | `/sandbox secrets on\|off` |
+| `sandbox_secrets` | on (secret variables kept back, credential files unreadable) | `/sandbox secrets on\|off` |
 | `sandbox_processes` | on (signals to other processes allowed) | `/sandbox processes on\|off` |
 | `sandbox_writable` | empty | Settings or the file: absolute folders (`~/` is the home folder), comma-separated, one per line or a YAML list |
+| `bash_pass_env` | empty | The file only: variable names, comma-separated, one per line or a YAML list |
 
 `sandbox: false` is the way through on a machine that cannot apply a sandbox (a
 Linux kernel without Landlock, a container under emulation) for a one-shot run,
@@ -491,7 +493,16 @@ which takes no `/sandbox` command. Windows has no sandbox: commands run without
 one ([SECURITY.md](../SECURITY.md#windows)). A project's config cannot change any
 of these.
 
-With `sandbox` off, the four settings under it change nothing. With network off,
+`sandbox_secrets` also keeps [secret
+variables](../SECURITY.md#secret-variables) such as `DATABASE_URL`, `PGPASSWORD`
+and `GITHUB_TOKEN` out of the model's commands and plugins' hooks, with the
+sandbox on or off and on Windows (where only the file sets it). A command that
+needs one gets it when `bash_pass_env` lists its name, whole and in any case,
+with no wildcards. A hook gets none, and a provider or search key never comes
+back.
+
+With `sandbox` off, `sandbox_network`, `sandbox_processes` and
+`sandbox_writable` change nothing. With network off,
 a command on macOS makes no connection at all, local ones included; on Linux it
 makes no TCP connection, but Unix sockets, and on newer kernels UDP, still work.
 A folder in `sandbox_writable` must be absolute (or start with `~/`) and exist; the disk's root, your home

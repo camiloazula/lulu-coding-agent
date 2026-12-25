@@ -20,7 +20,7 @@ fn arguments_expand_after_the_command_only() {
 #[test]
 fn the_scrub_names_lulu_variables_provider_keys_and_the_stores_names() {
     let inherited = ["LULU_HOME", "lulu_lower", "PATH", "HOME"].map(OsString::from);
-    let names = scrubbed_names(inherited, &["GROQ_KEY".to_owned()]);
+    let names = scrubbed_names(inherited, &["GROQ_KEY".to_owned()], None);
     for gone in [
         "LULU_HOME",
         "lulu_lower",
@@ -33,6 +33,32 @@ fn the_scrub_names_lulu_variables_provider_keys_and_the_stores_names() {
     for stays in ["PATH", "HOME"] {
         assert!(!names.contains(&OsString::from(stays)), "{stays} goes");
     }
+}
+
+/// A hook with no sandbox, or in one that hides credentials, gets no secret
+/// variable, whatever `bash_pass_env` lists; with hiding off it gets them.
+#[test]
+fn the_scrub_takes_secret_variables_unless_hiding_is_off() {
+    let inherited = ["DATABASE_URL", "PGPASSWORD", "db_password", "EDITOR"].map(OsString::from);
+    let hiding = Settings {
+        enabled: false,
+        pass_env: vec!["DATABASE_URL".to_owned()],
+        ..Settings::default()
+    };
+    for settings in [None, Some(&hiding)] {
+        let names = scrubbed_names(inherited.clone(), &[], settings);
+        for gone in ["DATABASE_URL", "PGPASSWORD", "db_password"] {
+            assert!(names.contains(&OsString::from(gone)), "{gone} stays");
+        }
+        assert!(!names.contains(&OsString::from("EDITOR")));
+    }
+    let open = Settings {
+        secrets: false,
+        ..Settings::default()
+    };
+    let names = scrubbed_names(inherited, &[], Some(&open));
+    assert!(!names.contains(&OsString::from("DATABASE_URL")));
+    assert!(names.contains(&OsString::from("OPENAI_API_KEY")));
 }
 
 fn line(value: &Value) -> Vec<u8> {

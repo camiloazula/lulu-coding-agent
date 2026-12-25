@@ -30,7 +30,9 @@ A plugin cannot:
   lulu asks the user to approve a call.
 - **Run inside lulu.** There is no dynamic library, no WASM, and no way to
   replace the loop, the model provider or a built-in capability.
-- **Run with the model's secrets.** A hook's environment has no provider keys.
+- **Run with the model's secrets.** A hook's environment has no provider keys
+  and, unless the user turned credential hiding off, no [secret
+  variables](../SECURITY.md#secret-variables).
 - **Reach past its own folders.** Hooks and MCP servers run in lulu's OS
   sandbox, when it is on: they read your disk but not your keys and logins
   or lulu's own folder, they write their data folder (`PLUGIN_DATA`) and the
@@ -425,8 +427,9 @@ The answer is one line, a `result` or an `error`:
 ```
 
 The program runs in your plugin's folder, with lulu's environment minus the
-keys, plus `LULU_PLUGIN`, `LULU_SESSION`, `LULU_HOOK`, `PLUGIN_ROOT` and
-`PLUGIN_DATA`. When it ends, lulu kills every process it started that still
+keys, `LULU_*` and, while credential hiding is on, [secret
+variables](../SECURITY.md#secret-variables), plus `LULU_PLUGIN`,
+`LULU_SESSION`, `LULU_HOOK`, `PLUGIN_ROOT` and `PLUGIN_DATA`. When it ends, lulu kills every process it started that still
 runs; one that keeps the output open makes the hook time out.
 
 lulu reads the answer in a fixed order and stops at the first step that fails:

@@ -79,6 +79,8 @@ const NOTICE_NAME: usize = 48;
 ///   `sandbox_processes`, `sandbox_writable`: the OS sandbox the model's
 ///   commands run in; a project must not switch it off, open the network,
 ///   show it the user's credentials or widen what it may write.
+/// - `io-local.bash_pass_env`: secret variables of the user's environment the
+///   model's commands are handed all the same; a project must not name one.
 /// - `mcp.servers`: commands lulu starts and endpoints it sends tool calls to
 ///   (the capability already reads them from the global file alone).
 /// - `mcp.secret_env`: which variable of the user's environment each MCP
@@ -104,6 +106,7 @@ pub const GLOBAL_ONLY: &[(&str, &str)] = &[
     ("io-local", "sandbox_secrets"),
     ("io-local", "sandbox_processes"),
     ("io-local", "sandbox_writable"),
+    ("io-local", "bash_pass_env"),
     ("mcp", "secret_env"),
     ("mcp", "servers"),
     ("permission", "mode"),

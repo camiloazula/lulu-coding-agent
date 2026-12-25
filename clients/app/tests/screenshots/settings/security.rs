@@ -40,8 +40,8 @@ pub(crate) fn security_boards(mut cx: HeadlessAppContext, out: &Path, dark: bool
     );
 }
 
-/// The Security page's config with the sandbox switch off: the four settings
-/// under it are saved and have no effect, so the page dims them
+/// The Security page's config with the sandbox switch off: the settings
+/// that need it are saved and have no effect, so the page dims them
 /// (`security_dormant_checks`, `app-settings-security-sandbox-off`).
 fn security_sandbox_off_config() -> Config {
     use agent::capabilities_core::sandbox as keys;
@@ -55,8 +55,8 @@ fn security_sandbox_off_config() -> Config {
 }
 
 /// Settings › Security with Sandbox off (`app-settings-security-sandbox-off`):
-/// the top of the page, where the switch is off, the four
-/// settings under it are dimmed with their saved values, and "Applies when
+/// the top of the page, where the switch is off, the three
+/// settings that need it are dimmed with their saved values, and "Applies when
 /// Sandbox is on." closes the group. (Where the platform has no sandbox its
 /// settings are not listed, and the board is the page without them.)
 pub(crate) fn security_sandbox_off_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
@@ -84,7 +84,7 @@ pub(crate) fn security_sandbox_off_board(mut cx: HeadlessAppContext, out: &Path,
     );
 }
 
-/// With Sandbox off the four settings under it do nothing: a press on a switch
+/// With Sandbox off the settings that need it do nothing: a press on a switch
 /// saves nothing, the words say when they apply, and turning Sandbox on gives
 /// the page back as saved, with no line. Where the platform has no sandbox
 /// there is none of it.

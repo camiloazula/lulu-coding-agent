@@ -37,7 +37,7 @@ use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, Command};
 
-use capability_io::sandbox::{is_secret_variable, Launch, ProgramAccess};
+use capability_io::sandbox::{secret_variables_among, Launch, ProgramAccess, Settings};
 
 use crate::hooks::HookSpec;
 
@@ -157,7 +157,7 @@ pub struct RunContext {
     /// The OS sandbox's settings, under which every hook runs; `None` runs it
     /// as it is, on a host that isolates its programs itself (a test binary,
     /// which cannot be the sandbox's launcher).
-    pub sandbox: Option<capabilities_core::sandbox::Settings>,
+    pub sandbox: Option<Settings>,
 }
 
 /// The argument list with `${PLUGIN_ROOT}` and `${PLUGIN_DATA}` expanded in
@@ -176,21 +176,33 @@ fn expand_args(command: &[String], dir: &Path, data_dir: &Path) -> Vec<String> {
 }
 
 /// The names to remove from a hook's environment, out of the `inherited` ones:
-/// every `LULU_*`, `config::SECRET_ENV_VARS` and the names `secret_env` adds.
-fn scrubbed_names<I>(inherited: I, secret_env: &[String]) -> Vec<OsString>
+/// every `LULU_*`, `config::SECRET_ENV_VARS`, the names `secret_env` adds and,
+/// unless `settings` turns credential hiding off, the names that read as
+/// secrets. `bash_pass_env` is not read: it is for the model's commands, and a
+/// hook is someone else's program.
+fn scrubbed_names<I>(
+    inherited: I,
+    secret_env: &[String],
+    settings: Option<&Settings>,
+) -> Vec<OsString>
 where
     I: IntoIterator<Item = OsString>,
 {
+    let inherited: Vec<OsString> = inherited.into_iter().collect();
     let mut names: Vec<OsString> = inherited
-        .into_iter()
+        .iter()
         .filter(|name| {
             name.to_string_lossy()
                 .to_ascii_uppercase()
                 .starts_with(LULU_PREFIX)
         })
+        .cloned()
         .collect();
     names.extend(config::SECRET_ENV_VARS.iter().map(OsString::from));
     names.extend(secret_env.iter().map(OsString::from));
+    if settings.is_none_or(|settings| settings.secrets) {
+        names.extend(secret_variables_among(inherited, &[]));
+    }
     names
 }
 
@@ -304,20 +316,9 @@ fn prepare(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    for name in scrubbed_names(std::env::vars_os().map(|(name, _)| name), &ctx.secret_env) {
+    let inherited = std::env::vars_os().map(|(name, _)| name);
+    for name in scrubbed_names(inherited, &ctx.secret_env, ctx.sandbox.as_ref()) {
         command.env_remove(name);
-    }
-    if ctx
-        .sandbox
-        .as_ref()
-        .is_some_and(|settings| settings.secrets)
-        && launch.is_some()
-    {
-        for (name, _) in std::env::vars_os() {
-            if name.to_str().is_some_and(is_secret_variable) {
-                command.env_remove(&name);
-            }
-        }
     }
     command
         .env("LULU_PLUGIN", &ctx.plugin)
