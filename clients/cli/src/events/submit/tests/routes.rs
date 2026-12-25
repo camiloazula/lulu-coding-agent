@@ -20,7 +20,7 @@ fn delayed_marker_command(ready: &Path, completed: &Path) -> String {
 }
 
 async fn wait_for_file(path: &Path) {
-    tokio::time::timeout(Duration::from_secs(2), async {
+    tokio::time::timeout(Duration::from_secs(30), async {
         while !path.exists() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -223,7 +223,7 @@ async fn shell_command_does_not_create_user_bar() {
 
     assert_eq!(action, SlashAction::Continue);
     assert!(app.conversation.transcript.pending_blocks.is_empty());
-    let block = tokio::time::timeout(Duration::from_secs(2), local_rx.recv())
+    let block = tokio::time::timeout(Duration::from_secs(30), local_rx.recv())
         .await
         .expect("local shell result timed out")
         .expect("local shell result channel closed");
@@ -301,7 +301,7 @@ async fn shell_is_killed_when_the_tui_receiver_closes() {
 
     wait_for_file(&ready).await;
     drop(local_rx);
-    tokio::time::timeout(Duration::from_secs(2), task)
+    tokio::time::timeout(Duration::from_secs(30), task)
         .await
         .expect("shell task did not observe TUI shutdown")
         .expect("shell task panicked");

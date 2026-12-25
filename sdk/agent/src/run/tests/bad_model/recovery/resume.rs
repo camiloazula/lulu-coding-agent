@@ -322,7 +322,7 @@ async fn a_cancelled_turn_resumes_the_same_way() {
     .hanging(&[0]);
     let session = Session::new(model, "20260926-cancelled-resume");
 
-    session.cancelled_turn(QUESTION).await;
+    session.turn_cancelled_at(QUESTION, 1).await;
     let resumed = session.turn("go on", false).await.expect("it settles");
     assert_eq!(resumed.output(), "notes.md says alpha-marker.");
     let requests = session.requests();

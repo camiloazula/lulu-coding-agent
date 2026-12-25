@@ -4,6 +4,7 @@
 //! `lulu` gets. The next message resumes an unfinished turn whatever its
 //! words; a second stall gives up; errored and cancelled turns resume the
 //! same way; `/retry` starts the question over.
+use super::jobs::JobSeenOver;
 use super::*;
 use crate::{AgentBundle, TurnEnd, TurnError, TurnRequest};
 use capability_permission::PermissionConfigExt as _;
@@ -90,6 +91,7 @@ impl Session {
                     Arc::new(memory),
                     capability_grounding::register(),
                     Arc::new(permission),
+                    Arc::new(JobSeenOver),
                 ])
                 .build()
                 .expect("test agent has a model"),
@@ -166,24 +168,18 @@ impl Session {
         }
     }
 
-    /// Start a turn, give up on it, and record it cancelled, as the session
-    /// layer does when the user presses Esc.
-    async fn cancelled_turn(&self, text: &str) {
-        self.cancelled_turn_after(text, std::time::Duration::from_millis(200))
-            .await;
-    }
-
-    /// [`Self::cancelled_turn`] with the stop made after `wait`: a turn that
-    /// starts a background job needs more than the job's 2 s grace.
-    async fn cancelled_turn_after(&self, text: &str, wait: std::time::Duration) {
+    /// Start a turn, give up on it once the model has its request number
+    /// `requests` (1 the first), which hangs, and record it cancelled, as the
+    /// session layer does when the user presses Esc.
+    async fn turn_cancelled_at(&self, text: &str, requests: usize) {
         let request = self.request(text, false);
         let run_id = request.run_id.clone();
         let cleanup = request.cleanup_tracker.clone();
         let run = self.bundle.run_turn(request, None);
-        assert!(
-            tokio::time::timeout(wait, run).await.is_err(),
-            "the hanging turn is cancelled"
-        );
+        tokio::select! {
+            _ = run => panic!("the turn ended before it was cancelled"),
+            () = self.requests_seen(requests) => {}
+        }
         cleanup.wait().await;
         self.bundle.end_run_jobs(&self.id, &run_id).await;
         let record = self
@@ -192,6 +188,13 @@ impl Session {
             .await
             .expect("the conversation reads");
         self.save(record).await;
+    }
+
+    /// Wait until the model has received `count` requests.
+    async fn requests_seen(&self, count: usize) {
+        while self.requests().len() < count {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
     }
 
     async fn save(&self, record: crate::TurnRecord) {
