@@ -141,7 +141,7 @@ async fn an_install_is_recorded_shown_and_forgotten_with_its_folder() {
     registry.commit();
     add(&registry, "alpha").await.unwrap();
 
-    let folder = registry.home.join("plugins/alpha");
+    let folder = registry.home.join("plugins").join("alpha");
     let installs = &registry.roots.installs_root;
     let record = InstallRecord::read(installs, &switch_key(&folder)).unwrap();
     assert_eq!(
@@ -204,7 +204,7 @@ async fn a_folder_copied_is_recorded_as_a_folder() {
     .await
     .unwrap();
 
-    let folder = registry.work.join(".lulu/plugins/alpha");
+    let folder = registry.work.join(".lulu").join("plugins").join("alpha");
     // A project plugin's record is in the home, where no repository ships one.
     let record = InstallRecord::read(&registry.roots.installs_root, &switch_key(&folder)).unwrap();
     assert_eq!(record.commit, None);
