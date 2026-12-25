@@ -161,6 +161,8 @@ pub struct FetchedRegistry {
     pub commits: Option<ReleaseCommits>,
     /// The registry's own address.
     pub address: String,
+    /// What git was let do to fetch it from there.
+    pub rules: GitRules,
 }
 
 impl FetchedRegistry {
@@ -244,8 +246,7 @@ impl FetchedRegistry {
     ) -> Result<(String, Option<String>, GitRules), RegistryError> {
         let Some(url) = &entry.repository else {
             let subdir = entry.subdir.clone().unwrap_or_else(|| name.to_owned());
-            let rules = GitRules::typed(&self.address);
-            return Ok((self.address.clone(), Some(subdir), rules));
+            return Ok((self.address.clone(), Some(subdir), self.rules));
         };
         let refused = |transport: Transport| RegistryError::Transport {
             name: one_line(name),

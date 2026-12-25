@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::registry::{Release, ReleaseSource};
-use crate::source::{self, plain_subdir, GitRules, Source};
+use crate::source::{self, plain_subdir, GitRules, Source, Transport};
 
 use super::{InstallError, Origin, PlanRelease};
 
@@ -37,6 +37,10 @@ pub(super) struct Provenance {
     pub(super) commit: Option<String>,
     /// Which release of the source it is.
     pub(super) release: PlanRelease,
+    /// The transports git really used for the addresses the person gave: the
+    /// repository's and the registry's. The person's git config may have
+    /// rewritten either.
+    pub(super) over: Vec<Transport>,
 }
 
 /// Bring the folder `source` names into `staging`. This blocks while git runs.
@@ -53,7 +57,7 @@ pub(super) fn fetch(
             git_ref,
         } => {
             let clone = staging.join(CLONE_DIR);
-            let rules = GitRules::typed(url);
+            let rules = GitRules::typed(url, &clone);
             let commit = source::clone_shallow(url, git_ref.as_deref(), &clone, rules)?;
             let (folder, dir) = inside_clone(&clone, subdir.as_deref(), url)?;
             Ok(Fetched {
@@ -69,6 +73,7 @@ pub(super) fn fetch(
                     release: git_ref
                         .clone()
                         .map_or(PlanRelease::DefaultBranch, PlanRelease::Ref),
+                    over: rules.over().into_iter().collect(),
                 },
             })
         }
@@ -79,7 +84,10 @@ pub(super) fn fetch(
                 registry: source::without_credentials(registry),
                 name: name.clone(),
             };
-            release(name, &found, origin, tag.clone(), staging)
+            let mut release = release(name, &found, origin, tag.clone(), staging)?;
+            // The registry says what is installed: how it came counts too.
+            release.provenance.over.extend(fetched.rules.over());
+            Ok(release)
         }
     }
 }
@@ -124,6 +132,7 @@ fn release(
                 Release::Tagged { tag, .. } => PlanRelease::Tag(tag.clone()),
                 Release::DefaultBranch => PlanRelease::DefaultBranch,
             },
+            over: rules.over().into_iter().collect(),
         },
     })
 }
@@ -164,6 +173,7 @@ fn folder_at(path: &Path) -> Result<Fetched, InstallError> {
             requested: None,
             commit: None,
             release: PlanRelease::Folder,
+            over: Vec::new(),
         },
     })
 }

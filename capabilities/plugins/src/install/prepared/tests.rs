@@ -19,48 +19,37 @@ fn listed(url: &str, release: PlanRelease) -> Provenance {
         requested: None,
         commit: None,
         release,
+        over: Vec::new(),
     }
 }
 
-fn typed(url: &str) -> Provenance {
-    Provenance {
-        origin: Origin::Repository,
-        ..listed(url, PlanRelease::DefaultBranch)
-    }
+/// The warnings of a plugin git really fetched `over` these transports.
+fn over(over: &[Transport]) -> Vec<String> {
+    let provenance = Provenance {
+        over: over.to_vec(),
+        ..listed("https://example.com/r.git", PlanRelease::Pinned)
+    };
+    source_warnings("a", &provenance)
 }
 
 #[test]
 fn an_address_that_checks_nothing_is_warned_of() {
-    let https = "https://example.com/r.git";
-    let warnings =
-        |registry: &str, provenance: &Provenance| source_warnings(registry, "a", provenance);
-    assert!(warnings(https, &listed(https, PlanRelease::Pinned)).is_empty());
-    // The registry's own address, though the plugin's is checked.
-    assert_eq!(
-        warnings("http://example.com/r", &listed(https, PlanRelease::Pinned)),
-        [UNCHECKED_HTTP]
-    );
-    // One the person typed; the registry is not read for it.
-    assert_eq!(
-        warnings("http://example.com/r", &typed("git://example.com/a")),
-        [UNCHECKED_GIT]
-    );
-    assert!(warnings("git://example.com/r", &typed(https)).is_empty());
+    assert!(over(&[]).is_empty());
+    assert!(over(&[Transport::Https, Transport::Ssh, Transport::File]).is_empty());
+    // The plugin's repository, or the registry's though the plugin's is checked.
+    assert_eq!(over(&[Transport::Http]), [UNCHECKED_HTTP]);
+    assert_eq!(over(&[Transport::Https, Transport::Git]), [UNCHECKED_GIT]);
 }
 
 #[test]
 fn a_release_nothing_holds_to_its_content_is_warned_of() {
     let https = "https://example.com/r.git";
     assert_eq!(
-        source_warnings(https, "a", &listed(https, PlanRelease::DefaultBranch)),
+        source_warnings("a", &listed(https, PlanRelease::DefaultBranch)),
         ["the registry lists no release of a: this is its default branch as it is now"]
     );
     assert_eq!(
-        source_warnings(
-            https,
-            "a",
-            &listed(https, PlanRelease::Tag("a/v0.2.0".to_owned()))
-        ),
+        source_warnings("a", &listed(https, PlanRelease::Tag("a/v0.2.0".to_owned()))),
         ["this registry pins no commits: whoever owns the repository can move the tag a/v0.2.0"]
     );
 }

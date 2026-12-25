@@ -760,8 +760,9 @@ An address says how git reaches it, and lulu treats them by what each checks:
 A fetch keeps to the address's own transport, so a redirect cannot send it on:
 an `https` address is not followed to `http` or `git`, and an `http` one may go
 to `https`. lulu reads the address as your git config rewrites it
-(`url.insteadOf`). A repository a registry's index names may use only `https`
-and `ssh`.
+(`url.insteadOf`), asking as the fetch will read it and not as the folder you
+run lulu in does, and the warning names what git really uses. A repository a
+registry's index names may use only `https` and `ssh`.
 
 Each command exits 0 when it did what it says, 1 when it refused, a hook
 failed its check, or you said no, and 2 for wrong arguments.

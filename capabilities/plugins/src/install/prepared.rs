@@ -157,7 +157,7 @@ pub async fn prepare(request: PrepareRequest<'_>) -> Result<Prepared, InstallErr
         .collect();
     warnings.extend(parts_off(&plugin));
     warnings.extend(reaches_outside(&plugin));
-    warnings.extend(source_warnings(request.registry, &name, &staged.provenance));
+    warnings.extend(source_warnings(&name, &staged.provenance));
     warnings.extend(installed.warnings(version.as_deref(), &staged.provenance));
     if trusted_now {
         warnings.push("it is trusted now: the update makes it ask again".to_owned());
@@ -581,13 +581,11 @@ pub(crate) fn parts_off(plugin: &Plugin) -> impl Iterator<Item = String> + '_ {
 
 /// What the plan warns of where the plugin comes from: an address anyone on
 /// the way can answer for, and a release nothing holds to its content.
-fn source_warnings(registry: &str, name: &str, provenance: &Provenance) -> Vec<String> {
+fn source_warnings(name: &str, provenance: &Provenance) -> Vec<String> {
     let listed = matches!(provenance.origin, Origin::Registry { .. });
-    let addresses = [provenance.url.as_deref(), listed.then_some(registry)];
-    let unchecked = addresses
-        .into_iter()
-        .flatten()
-        .map(Transport::of)
+    let unchecked = provenance
+        .over
+        .iter()
         .find(|transport| matches!(transport, Transport::Git | Transport::Http));
     let mut warnings: Vec<String> = unchecked
         .map(|transport| {
@@ -631,6 +629,7 @@ fn keep_record(
         requested,
         commit,
         release: _,
+        over: _,
     } = provenance;
     let record = InstallRecord {
         plugin: plugin.to_owned(),

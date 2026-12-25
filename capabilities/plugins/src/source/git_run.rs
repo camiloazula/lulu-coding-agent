@@ -57,25 +57,44 @@ const FETCH_ONE: [&str; 7] = [
 /// without reaching it.
 const REWRITE_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// `address` as the user's git config rewrites it; as it is when git cannot
-/// say.
-fn rewritten(address: &str) -> String {
+/// `address` as git will read it when it fetches into `dest`. The user's git
+/// config may rewrite it (`url.insteadOf`), also for repositories in some
+/// folders only (`includeIf "gitdir:"`), so git is asked from a fresh
+/// repository beside `dest`: never from the current folder, whose own config
+/// the fetch does not read. As it is when git cannot say.
+fn rewritten(address: &str, dest: &Path) -> String {
     if address.starts_with('-') {
         return address.to_owned();
     }
-    let mut command = git(GitRules::of_transport(Transport::of(address)));
-    command.args(["ls-remote", "--get-url", "--"]).arg(address);
-    match finish(command, Instant::now() + REWRITE_TIMEOUT) {
-        Ok(Some(done)) if done.status.success() => {
-            let said = String::from_utf8_lossy(&done.stdout).trim().to_owned();
-            if said.is_empty() {
-                address.to_owned()
-            } else {
-                said
-            }
-        }
-        _ => address.to_owned(),
+    let beside = dest.with_extension("asked");
+    // Only a folder made here is removed below.
+    let made = beside
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::create_dir(&beside));
+    if made.is_err() {
+        return address.to_owned();
     }
+    let rules = GitRules::of_transport(Transport::of(address));
+    let deadline = Instant::now() + REWRITE_TIMEOUT;
+    let mut init = git(rules);
+    init.args(["init", "--quiet", "--template=", "--"])
+        .arg(&beside);
+    let mut ask = git(rules);
+    ask.arg("--git-dir").arg(beside.join(".git"));
+    ask.args(["ls-remote", "--get-url", "--"]).arg(address);
+    let said = match finish(init, deadline) {
+        Ok(Some(made)) if made.status.success() => match finish(ask, deadline) {
+            Ok(Some(done)) if done.status.success() => {
+                Some(String::from_utf8_lossy(&done.stdout).trim().to_owned())
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    let _ = std::fs::remove_dir_all(&beside);
+    said.filter(|said| !said.is_empty())
+        .unwrap_or_else(|| address.to_owned())
 }
 
 /// How git reaches an address.
@@ -99,7 +118,7 @@ impl Transport {
     /// The transport `address` is fetched over.
     #[must_use]
     pub fn of(address: &str) -> Self {
-        if address.contains("::") {
+        if is_helper_address(address) {
             return Self::Other;
         }
         if let Some((scheme, _)) = address.split_once("://") {
@@ -141,6 +160,16 @@ impl Transport {
     }
 }
 
+/// Whether git reads `address` as `<helper>::<rest>` and runs
+/// `git-remote-<helper>`: `::` directly after a leading name of a scheme's
+/// characters. `::` anywhere else (`http://[::1]/x`, `/tmp/a::b`) is part of
+/// the address.
+fn is_helper_address(address: &str) -> bool {
+    address
+        .trim_start_matches(|ch: char| ch.is_ascii_alphanumeric() || "+-.".contains(ch))
+        .starts_with("::")
+}
+
 /// Whether `host:path` is a Windows path (`C:\repo`, `C:/repo`).
 fn is_drive(host: &str, path: &str) -> bool {
     host.len() == 1
@@ -153,20 +182,33 @@ fn is_drive(host: &str, path: &str) -> bool {
 pub struct GitRules {
     /// `GIT_ALLOW_PROTOCOL`.
     protocols: &'static str,
+    /// For an address the person gave, the transport git really uses for it.
+    over: Option<Transport>,
 }
 
 impl GitRules {
-    /// For an address the user typed or configured: its own transport and no
-    /// other, so that a checked host cannot send the fetch on to an unchecked
-    /// one. An `http` address may be sent on to `https`. The user's git config
-    /// may rewrite an address (`url.insteadOf`): it is the rewritten one's
-    /// transport.
+    /// For an address the user typed or configured, fetched into `dest`: its
+    /// own transport and no other, so that a checked host cannot send the
+    /// fetch on to an unchecked one. An `http` address may be sent on to
+    /// `https`. The user's git config may rewrite an address
+    /// (`url.insteadOf`): it is the rewritten one's transport.
     #[must_use]
-    pub fn typed(address: &str) -> Self {
-        Self::of_transport(Transport::of(&rewritten(address)))
+    pub fn typed(address: &str, dest: &Path) -> Self {
+        let transport = Transport::of(&rewritten(address, dest));
+        Self {
+            over: Some(transport),
+            ..Self::of_transport(transport)
+        }
     }
 
-    const fn of_transport(transport: Transport) -> Self {
+    /// The transport git really uses for an address the person gave; `None`
+    /// under rules that allow only checked ones.
+    pub(crate) const fn over(self) -> Option<Transport> {
+        self.over
+    }
+
+    /// For an address fetched over `transport`.
+    pub(crate) const fn of_transport(transport: Transport) -> Self {
         let protocols = match transport {
             Transport::Https => "https",
             Transport::Ssh => "ssh",
@@ -175,17 +217,22 @@ impl GitRules {
             Transport::Http => "http:https",
             Transport::Other => "https:ssh",
         };
-        Self { protocols }
+        Self {
+            protocols,
+            over: None,
+        }
     }
 
     /// For a repository a registry's index names: an authenticated host.
     pub const LISTED: Self = Self {
         protocols: "https:ssh",
+        over: None,
     };
     /// For a repository named by the index of a registry on this machine,
     /// which may also be on this machine.
     pub const LISTED_LOCAL: Self = Self {
         protocols: "file:https:ssh",
+        over: None,
     };
 }
 
@@ -311,13 +358,16 @@ pub fn clone_shallow(
     dest: &Path,
     rules: GitRules,
 ) -> Result<String, SourceError> {
-    clone_by(url, git_ref, dest, rules, Instant::now() + CLONE_TIMEOUT)
+    let deadline = Instant::now() + CLONE_TIMEOUT;
+    clone_into(url, git_ref, dest, rules, deadline)?;
+    head_of(dest, rules, deadline)
 }
 
 /// [`clone_shallow`] of the tag `tag`, and never of a branch of the same name,
-/// which `clone --branch` would take first. The default branch is cloned, so
-/// that git learns the repository's object format, and `refs/tags/<tag>` is
-/// then fetched and checked out. Both have [`CLONE_TIMEOUT`] between them.
+/// which `clone --branch` would take first. The repository is cloned, so that
+/// git learns its object format, and `refs/tags/<tag>` is then fetched and
+/// checked out; what its `HEAD` names, if anything, is not needed. Both have
+/// [`CLONE_TIMEOUT`] between them.
 ///
 /// # Errors
 ///
@@ -332,7 +382,7 @@ pub fn clone_tag(
         return Err(SourceError::CloneDash);
     }
     let deadline = Instant::now() + CLONE_TIMEOUT;
-    clone_by(url, None, dest, rules, deadline)?;
+    clone_into(url, None, dest, rules, deadline)?;
     let mut fetch = git(rules);
     fetch.arg("--git-dir").arg(dest.join(".git"));
     fetch
@@ -371,13 +421,14 @@ fn clone_step(
     })
 }
 
-fn clone_by(
+/// `git clone` of `url` into `dest`.
+fn clone_into(
     url: &str,
     git_ref: Option<&str>,
     dest: &Path,
     rules: GitRules,
     deadline: Instant,
-) -> Result<String, SourceError> {
+) -> Result<(), SourceError> {
     if url.starts_with('-') || git_ref.is_some_and(|name| name.starts_with('-')) {
         return Err(SourceError::CloneDash);
     }
@@ -394,8 +445,7 @@ fn clone_by(
         command.args(["--branch", name]);
     }
     command.arg("--").arg(url).arg(dest);
-    clone_step(command, url, git_ref, deadline)?;
-    head_of(dest, rules, deadline)
+    clone_step(command, url, git_ref, deadline)
 }
 
 /// Fetch the one commit `commit` of `url` into `dest` (which must not exist)
@@ -433,15 +483,12 @@ pub fn fetch_commit(
         })
     };
     let mut init = git(rules);
-    // A pin is a SHA-1 commit, whatever format the user's git makes by default.
-    init.args([
-        "init",
-        "--quiet",
-        "--template=",
-        "--object-format=sha1",
-        "--",
-    ])
-    .arg(dest);
+    // A pin is a SHA-1 commit, whatever format the user's git makes by
+    // default. The variable beats `init.defaultObjectFormat`, and a git too
+    // old to know it makes SHA-1 only; `--object-format` would stop that one.
+    init.env("GIT_DEFAULT_HASH", "sha1");
+    init.args(["init", "--quiet", "--template=", "--"])
+        .arg(dest);
     step(init)?;
     // No `-C`: a relative `url` is read from where lulu runs, as a clone's is.
     let mut fetch = git(rules);

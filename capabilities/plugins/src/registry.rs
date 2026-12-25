@@ -230,7 +230,8 @@ pub fn label(url: &str) -> String {
 /// The clone failed, there is no `index.json` (or it is a link or too large),
 /// it is not an index, or `pins.json` is there and cannot be read.
 pub fn fetch(url: &str, scratch: &Path) -> Result<FetchedRegistry, RegistryError> {
-    clone_shallow(url, None, scratch, GitRules::typed(url))?;
+    let rules = GitRules::typed(url, scratch);
+    clone_shallow(url, None, scratch, rules)?;
     let file = capabilities_core::workspace_fs::open_file_nofollow(
         scratch,
         Path::new("index.json"),
@@ -251,6 +252,7 @@ pub fn fetch(url: &str, scratch: &Path) -> Result<FetchedRegistry, RegistryError
         index: Index::parse(&text)?,
         commits: release_commits::read_commits(scratch)?,
         address: url.to_owned(),
+        rules,
     })
 }
 

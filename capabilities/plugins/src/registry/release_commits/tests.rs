@@ -28,6 +28,7 @@ fn registry(index: &str, commits: Option<&str>, address: &str) -> FetchedRegistr
         index: Index::parse(index).unwrap(),
         commits: commits.map(|text| ReleaseCommits::parse(text).unwrap()),
         address: address.to_owned(),
+        rules: GitRules::of_transport(Transport::of(address)),
     }
 }
 
@@ -52,7 +53,7 @@ fn a_name_resolves_to_the_commit_of_its_latest_or_named_release() {
             url: "https://reg/r.git".to_owned(),
             subdir: Some("alpha".to_owned()),
             release: pinned("0.2.0", NEW),
-            rules: GitRules::typed("https://reg/r.git"),
+            rules: GitRules::of_transport(Transport::Https),
         }
     );
     for tag in ["0.1.0", "v0.1.0"] {

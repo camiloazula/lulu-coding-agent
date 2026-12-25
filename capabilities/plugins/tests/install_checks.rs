@@ -245,3 +245,118 @@ async fn a_registry_tag_is_installed_and_not_a_branch_of_its_name() {
     let note = std::fs::read_to_string(registry.home.join("plugins/alpha/note")).unwrap();
     assert_eq!(note, "tagged");
 }
+
+/// Where a test run again in a process of its own finds the server.
+#[cfg(unix)]
+const SERVED: &str = "LULU_TEST_SERVED";
+
+/// A `git daemon` serving the folders under one, ended when dropped.
+#[cfg(unix)]
+struct Daemon {
+    child: std::process::Child,
+    port: u16,
+}
+
+#[cfg(unix)]
+impl Daemon {
+    fn over(base: &Path) -> Self {
+        use std::process::{Command, Stdio};
+
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let programs = git(base, &["--exec-path"]);
+        // The program itself: ending the `git` that starts it would leave it.
+        let child = Command::new(Path::new(&programs).join("git-daemon"))
+            .args(["--listen=127.0.0.1", "--export-all", "--reuseaddr"])
+            .arg(format!("--port={port}"))
+            .arg(format!("--base-path={}", base.display()))
+            .arg(base)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let started = std::time::Instant::now();
+        while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+            assert!(started.elapsed().as_secs() < 30, "git daemon did not start");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        Self { child, port }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// The user's git config may send an `https` address over `git`, which checks
+/// nothing: the plan says what git really used, for a repository and for the
+/// registry. The config is that of a second run of this test, in a process of
+/// its own.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_address_git_rewrites_to_an_unchecked_one_is_warned_of() {
+    const NAME: &str = "an_address_git_rewrites_to_an_unchecked_one_is_warned_of";
+    const UNCHECKED: &str = "fetched over git, which checks nothing: anyone between you and the \
+                             host can change what arrives";
+    const TYPED: &str = "https://plugins.invalid/registry";
+    if let Ok(served) = std::env::var(SERVED) {
+        let registry = Registry::new();
+        let repository = |url: &str| Source::Git {
+            url: url.to_owned(),
+            subdir: Some("alpha".to_owned()),
+            git_ref: None,
+        };
+        for (source, address) in [
+            (repository(TYPED), TYPED),
+            (repository(&served), TYPED),
+            (listed("alpha"), TYPED),
+            (listed("alpha"), served.as_str()),
+        ] {
+            let prepared = install::prepare(PrepareRequest {
+                source: &source,
+                registry: address,
+                roots: &registry.roots,
+                scope: Scope::Global,
+                force: false,
+                sandbox: None,
+                pins: &HashMap::new(),
+            })
+            .await
+            .unwrap();
+            let warned = warnings(&prepared);
+            assert!(
+                warned.iter().any(|warning| warning == UNCHECKED),
+                "{source:?} {address}: {warned:?}"
+            );
+        }
+        return;
+    }
+    let registry = Registry::new();
+    registry.plugin("alpha", "0.1.0");
+    registry.index(&json!({"alpha": {}}));
+    registry.commit();
+    let daemon = Daemon::over(registry.tmp.path());
+    let served = format!("git://127.0.0.1:{}/", daemon.port);
+    let config = registry.tmp.path().join("gitconfig");
+    std::fs::write(
+        &config,
+        format!("[url \"{served}\"]\n\tinsteadOf = https://plugins.invalid/\n"),
+    )
+    .unwrap();
+    let ran = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([NAME, "--exact"])
+        .env("GIT_CONFIG_GLOBAL", &config)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env(SERVED, format!("{served}registry"))
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&ran.stdout);
+    assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+}
