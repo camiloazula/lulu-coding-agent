@@ -18,6 +18,8 @@ capabilities-core  = { path = "../../sdk/capabilities-core" }
 # `SECRET_ENV_VARS`: the one list of credential variables scrubbed from a
 # `bash` child's environment.
 config             = { path = "../../sdk/config" }
+# The marks a scrubbed result shows, which `edit` and `write` keep out of files.
+redaction          = { path = "../../sdk/redaction" }
 tool-macro         = { path = "../../sdk/tool-macro" }
 async-trait        = { workspace = true }
 thiserror          = { workspace = true }

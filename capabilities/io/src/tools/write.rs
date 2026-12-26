@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use crate::changes::{ChangeRecord, Content, Seen};
 use crate::response::{capture_for_diff, ToolResponse, WriteData};
-use crate::state::{err_summary, Inner, ReadOutput, MAX_FILE_BYTES};
+use crate::state::{err_summary, Inner, ReadOutput, SandboxError, MAX_FILE_BYTES};
+use crate::tools::redaction_marks::{self, Target};
 
 pub(crate) async fn run_write(
     inner: &Arc<Inner>,
@@ -38,6 +39,16 @@ pub(crate) async fn run_write(
                 unchanged: true,
             },
         );
+    }
+    // A file over the read ceiling is not read, so the marks it holds are not
+    // known: it is judged as holding none, and `content` may bring none.
+    let target = match &before {
+        Ok(ReadOutput::File(bytes)) => Target::Holding(bytes),
+        Err(SandboxError::NotFound) => Target::NewFile,
+        Ok(ReadOutput::Dir(_) | ReadOutput::TooLarge(_)) | Err(_) => Target::Holding(&[]),
+    };
+    if let Some(refusal) = redaction_marks::refusal("content", &content, target, &path) {
+        return refusal;
     }
     let key = inner.resolve(Path::new(&path));
     // Recorded before the file is touched: a turn cut short after the write

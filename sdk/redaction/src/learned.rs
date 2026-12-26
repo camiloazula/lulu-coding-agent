@@ -17,6 +17,8 @@ use std::sync::RwLock;
 
 use capabilities_core::RecoverPoisonedLock;
 
+use crate::marks::mark;
+
 /// What a learned secret is replaced by, after `redacted:`.
 pub const LEARNED_RULE: &str = "stored_secret";
 
@@ -62,7 +64,7 @@ pub(crate) fn scrub(text: &mut String) -> bool {
     let mut found = false;
     for value in learned.iter() {
         if text.contains(value.as_str()) {
-            *text = text.replace(value.as_str(), &format!("[redacted:{LEARNED_RULE}]"));
+            *text = text.replace(value.as_str(), &mark(LEARNED_RULE));
             found = true;
         }
     }
