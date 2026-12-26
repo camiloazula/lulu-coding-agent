@@ -2,15 +2,20 @@
 //! small steps moves the rows by the step, up and down, so an answer parsed
 //! off the window's thread is never measured empty and left so; a fence's
 //! copy is reached and copies its code; a long answer that streams or is
-//! opened later is shown whole and moves no one.
+//! opened later is shown whole and moves no one; and a row measured again
+//! while the reader is at the end moves neither them nor the turn rail's
+//! marks.
 
 use std::fmt::Write as _;
 
 use agent::AgentEvent;
 use gpui::{AppContext as _, TestAppContext};
 use gpui_kit::test::TestWindowExt as _;
+use gpui_kit::{InputEvent as _, MouseButton, MouseDownEvent, MouseUpEvent};
 
 use super::{session_of, Session, Time};
+use crate::theme::TextSize;
+use crate::views::rail::Seen;
 use crate::views::test_support::{settle, wheel};
 
 /// How far the wheel turns at a time, as a trackpad's small steps.
@@ -332,12 +337,8 @@ fn work_row(session: &Session, cx: &mut TestAppContext) -> (usize, f32) {
     .unwrap()
 }
 
-#[gpui::test]
-fn work_opened_on_a_long_narration_leaves_the_reader_in_place(cx: &mut TestAppContext) {
-    let session = session_of(cx, Time::Held, false);
-    session.update(cx, |session_view, _, cx| session_view.begin_turn("one", cx));
-    session.apply(cx, said(long_prose()));
-    session.update(cx, |session_view, _, cx| session_view.begin_turn("two", cx));
+/// A turn's events: a long narration, three commands, and a short answer.
+fn narrated_work() -> Vec<AgentEvent> {
     let mut events = vec![AgentEvent::TextDelta { data: long_prose() }];
     for call in ["c1", "c2", "c3"] {
         // Commands, each a row of the work; reads would fold into one.
@@ -356,17 +357,249 @@ fn work_opened_on_a_long_narration_leaves_the_reader_in_place(cx: &mut TestAppCo
         });
     }
     events.extend(said("Done.".to_string()));
-    session.apply(cx, events);
+    events
+}
 
-    let (row, top) = work_row(&session, cx);
+/// A turn with a long answer, then one with [`narrated_work`].
+fn a_long_answer_then_work(cx: &mut TestAppContext) -> Session {
+    let session = session_of(cx, Time::Held, false);
+    session.update(cx, |session_view, _, cx| session_view.begin_turn("one", cx));
+    session.apply(cx, said(long_prose()));
+    session.update(cx, |session_view, _, cx| session_view.begin_turn("two", cx));
+    session.apply(cx, narrated_work());
+    session
+}
+
+/// Open the work in view, and that its row stays where it is, what it holds
+/// opening below it.
+fn open_the_work_in_place(session: &Session, cx: &mut TestAppContext) {
+    let (row, top) = work_row(session, cx);
     cx.update_window(session.window.into(), |_, window, cx| {
         window.click(("work", row), cx);
     })
     .unwrap();
     settle(cx);
-    assert_eq!(work_row(&session, cx), (row, top), "the reader was moved");
+    assert_eq!(work_row(session, cx), (row, top), "the reader was moved");
     // The narration below is whole, and a step of the wheel moves by it.
     for _ in 0..10 {
-        step(&session, cx, -STEP);
+        step(session, cx, -STEP);
     }
+}
+
+#[gpui::test]
+fn work_opened_on_a_long_narration_leaves_the_reader_in_place(cx: &mut TestAppContext) {
+    let session = a_long_answer_then_work(cx);
+    open_the_work_in_place(&session, cx);
+}
+
+/// Every row is measured again while the reader is at the end.
+#[gpui::test]
+fn work_opened_after_the_text_size_changes_leaves_the_reader_in_place(cx: &mut TestAppContext) {
+    let session = a_long_answer_then_work(cx);
+    let larger = TextSize::clamped(TextSize::DEFAULT.px() + 2);
+    cx.update(|cx| {
+        let look = crate::theme::look(cx).clone().with_size(larger);
+        crate::theme::apply(look, None, cx);
+    });
+    session.update(cx, |_, _, cx| cx.notify());
+    open_the_work_in_place(&session, cx);
+}
+
+/// A conversation of `answers`, a turn each, that arrives before its first
+/// frame and is opened at its second turn, as a search's hit opens one.
+fn opened_at_the_second_turn(cx: &mut TestAppContext, answers: Vec<String>) -> Session {
+    let session = session_of(cx, Time::Held, false);
+    session.update(cx, |session_view, _, cx| {
+        for answer in answers {
+            session_view.begin_turn("go", cx);
+            session_view.apply_events(said(answer), cx);
+        }
+        session_view.transcript.reveal_turn(1);
+    });
+    session
+}
+
+/// That the second turn's message is at the top of the view, and the list
+/// does not follow the end.
+fn assert_at_the_second_message(session: &Session, cx: &mut TestAppContext) {
+    let (row, into, following) = session.read(cx, |session_view, cx| {
+        let list = session_view.transcript.list().read(cx);
+        let (row, into) = list.spot();
+        (row, into, list.is_following_tail())
+    });
+    assert!(
+        !following,
+        "the list follows the end, {into} px into row {row}"
+    );
+    assert!(into.abs() < 0.5, "the view begins {into} px into row {row}");
+    let holds_it = cx
+        .update_window(session.window.into(), |_, window, _| {
+            let copy = gpui::ElementId::Name("copy-message-1".into());
+            window
+                .try_find(("user", row))
+                .zip(window.try_find(copy))
+                .is_some_and(|(message, copy)| message.bounds().contains(&copy.bounds().center()))
+        })
+        .unwrap();
+    assert!(holds_it, "row {row} is not the second turn's message");
+}
+
+#[gpui::test]
+fn a_hit_at_a_long_answer_is_shown_at_its_turn(cx: &mut TestAppContext) {
+    let answers = vec!["One.".to_string(), long_prose(), "Three.".to_string()];
+    let session = opened_at_the_second_turn(cx, answers);
+    assert_at_the_second_message(&session, cx);
+}
+
+#[gpui::test]
+fn a_hit_at_a_long_answer_that_ends_the_conversation_is_shown_at_its_turn(cx: &mut TestAppContext) {
+    let session = opened_at_the_second_turn(cx, vec!["One.".to_string(), long_prose()]);
+    assert_at_the_second_message(&session, cx);
+}
+
+/// The narration's view is made as the hit opens its turn's work, so it is
+/// not yet parsed, in a session whose other rows all are.
+#[gpui::test]
+fn a_hit_at_folded_narration_of_an_open_session_is_shown_at_its_turn(cx: &mut TestAppContext) {
+    let session = session_of(cx, Time::Held, false);
+    let turns = [
+        said("One.".to_string()),
+        narrated_work(),
+        said("Three.".to_string()),
+    ];
+    for events in turns {
+        session.update(cx, |session_view, _, cx| session_view.begin_turn("go", cx));
+        session.apply(cx, events);
+    }
+    assert!(at_ends(&session, cx).1, "the reader begins at the end");
+    session.update(cx, |session_view, _, cx| {
+        session_view.transcript.reveal_turn(1);
+        cx.notify();
+    });
+    assert_at_the_second_message(&session, cx);
+}
+
+#[gpui::test]
+fn a_rail_press_before_an_answer_is_parsed_stays_at_its_turn(cx: &mut TestAppContext) {
+    let session = session_of(cx, Time::Held, false);
+    // Drawn, and not settled: nothing parsed off the thread has run.
+    session
+        .window
+        .update(cx, |session_view, _, cx| {
+            for answer in ["One.".to_string(), long_prose()] {
+                session_view.begin_turn("go", cx);
+                session_view.apply_events(said(answer), cx);
+            }
+        })
+        .unwrap();
+    session.update(cx, |session_view, _, cx| {
+        session_view.transcript.go_to_turn(1, cx);
+    });
+    assert_at_the_second_message(&session, cx);
+}
+
+/// A long answer holds the window's height until it is parsed, and no longer,
+/// even when what it renders to is nothing.
+#[gpui::test]
+fn a_long_answer_that_renders_to_nothing_keeps_no_space_once_parsed(cx: &mut TestAppContext) {
+    let session = session_of(cx, Time::Held, false);
+    let comment = format!("<!--\n{}-->\n", "a note nobody reads\n".repeat(300));
+    let delta = AgentEvent::TextDelta { data: comment };
+    // Drawn, and not settled: nothing parsed off the thread has run.
+    session
+        .window
+        .update(cx, |session_view, _, cx| {
+            session_view.begin_turn("go", cx);
+            session_view.apply_events(vec![delta], cx);
+        })
+        .unwrap();
+    let window_height = cx
+        .update_window(session.window.into(), |_, window, _| {
+            window.viewport_size().height.as_f32()
+        })
+        .unwrap();
+    let (_, unparsed) = answer_heights(&session, cx);
+    assert!(
+        unparsed >= window_height - 1.,
+        "{unparsed} px held in a window of {window_height}"
+    );
+    settle(cx);
+    let (_, parsed) = answer_heights(&session, cx);
+    assert!(parsed < 60., "{parsed} px left for no text");
+}
+
+/// A click that lands between a remeasure and the next frame, as one does
+/// while an answer streams, holds the reader where they are.
+#[gpui::test]
+fn work_opened_between_a_remeasure_and_the_next_frame_leaves_the_reader_in_place(
+    cx: &mut TestAppContext,
+) {
+    let session = a_long_answer_then_work(cx);
+    let (row, top) = work_row(&session, cx);
+    let list = session.read(cx, |session_view, _| session_view.transcript.list().clone());
+    let count = session.read(cx, |session_view, _| session_view.transcript.row_count());
+    // Raw events in one update: the kit's click draws first.
+    cx.update_window(session.window.into(), |_, window, cx| {
+        let position = window.find(("work", row)).bounds().center();
+        let down = MouseDownEvent {
+            position,
+            button: MouseButton::Left,
+            click_count: 1,
+            ..MouseDownEvent::default()
+        };
+        window.dispatch_event(down.to_platform_input(), cx);
+        list.update(cx, |list, cx| list.remeasure_items(count - 1..count, cx));
+        let up = MouseUpEvent {
+            position,
+            button: MouseButton::Left,
+            click_count: 1,
+            ..MouseUpEvent::default()
+        };
+        window.dispatch_event(up.to_platform_input(), cx);
+    })
+    .unwrap();
+    settle(cx);
+    let opened = session.read(cx, |session_view, _| session_view.transcript.row_count());
+    assert!(opened > count, "the click did not open the work");
+    assert_eq!(work_row(&session, cx), (row, top), "the reader was moved");
+}
+
+/// What the turn rail marks, as last drawn.
+fn rail_marks(session: &Session, cx: &mut TestAppContext) -> Seen {
+    session.read(cx, |session_view, _| {
+        session_view.rail_state().seen().expect("the rail is drawn")
+    })
+}
+
+/// A delta is drawn before the list lays its rows out again: the rail read in
+/// that frame marks for a reader at the end what the settled one does.
+#[gpui::test]
+fn the_rail_keeps_its_marks_in_the_frame_that_draws_a_delta(cx: &mut TestAppContext) {
+    let session = session_of(cx, Time::Held, false);
+    for prompt in ["one", "two", "three"] {
+        session.update(cx, |session_view, _, cx| {
+            session_view.begin_turn(prompt, cx);
+        });
+        session.apply(cx, said("Done.".to_string()));
+    }
+    session.update(cx, |session_view, _, cx| {
+        session_view.begin_turn("four", cx);
+    });
+    let delta = |text: &str| AgentEvent::TextDelta {
+        data: text.to_string(),
+    };
+    session.apply(cx, vec![delta("First.")]);
+    // Drawn, and not settled.
+    session
+        .window
+        .update(cx, |session_view, _, cx| {
+            session_view.apply_events(vec![delta(" More.")], cx);
+        })
+        .unwrap();
+    let unsettled = rail_marks(&session, cx);
+    settle(cx);
+    let settled = rail_marks(&session, cx);
+    assert!(at_ends(&session, cx).1, "the reader stays at the end");
+    assert!(settled.on_screen.len() > 1, "{settled:?}");
+    assert_eq!(unsettled, settled);
 }
