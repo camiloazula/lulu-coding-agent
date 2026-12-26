@@ -7,6 +7,7 @@
 //! The table of shapes lives in the guard, with its masking and hostile-text
 //! tests; this module only decides which findings to scrub and replaces them.
 
+use std::cmp::Reverse;
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
@@ -15,7 +16,7 @@ use milo_guards::secrets::{find_high_entropy, find_spans, Rule, Span};
 use regex::Regex;
 
 use crate::marks::mark;
-use crate::supplements;
+use crate::{prefixed_keys, supplements};
 
 /// Whether the entropy pass runs. OFF by default: over a coding agent's output
 /// it false-positives on base64 fixtures, encoded images and minified code.
@@ -107,7 +108,8 @@ pub(super) fn scrub_plain(text: &mut String, matched: &mut Matched) {
 /// is written around it. For a text that is then read string by string.
 ///
 /// A span of the last three that may reach outside one string is left to that
-/// reading: its mark would break the document. Returns whether it took any out.
+/// reading: its mark would break the document. So is a private key that does
+/// not reach outside one. Returns whether it took any out.
 pub(super) fn scrub_across_strings(text: &mut String, matched: &mut Matched) -> bool {
     let mut spans = find_spans(text);
     for span in &mut spans {
@@ -118,7 +120,12 @@ pub(super) fn scrub_across_strings(text: &mut String, matched: &mut Matched) -> 
         }
     }
     spans.retain(|span| match span.rule {
-        Rule::PrivateKey => true,
+        // A key inside one string is left to that string's reading, which has
+        // the lines as they are (`prefixed_keys` also ends one at a tab, as the
+        // guard does at a written `\t`): here the guard may see only the first
+        // of them, and a mark over the opening would hide the rest from that
+        // reading.
+        Rule::PrivateKey => leaves_its_string(&text[key_opening(text, span)..span.end]),
         Rule::CloudKey | Rule::ApiKey | Rule::BasicAuth => {
             is_within_a_string(&text[span.start..span.end]) && is_scrubbed(text, span)
         }
@@ -135,6 +142,27 @@ pub(super) fn scrub_across_strings(text: &mut String, matched: &mut Matched) -> 
     });
     replace(text, &spans, matched);
     !spans.is_empty()
+}
+
+/// Where the key found at `span` opens: at the span, or, for a `PuTTY` file,
+/// whose span is its private lines, at the `Private-Lines` above them.
+fn key_opening(text: &str, span: &Span) -> usize {
+    if text[span.start..].starts_with("----") {
+        span.start
+    } else {
+        text[..span.start].rfind("Private-Lines").unwrap_or(0)
+    }
+}
+
+/// Whether `found`, a part of a document's text, holds a quote that no
+/// backslash escapes, and so goes on past the string it begins in.
+fn leaves_its_string(found: &str) -> bool {
+    let mut escaped = false;
+    found.chars().any(|ch| {
+        let ends_a_string = ch == '"' && !escaped;
+        escaped = ch == '\\' && !escaped;
+        ends_a_string
+    })
 }
 
 /// Whether `found`, a part of a document's text, lies inside one string: it
@@ -181,7 +209,10 @@ fn findings(text: &str) -> Vec<Span> {
     if ENTROPY_ON.load(Ordering::Relaxed) {
         guessed.extend(find_high_entropy(text, ENTROPY_BITS));
     }
-    if !guessed.is_empty() {
+    // The guard's own verdict too, on lines it could not read as they stand.
+    let behind_prefixes = prefixed_keys::find(text);
+    if !behind_prefixes.is_empty() || !guessed.is_empty() {
+        spans.extend(behind_prefixes);
         spans = merge(spans, guessed);
     }
     spans
@@ -212,14 +243,15 @@ fn replace(text: &mut String, spans: &[Span], matched: &mut Matched) {
 /// The guard's spans and the guessed ones (the supplements' and the entropy
 /// pass's), in order and apart. Where two
 /// overlap they become one span that covers both, with the guard's rule, so
-/// no part of either stays in the text.
+/// no part of either stays in the text. Of two of the guard's that begin
+/// together (a value on a key's opening line, and the key), the longer names it.
 fn merge(found: Vec<Span>, guessed: Vec<Span>) -> Vec<Span> {
     let mut all: Vec<(Span, bool)> = found
         .into_iter()
         .map(|span| (span, true))
         .chain(guessed.into_iter().map(|span| (span, false)))
         .collect();
-    all.sort_by_key(|(span, _)| (span.start, span.end));
+    all.sort_by_key(|(span, _)| (span.start, Reverse(span.end)));
     let mut merged: Vec<(Span, bool)> = Vec::with_capacity(all.len());
     for (span, from_guard) in all {
         match merged.last_mut() {

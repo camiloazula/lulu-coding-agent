@@ -34,8 +34,14 @@
 //! `generic_secret`, `email`). That is the mark, and [`find_marks`] finds it
 //! again, so that a file is not written with a mark where the real text was.
 //! The table of shapes, its masking and its
-//! hostile-text tests are the guard's. Four things are this engine's own, and
+//! hostile-text tests are the guard's. Five things are this engine's own, and
 //! each has rows in its suite:
+//!
+//! - **Private keys behind a prefix** (`prefixed_keys.rs`): a key each of whose
+//!   lines begins with a line number, a file name, a diff's sign or a log's
+//!   prefix, as `read`, `grep` and `git diff` write them. The prefixes are taken
+//!   off and the guard judges what is left. A key in one column of tabbed text
+//!   is read with each tab as a line end.
 //!
 //! - **Learned secrets** (`learned.rs`, [`learn_secret`]): a value lulu read
 //!   from its credential store and handed an MCP server is scrubbed wherever
@@ -71,6 +77,7 @@ mod json;
 mod learned;
 mod marks;
 mod options;
+mod prefixed_keys;
 mod redacting_model;
 mod spans;
 mod supplements;
