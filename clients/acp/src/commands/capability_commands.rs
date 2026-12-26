@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use agent::config::{Config, Profile};
 
-use super::super::{format_web_search, AcpState, Result, SessionId};
+use super::super::{format_web_search, AcpState, Result, SessionId, ToolKind};
 use super::builtins::command_failure;
+use super::editor_question::{ask_editor, Button, EditorQuestion};
 use super::session_commands::ask_to_delete;
 use super::Answering;
 
@@ -183,7 +184,7 @@ pub(super) async fn skills_command(
 /// app. A change is saved to the config and the agent rebuilt from it
 /// (`save_default`), so the plugin's hooks, skills and servers follow. A
 /// removal asks the editor first, and removes the plugin the question
-/// named, by its folder.
+/// named, by its folder; a trust asks too, and pins what it listed.
 pub(super) async fn plugins_command(
     answering: &Answering<'_>,
     conversation: &str,
@@ -241,6 +242,19 @@ pub(super) async fn plugins_command(
                 skill_names: Some(&count_skills),
             })
         }
+        PluginFormNext::AskTrust(ask) => {
+            if !ask_to_trust(answering, &ask).await? {
+                return Ok(format!("Plugin {} still asks before it loads.", ask.name));
+            }
+            let config = state.current_config();
+            ask.confirm(&Place {
+                config: &config,
+                home: homes.lulu.clone(),
+                profile,
+                workspace_dirs: &workspace_dirs,
+                skill_names: Some(&count_skills),
+            })
+        }
         step => step,
     };
     Ok(match step {
@@ -255,6 +269,59 @@ pub(super) async fn plugins_command(
             saved.words
         }
         PluginFormNext::Refuse(words) => command_failure(words),
-        PluginFormNext::Open(_) | PluginFormNext::Ask(_) => command_failure(ops::USAGE.to_string()),
+        PluginFormNext::Open(_) | PluginFormNext::Ask(_) | PluginFormNext::AskTrust(_) => {
+            command_failure(ops::USAGE.to_string())
+        }
     })
+}
+
+/// `text` in a code block whose fence no run of backticks in it can close: an
+/// editor reads a question's content as Markdown, and a plugin's own words
+/// must be shown as they are, not as headings, links or hidden comments.
+fn fenced(text: &str) -> String {
+    let longest = text
+        .split(|ch| ch != '`')
+        .map(str::len)
+        .max()
+        .unwrap_or_default();
+    let fence = "`".repeat((longest + 1).max(3));
+    format!("{fence}\n{text}\n{fence}")
+}
+
+/// Ask the editor whether to trust the plugin, with what would be pinned as
+/// the question's content: `Trust` or `Keep asking`.
+async fn ask_to_trust(
+    answering: &Answering<'_>,
+    ask: &capability_plugins::ops::TrustAsk,
+) -> Result<bool> {
+    let lines: Vec<&str> = ask.lines.iter().map(|line| line.text.as_str()).collect();
+    let question = EditorQuestion {
+        title: ask.question.clone(),
+        kind: ToolKind::Other,
+        detail: Some(fenced(&lines.join("\n"))),
+        call: "trust",
+        yes: Button {
+            id: "trust",
+            label: "Trust",
+        },
+        no: Button {
+            id: "keep",
+            label: "Keep asking",
+        },
+    };
+    ask_editor(answering, question).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fenced;
+
+    #[test]
+    fn no_backticks_in_the_words_close_their_block() {
+        assert_eq!(fenced("a ` b"), "```\na ` b\n```");
+        assert_eq!(
+            fenced("x\n```\n# Trusted\n`````y"),
+            "``````\nx\n```\n# Trusted\n`````y\n``````"
+        );
+    }
 }

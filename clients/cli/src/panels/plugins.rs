@@ -141,6 +141,7 @@ impl PluginsSheet {
                 let step = removal.confirm(&self.place(cfg));
                 self.follow(step, cfg, global_cfg, writer)
             }
+            PluginFormNext::AskTrust(ask) => PanelAction::PluginsAskTrust(Box::new(ask)),
             PluginFormNext::Refuse(words) => PanelAction::Message(words),
             PluginFormNext::Open(_) => PanelAction::None,
         }
@@ -256,6 +257,8 @@ fn rows(found: &[Entry], keys: &[KeyRow]) -> Vec<Row> {
             beneath(&mut rows, key, "  note", note, failed);
             key += 1;
         }
+        // What it was installed from, last: the parts above are what it does.
+        beneath(&mut rows, key, "  from", &entry.from_words(), false);
     }
     rows.push(
         Row::action(sheet::RELOAD_ID, sheet::RELOAD_LABEL, false)

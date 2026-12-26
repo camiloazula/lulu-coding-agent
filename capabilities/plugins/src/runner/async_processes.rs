@@ -16,7 +16,7 @@ use tokio::task::JoinHandle;
 use crate::hooks::HookSpec;
 
 use super::{
-    drain_to_log, feed, prepare, spawn_hook, Prepared, Reason, RunContext, ASYNC_LIFETIME,
+    drain_to_log, feed, prepare, spawn_hook, PreparedHook, Reason, RunContext, ASYNC_LIFETIME,
     MAX_ASYNC,
 };
 
@@ -104,7 +104,7 @@ impl AsyncProcesses {
             Ok(prepared) => prepared,
             Err(why) => return failed(why.reason(ctx, method)),
         };
-        let Prepared {
+        let PreparedHook {
             mut command,
             line,
             launch,

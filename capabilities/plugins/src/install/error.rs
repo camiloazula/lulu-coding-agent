@@ -78,8 +78,16 @@ pub enum InstallError {
     PathNotFolder { path: PathBuf },
     #[error("{} has no folder name", .path.display())]
     NoFolderName { path: PathBuf },
-    #[error("the registry's index gave no repository")]
-    NoRepository,
+    /// What was fetched is not the release the registry lists.
+    #[error(
+        "{name} {asked} was asked for, and the plugin.json fetched says {found}: nothing was \
+         installed"
+    )]
+    VersionMismatch {
+        name: String,
+        asked: String,
+        found: String,
+    },
     #[error("cannot name a plugin after {url}; name its folder with #<plugin>")]
     Unnameable { url: String },
     #[error(
@@ -188,6 +196,47 @@ pub enum InstallError {
     Refused(String),
     #[error("nothing was removed: the plugin changed since it was asked about")]
     Changed,
+    #[error("the install was not agreed to, so nothing was installed")]
+    NotAgreed,
+    /// `--yes` alone, for a plugin with a server outside the OS sandbox.
+    #[error(
+        "{servers} would run outside the OS sandbox, which --yes does not agree to: pass \
+         --allow-outside-sandbox as well"
+    )]
+    OutsideSandboxNotAgreed { servers: String },
+    #[error("that answer was for another install")]
+    ConsentForAnother,
+    #[error("the fetched copy is gone, so nothing was installed: fetch it again")]
+    StageGone,
+    #[error("the fetched copy changed after it was read, so nothing was installed")]
+    StageChanged,
+    #[error(
+        "plugin {name} changed since the install was shown, so nothing was installed: fetch it \
+         again"
+    )]
+    InstalledChanged { name: String },
+    /// A refusal of an install that had first put back a plugin an earlier
+    /// update left moved aside.
+    #[error("{error}\n{words}")]
+    AfterPutBack {
+        words: String,
+        error: Box<InstallError>,
+    },
+    #[error("another install is running in {}: try again when it ends", .root.display())]
+    Busy { root: PathBuf },
+    #[error("cannot lock {}: {error}", .path.display())]
+    Lock {
+        path: PathBuf,
+        error: std::io::Error,
+    },
+    /// A folder whose content cannot be hashed cannot be held to what was
+    /// shown.
+    #[error(
+        "{} is too large, or holds what is neither a file nor a folder, so it cannot be checked: \
+         nothing was installed",
+        .path.display()
+    )]
+    Unhashable { path: PathBuf },
 }
 
 /// A plugin's version, or that it has none.

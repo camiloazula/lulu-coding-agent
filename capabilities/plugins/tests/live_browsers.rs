@@ -44,6 +44,7 @@
     reason = "tests: a failed step should fail the test loudly, and a skip says why"
 )]
 
+mod agreed;
 mod live_support;
 
 use std::collections::BTreeSet;
@@ -208,16 +209,18 @@ async fn install_both(registry: &Path, home: &TempDir) {
         }],
         data_root: home.path().join("plugins").join("data"),
         checks_root: home.path().join("plugin-checks"),
+        installs_root: home.path().join("plugin-installs"),
+        trust_root: home.path().join("plugin-trust"),
     };
     for plugin in PLUGINS {
-        let report = install::add(install::AddRequest {
+        let report = agreed::install(install::PrepareRequest {
             source: &Source::Path(registry.join(plugin)),
             registry: &format!("file://{}", registry.display()),
             roots: &roots,
             scope: Scope::Global,
             force: false,
-            secret_env: &[],
             sandbox: None,
+            pins: &std::collections::HashMap::new(),
         })
         .await
         .unwrap_or_else(|why| panic!("{plugin} does not install: {why}"));

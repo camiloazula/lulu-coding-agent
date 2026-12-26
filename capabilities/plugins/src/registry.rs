@@ -29,6 +29,10 @@
 //! the releases, each tagged `<name>/v<version>` in that repository. All the
 //! other fields are shown by `search` and nothing else.
 //!
+//! The registry's `pins.json`, when it has one, gives the commit of each
+//! release, and that commit is what is installed
+//! ([`ReleaseCommits`]).
+//!
 //! The reading is strict: an unknown field, a `subdir` that leaves the
 //! repository or an address that starts with `-` refuses the whole index, so
 //! a typo never installs the wrong folder. A new field needs a new `version`.
@@ -41,7 +45,14 @@ use serde::Deserialize;
 
 use crate::install::semver::Version;
 use crate::manifest::valid_name;
-use crate::source::{clone_shallow, plain_subdir, Source, SourceError};
+use crate::source::{
+    clone_shallow, plain_subdir, shown_address, without_credentials, GitRules, SourceError,
+};
+
+mod release_commits;
+pub use release_commits::{
+    FetchedRegistry, Release, ReleaseCommits, ReleaseSource, COMMITS_VERSION,
+};
 
 /// The most an `index.json` may hold.
 const MAX_INDEX_BYTES: u64 = 4 * 1024 * 1024;
@@ -119,7 +130,7 @@ impl Index {
                 if url.trim().is_empty() || url.starts_with('-') {
                     return Err(RegistryError::Repository {
                         name: name.clone(),
-                        url: url.clone(),
+                        url: shown_address(url),
                     });
                 }
             }
@@ -134,39 +145,6 @@ impl Index {
         }
         Ok(Self {
             plugins: raw.plugins,
-        })
-    }
-
-    /// Where to fetch `name` from: the source `add` then installs. `tag` is
-    /// the text after `@`, as written; `registry` is the registry's own
-    /// address.
-    ///
-    /// # Errors
-    ///
-    /// The registry does not list `name`.
-    pub fn source_of(
-        &self,
-        name: &str,
-        tag: Option<&str>,
-        registry: &str,
-    ) -> Result<Source, RegistryError> {
-        let entry = self
-            .plugins
-            .get(name)
-            .ok_or_else(|| RegistryError::Unlisted {
-                name: name.to_owned(),
-            })?;
-        let (url, subdir) = match (&entry.repository, &entry.subdir) {
-            (Some(url), subdir) => (url.clone(), subdir.clone()),
-            (None, subdir) => (
-                registry.to_owned(),
-                Some(subdir.clone().unwrap_or_else(|| name.to_owned())),
-            ),
-        };
-        Ok(Source::Git {
-            url,
-            subdir,
-            git_ref: tag.map(|tag| crate::source::release_ref(Some(name), tag)),
         })
     }
 
@@ -210,12 +188,29 @@ pub fn search_line(name: &str, entry: &IndexEntry) -> String {
     )
 }
 
+/// Where a plugin's bytes come from, as a person reads it before trusting
+/// them: `owner/name` for GitHub over an authenticated transport, else the
+/// whole address, so no other host passes for it.
+pub(crate) fn place_words(url: &str) -> String {
+    let shown = without_credentials(url.trim());
+    let hosted = [
+        "https://github.com/",
+        "ssh://github.com/",
+        "git@github.com:",
+    ];
+    if hosted.iter().any(|host| shown.starts_with(host)) {
+        return label(&shown);
+    }
+    shown
+}
+
 /// The registry as a person reads it: `owner/name` for a hosted git address
 /// (`https://github.com/camiloazula/lulu-coding-agents-plugins.git`), else the
 /// address as written.
 #[must_use]
 pub fn label(url: &str) -> String {
-    let url = url.trim().trim_end_matches('/');
+    let url = without_credentials(url.trim());
+    let url = url.trim_end_matches('/');
     let url = url.strip_suffix(".git").unwrap_or(url);
     let path = match url.split_once("://") {
         Some((_, rest)) => rest.split_once('/').map(|(_, path)| path),
@@ -228,21 +223,22 @@ pub fn label(url: &str) -> String {
 }
 
 /// Fetch the registry at `url` into `scratch` (a folder that does not exist
-/// yet) and read its index.
+/// yet) and read its index and its release commits.
 ///
 /// # Errors
 ///
 /// The clone failed, there is no `index.json` (or it is a link or too large),
-/// or it is not an index.
-pub fn fetch(url: &str, scratch: &Path) -> Result<Index, RegistryError> {
-    clone_shallow(url, None, scratch)?;
+/// it is not an index, or `pins.json` is there and cannot be read.
+pub fn fetch(url: &str, scratch: &Path) -> Result<FetchedRegistry, RegistryError> {
+    let rules = GitRules::typed(url, scratch);
+    clone_shallow(url, None, scratch, rules)?;
     let file = capabilities_core::workspace_fs::open_file_nofollow(
         scratch,
         Path::new("index.json"),
         "registry",
     )
     .map_err(|error| RegistryError::NoIndex {
-        url: url.to_owned(),
+        url: shown_address(url),
         error,
     })?;
     let mut text = String::new();
@@ -252,7 +248,12 @@ pub fn fetch(url: &str, scratch: &Path) -> Result<Index, RegistryError> {
     if text.len() as u64 > MAX_INDEX_BYTES {
         return Err(RegistryError::TooLarge);
     }
-    Index::parse(&text)
+    Ok(FetchedRegistry {
+        index: Index::parse(&text)?,
+        commits: release_commits::read_commits(scratch)?,
+        address: url.to_owned(),
+        rules,
+    })
 }
 
 /// Why a registry's index cannot be fetched or read, or names no such
@@ -287,6 +288,58 @@ pub enum RegistryError {
     Unreadable { error: std::io::Error },
     #[error("index.json is larger than {} MiB", MAX_INDEX_BYTES >> 20)]
     TooLarge,
+    #[error("pins.json is not a list of release commits: {error}")]
+    NotCommits { error: serde_json::Error },
+    #[error(
+        "pins.json is version {version}, and this lulu reads version {}",
+        COMMITS_VERSION
+    )]
+    CommitsVersion { version: u32 },
+    #[error(
+        "pins.json gives {name} {version} the commit {commit:?}, which is not a full \
+         40-character commit"
+    )]
+    NotCommit {
+        name: String,
+        version: String,
+        commit: String,
+    },
+    #[error("pins.json cannot be read: {error}")]
+    CommitsUnreadable { error: std::io::Error },
+    #[error(
+        "pins.json is larger than {} MiB",
+        release_commits::MAX_COMMITS_BYTES >> 20
+    )]
+    CommitsTooLarge,
+    #[error(
+        "the registry lists {name} {version} and pins.json has no commit for it, so it was not \
+         installed"
+    )]
+    Unpinned { name: String, version: String },
+    /// `hint` is the argument that names the repository and the tag.
+    #[error(
+        "the registry lists no release {tag} of {name}; for a tag it does not list, name the \
+         repository: {hint}"
+    )]
+    UnlistedVersion {
+        name: String,
+        tag: String,
+        hint: String,
+    },
+    #[error(
+        "index.json gives {name} the repository {url}, which is fetched over {transport}: a \
+         registry's plugin comes over https or ssh"
+    )]
+    Transport {
+        name: String,
+        url: String,
+        transport: &'static str,
+    },
+    #[error(
+        "index.json gives {name} the local repository {url}, and the registry is not local: \
+         nothing was fetched"
+    )]
+    LocalFromRemote { name: String, url: String },
 }
 
 #[cfg(test)]

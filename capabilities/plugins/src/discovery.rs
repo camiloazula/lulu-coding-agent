@@ -50,6 +50,12 @@ pub struct Roots {
     /// `<home>/plugin-checks` ([`crate::check::CheckRecord`]), out of every
     /// plugin's reach.
     pub checks_root: PathBuf,
+    /// lulu's own record of what each plugin was installed from:
+    /// `<home>/plugin-installs` ([`crate::install::InstallRecord`]).
+    pub installs_root: PathBuf,
+    /// lulu's own record of what each project plugin held when it was
+    /// trusted: `<home>/plugin-trust`.
+    pub trust_root: PathBuf,
 }
 
 impl Roots {
@@ -73,6 +79,8 @@ impl Roots {
             roots,
             data_root: dirs.plugins_dir().join(DATA_FOLDER),
             checks_root: dirs.plugin_checks_dir(),
+            installs_root: dirs.plugin_installs_dir(),
+            trust_root: dirs.plugin_trust_dir(),
         }
     }
 

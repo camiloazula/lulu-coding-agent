@@ -223,6 +223,10 @@ pub(crate) enum Action {
     HideField,
     Open,
     Keep,
+    /// `y` answers the trust question yes.
+    Trust,
+    /// `esc` answers it no.
+    KeepAsking,
     // ── the detail view ──
     Step,
     Search,
@@ -285,6 +289,8 @@ impl Action {
             Self::HideField => "hide",
             Self::Open => "open",
             Self::Keep => "keep",
+            Self::Trust => "trust",
+            Self::KeepAsking => "keep asking",
             Self::Step => "previous or next step",
             Self::Search => "search",
             Self::Copy => "copy",

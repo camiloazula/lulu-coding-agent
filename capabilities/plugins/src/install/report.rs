@@ -1,13 +1,15 @@
-//! What `add` reports: what it did to the plugin root, and the plugin it
+//! What an install reports: what it did to the plugin root, and the plugin it
 //! installed, part by part.
 
 use std::path::PathBuf;
 
+use super::parts_listing::{shown, shown_version};
+use super::prepared::put_back_words;
 use crate::ops;
-use crate::plugin::Scope;
+use crate::plugin::{Plugin, Scope};
 use crate::probe::Report;
 
-/// What `add` did to the plugin root.
+/// What an install did to the plugin root.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Installed {
     /// No plugin of that name was there.
@@ -21,7 +23,7 @@ pub enum Installed {
     Replaced,
 }
 
-/// A plugin `add` put in a plugin root, and what it checked.
+/// A plugin an install put in a plugin root, and what it checked.
 #[derive(Debug, Clone)]
 pub struct AddReport {
     pub name: String,
@@ -29,9 +31,10 @@ pub struct AddReport {
     /// The plugin's folder.
     pub dir: PathBuf,
     pub installed: Installed,
-    /// The manifest's `version`.
+    /// The manifest's `version`, as written.
     pub version: Option<String>,
     /// Each hook as `before_tool  ./dev.lulu/gate`, an `async` one marked.
+    /// These and the lists below hold the plugin's words as they are shown.
     pub hooks: Vec<String>,
     pub skills: Vec<String>,
     /// Servers by their `<plugin>/<server>` name.
@@ -47,9 +50,73 @@ pub struct AddReport {
     /// What the check found: the schema half always, the probe for a global
     /// plugin.
     pub check: Report,
+    /// The plugins the install put back in its root, which updates that did
+    /// not end had moved aside.
+    pub put_back: Vec<String>,
 }
 
 impl AddReport {
+    /// What to report of `plugin`, installed at `dir` and checked.
+    pub(super) fn of(
+        plugin: &Plugin,
+        name: String,
+        scope: Scope,
+        dir: PathBuf,
+        installed: Installed,
+        check: Report,
+    ) -> Self {
+        Self {
+            name,
+            scope,
+            dir,
+            installed,
+            version: plugin.manifest.version.clone(),
+            hooks: plugin
+                .hooks
+                .entries
+                .iter()
+                .map(|(point, spec)| {
+                    format!(
+                        "{}  {}{}",
+                        point.as_str(),
+                        shown(&spec.command.join(" ")),
+                        if spec.is_async { "  (async)" } else { "" }
+                    )
+                })
+                .collect(),
+            skills: plugin.skills.iter().map(|name| shown(name)).collect(),
+            servers: plugin
+                .mcp_servers
+                .iter()
+                .map(|server| shown(&server.id()))
+                .collect(),
+            outside_sandbox: plugin
+                .hooks
+                .outside_sandbox
+                .iter()
+                .filter(|declared| {
+                    plugin
+                        .mcp_servers
+                        .iter()
+                        .any(|server| server.name == declared.server)
+                })
+                .map(|declared| {
+                    shown(&format!(
+                        "{}/{}: {}",
+                        plugin.name, declared.server, declared.why
+                    ))
+                })
+                .collect(),
+            secrets: plugin
+                .server_secrets()
+                .iter()
+                .map(|secrets| shown(&secrets.asks_for()))
+                .collect(),
+            check,
+            put_back: Vec::new(),
+        }
+    }
+
     /// Whether the plugin is installed and a hook or a component the check
     /// found is broken: the folder stays so the author can fix it.
     #[must_use]
@@ -61,18 +128,20 @@ impl AddReport {
     #[must_use]
     pub fn lines(&self) -> Vec<String> {
         let mut lines = self.check.lines();
+        lines.extend(self.put_back.iter().map(|name| put_back_words(name)));
         let label = ops::folder_label(&self.dir, self.scope);
-        let version = self
-            .version
-            .as_deref()
-            .map_or_else(String::new, |version| format!(" {version}"));
+        let version = self.version.as_deref().map_or_else(String::new, |version| {
+            format!(" {}", shown_version(version))
+        });
         let verb = match &self.installed {
             Installed::New => format!("Installed plugin {}{version}", self.name),
             Installed::Updated { from, to } => format!(
                 "Updated plugin {} from {} to {}",
                 self.name,
-                from.as_deref().unwrap_or("an unversioned release"),
-                to.as_deref().unwrap_or("an unversioned release")
+                from.as_deref()
+                    .map_or_else(|| "an unversioned release".to_owned(), shown_version),
+                to.as_deref()
+                    .map_or_else(|| "an unversioned release".to_owned(), shown_version)
             ),
             Installed::Replaced => format!("Replaced plugin {}{version}", self.name),
         };

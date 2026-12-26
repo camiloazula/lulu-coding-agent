@@ -1,51 +1,26 @@
 //! Where `lulu plugin add` takes a plugin from, and how it gets the folder:
 //! a registry name, a folder on disk, or a git repository.
 //!
-//! Git is a child process (`git clone --depth 1`) run with the user's own
-//! credentials; nothing here links a git library. A folder is copied entry by
-//! entry and a link inside it is refused, never followed: what lands in a
-//! plugin root is regular files and folders only.
+//! Git is a child process ([`git_run`]) run with the user's own credentials;
+//! nothing here links a git library. A folder is copied entry by entry and a
+//! link inside it is refused, never followed: what lands in a plugin root is
+//! regular files and folders only.
 
-use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
-use std::time::{Duration, Instant};
-
-use capabilities_core::program_path::no_window;
 
 use crate::manifest::valid_name;
 use crate::trust::{MAX_HASHED_BYTES, MAX_HASHED_ENTRIES};
 
-/// How long one `git clone` may take before it is stopped, so a fetch that
-/// hangs (a server that never answers, a prompt nobody sees) cannot hang
-/// `lulu plugin add` or `search`.
-pub const CLONE_TIMEOUT: Duration = Duration::from_secs(180);
-
-/// The most of git's stderr kept for the error message.
-const MAX_GIT_STDERR: u64 = 64 * 1024;
-
-/// The caller's git variables that would point a clone at another
-/// repository, work tree or object store than the fresh one.
-const GIT_PLACE_VARS: [&str; 7] = [
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_COMMON_DIR",
-    "GIT_NAMESPACE",
-];
+mod git_run;
+pub(crate) use git_run::shown_address;
+pub use git_run::{
+    clone_shallow, clone_tag, fetch_commit, without_credentials, GitRules, Transport, CLONE_TIMEOUT,
+};
 
 /// The registry `lulu plugin add <name>` and `lulu plugin search` read when
 /// `capabilities.plugins.configurations.registry` names none: a git repository holding an
 /// `index.json` (see [`crate::registry`]).
 pub const DEFAULT_REGISTRY: &str = "https://github.com/camiloazula/lulu-coding-agents-plugins.git";
-
-/// The transports `git` may use for a plugin's address. `ext::` (which runs a
-/// command) and `fd::` are not among them. `file` is: a local repository is a
-/// source the user names (`/path/repo#plugin`), and a registry the user chose
-/// may point an entry at one on the same machine.
-const GIT_PROTOCOLS: &str = "file:git:http:https:ssh";
 
 /// What the user named.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -203,134 +178,30 @@ pub fn repository_name(url: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-/// Clone `url` (at `git_ref`, when given) into `dest`, one commit deep, with
-/// the user's own git and credentials (`HOME`, the SSH agent and credential
-/// helpers are left as they are).
-///
-/// What the clone may do is narrowed: only the transports in
-/// [`GIT_PROTOCOLS`] (never `ext::` or `fd::`), no submodule, no hook (the
-/// user's own `core.hooksPath` included) and no `fsmonitor` program, no
-/// prompt for a user name or password (`GIT_TERMINAL_PROMPT=0`; a credential
-/// helper still answers), no `GIT_DIR` or `GIT_WORK_TREE` of the caller's,
-/// and `--` before the address. A clone that runs past [`CLONE_TIMEOUT`] is
-/// stopped. This blocks while git runs.
-///
-/// # Errors
-///
-/// Git is missing, refused, or too slow; its last words are part of the
-/// error.
-pub fn clone_shallow(url: &str, git_ref: Option<&str>, dest: &Path) -> Result<(), SourceError> {
-    let limit = CLONE_TIMEOUT;
-    if url.starts_with('-') || git_ref.is_some_and(|name| name.starts_with('-')) {
-        return Err(SourceError::CloneDash);
-    }
-    let mut command = Command::new("git");
-    no_window(&mut command);
-    command.args([
-        "-c",
-        "advice.detachedHead=false",
-        "-c",
-        "core.hooksPath=/dev/null",
-        "-c",
-        "core.fsmonitor=false",
-        "-c",
-        "protocol.ext.allow=never",
-        "clone",
-        "--quiet",
-        "--depth",
-        "1",
-        "--no-recurse-submodules",
-    ]);
-    if let Some(name) = git_ref {
-        command.args(["--branch", name]);
-    }
-    command
-        .arg("--")
-        .arg(url)
-        .arg(dest)
-        .env("GIT_ALLOW_PROTOCOL", GIT_PROTOCOLS)
-        .env("GIT_TERMINAL_PROMPT", "0");
-    for name in GIT_PLACE_VARS {
-        command.env_remove(name);
-    }
-    let (status, said) = match output_within(command, limit) {
-        Ok(Some(done)) => done,
-        Ok(None) => {
-            return Err(SourceError::CloneTimedOut {
-                url: url.to_owned(),
-                git_ref: git_ref.map(str::to_owned),
-                seconds: limit.as_secs(),
-            });
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(SourceError::GitMissing);
-        }
-        Err(error) => return Err(SourceError::GitStart { error }),
-    };
-    if status.success() {
-        return Ok(());
-    }
-    let said = String::from_utf8_lossy(&said);
-    let last = said
-        .lines()
-        .rev()
-        .find(|line| !line.trim().is_empty())
-        .unwrap_or("no reason given");
-    Err(SourceError::Clone {
-        url: url.to_owned(),
-        git_ref: git_ref.map(str::to_owned),
-        said: last.trim().chars().take(300).collect(),
-    })
-}
+/// The most a Git LFS pointer file holds.
+const MAX_LFS_POINTER_BYTES: u64 = 1024;
 
-/// Run `command` with stdin and stdout closed and stderr kept (at most
-/// [`MAX_GIT_STDERR`] bytes, the rest drained), and stop it after `limit`:
-/// `Ok(None)` then. A program git started that still holds stderr open (an
-/// ssh connection kept for reuse) is not waited on for more than a moment.
-fn output_within(
-    mut command: Command,
-    limit: Duration,
-) -> std::io::Result<Option<(ExitStatus, Vec<u8>)>> {
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
-    let mut child = command.spawn()?;
-    let (sender, said) = std::sync::mpsc::channel();
-    if let Some(mut pipe) = child.stderr.take() {
-        std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            let _ = (&mut pipe).take(MAX_GIT_STDERR).read_to_end(&mut bytes);
-            let _ = std::io::copy(&mut pipe, &mut std::io::sink());
-            let _ = sender.send(bytes);
-        });
-    }
-    let deadline = Instant::now() + limit;
-    loop {
-        if let Some(status) = child.try_wait()? {
-            let said = said
-                .recv_timeout(Duration::from_secs(2))
-                .unwrap_or_default();
-            return Ok(Some((status, said)));
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Ok(None);
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+/// Whether the file at `path`, of `size` bytes, is what Git LFS leaves in a
+/// file's place when it did not fetch it.
+fn is_lfs_pointer(path: &Path, size: u64) -> bool {
+    size <= MAX_LFS_POINTER_BYTES
+        && std::fs::read(path).is_ok_and(|bytes| {
+            let text = String::from_utf8_lossy(&bytes);
+            text.starts_with("version https://git-lfs.github.com/spec/")
+                && text.contains("\noid sha256:")
+                && text.contains("\nsize ")
+        })
 }
 
 /// Copy the folder `from` to `to` (which must not exist): regular files and
 /// folders only, each file keeping its permissions. A link, anywhere inside,
-/// refuses the copy; the top-level `.git` folder is left out; at most as many
+/// refuses the copy, and so does a Git LFS pointer in a file's place; the top-level `.git` folder is left out; at most as many
 /// entries and bytes as a plugin may be hashed over.
 ///
 /// # Errors
 ///
-/// A link or another kind of entry is inside, the folder is too large, or a
-/// copy failed.
+/// A link, an LFS pointer or another kind of entry is inside, the folder is
+/// too large, or a copy failed.
 pub fn copy_tree(from: &Path, to: &Path) -> Result<(), SourceError> {
     let mut budget = CopyLimits {
         entries: MAX_HASHED_ENTRIES,
@@ -385,6 +256,9 @@ fn copy_dir(
         } else if kind.is_dir() {
             copy_dir(&source, &target, &shown, budget)?;
         } else if kind.is_file() {
+            if is_lfs_pointer(&source, metadata.len()) {
+                return Err(SourceError::LfsPointer { path: shown });
+            }
             budget.bytes = budget
                 .bytes
                 .checked_sub(metadata.len())
@@ -444,6 +318,29 @@ pub enum SourceError {
         git_ref: Option<String>,
         said: String,
     },
+    #[error("git could not fetch commit {commit} from {url}: {said}")]
+    Fetch {
+        url: String,
+        commit: String,
+        said: String,
+    },
+    #[error(
+        "git did not finish fetching commit {commit} from {url} within {seconds} s, so it was \
+         stopped"
+    )]
+    FetchTimedOut {
+        url: String,
+        commit: String,
+        seconds: u64,
+    },
+    #[error("{url} gave commit {got} when {asked} was asked for, so nothing was installed")]
+    WrongCommit {
+        url: String,
+        asked: String,
+        got: String,
+    },
+    #[error("git cannot say which commit was fetched: {said}")]
+    NoHead { said: String },
     #[error("cannot create {}: {error}", .path.display())]
     Create {
         path: PathBuf,
@@ -470,6 +367,12 @@ pub enum SourceError {
     Link { path: PathBuf },
     #[error("the plugin holds more than {} MiB", MAX_HASHED_BYTES >> 20)]
     TooLarge,
+    #[error(
+        "{} is a Git LFS pointer, not the file itself: lulu fetches no LFS files, so nothing was \
+         installed",
+        .path.display()
+    )]
+    LfsPointer { path: PathBuf },
     #[error("cannot copy {}: {error}", .path.display())]
     Copy {
         path: PathBuf,

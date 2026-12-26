@@ -135,6 +135,7 @@ const ALPHA: &str = r#"Entry {
     secrets: [],
     other_clients: 0,
     notes: [],
+    origin: None,
 }"#;
 
 /// `beta`: a project plugin that asks.
@@ -210,6 +211,7 @@ const BETA: &str = r#"Entry {
     secrets: [],
     other_clients: 0,
     notes: [],
+    origin: None,
 }"#;
 
 /// `gamma`: a project plugin trusted and turned off.
@@ -285,4 +287,52 @@ const GAMMA: &str = r#"Entry {
     secrets: [],
     other_clients: 0,
     notes: [],
+    origin: None,
 }"#;
+
+/// What draws nothing in a plugin's words is marked in its row, so that one
+/// command, matcher or key label cannot read as another.
+#[test]
+fn a_plugins_words_on_its_row_hide_nothing() {
+    let fixture = Fx::new();
+    let dir = fixture.dir(false, "alpha");
+    manifest(&dir, "alpha", "Keeps\u{e0041} paths\u{ad} out");
+    write(
+        &dir,
+        "mcp.json",
+        &json!({
+            "$schema": MCP_SCHEMA,
+            "mcpServers": { "local": {
+                "type": "stdio", "command": "./bin/server", "args": ["--to=a\u{2060}b"],
+            } }
+        }),
+    );
+    write(
+        &dir,
+        "dev.lulu/hooks.json",
+        &json!({
+            "protocol": 1,
+            "hooks": {
+                "before_tool": {
+                    "command": ["./dev.lulu/gate"],
+                    "matcher": "ba\u{3164}sh",
+                    "status_message": "Checking\u{2800}paths",
+                },
+            },
+            "outside_sandbox": [{"server": "local", "why": "it needs\u{e0042} to"}],
+            "secrets": [{"server": "local", "env": "KEY", "label": "A\u{61c} key"}],
+        }),
+    );
+    let entry = fixture.entry(&Fx::config(), "alpha");
+    assert_eq!(entry.description, "Keeps paths out");
+    let server = &entry.server_rows[0];
+    assert_eq!(server.starts, "${PLUGIN_ROOT}/bin/server --to=a\u{fffd}b");
+    assert_eq!(server.outside.as_deref(), Some("it needs\u{fffd} to"));
+    let hook = &entry.hooks[0];
+    assert_eq!(hook.matcher.as_deref(), Some("ba\u{fffd}sh"));
+    assert_eq!(
+        hook.status_message.as_deref(),
+        Some("Checking\u{fffd}paths")
+    );
+    assert_eq!(entry.secrets[0].secrets[0].label, "A\u{fffd} key");
+}

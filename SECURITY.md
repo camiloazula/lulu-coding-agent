@@ -40,8 +40,8 @@ A sandbox that cannot be applied runs no command. The sandbox is a setting
 can turn it off; [Windows](#windows) has none. Your own `!cmd`, the app's
 Terminal tab and the MCP servers your config names run outside it. A plugin's
 hooks and servers run inside it, except
-a server the plugin declares outside it, which `lulu plugin add` and the
-plugin's row name. See [What the sandbox does not
+a server the plugin declares outside it, which the plan of an install, the list
+before a trust and the plugin's row name. See [What the sandbox does not
 stop](#what-the-sandbox-does-not-stop).
 
 Reading is not confined to the workspace, sandbox or not, and writing is
@@ -422,6 +422,31 @@ tool names and sizes, not contents, unless payload capture is on.
 `logger.capture_raw_streams: true` also saves each model reply's
 raw stream under the home's `logs/`, pruned with the logs; it is off by default
 because replies can contain code.
+
+## Installing and trusting a plugin
+
+A plugin is code. lulu installs one only after it showed what it is and you
+said yes, or you passed `--yes`; a server outside the sandbox needs
+`--allow-outside-sandbox` as well when nobody is asked. Fetching runs no git
+hook and nothing of the plugin. A global plugin's hooks run once after the
+yes, to check them. A project plugin runs nothing until you trust it, after a
+list of what it holds, and the trust holds while its folder holds what was
+listed.
+
+A registry with a `pins.json` is installed from by commit, so a moved tag
+changes nothing. Not covered:
+
+- What is outside the plugin's folder. The hash of an install and of a trust is
+  of that folder only: a hook or a server may name a program or a script
+  elsewhere, which can change without lulu asking again. lulu warns of an
+  argument that holds `..`, and shows each command for you to read.
+- What a plugin's server downloads when it starts (`npx -y package@version`).
+- Who is at the other end of a `git://` or `http://` address you typed or
+  configured: they check nothing, and the plan warns of it.
+- A registry or repository whose owner publishes a harmful release: read the
+  plan.
+
+[docs/plugins.md](docs/plugins.md#what-an-install-is-tied-to) has the rest.
 
 ## Workspace content is untrusted
 

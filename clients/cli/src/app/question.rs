@@ -17,6 +17,7 @@ use agent::ToolLabel;
 use capability_permission::Mode;
 use serde_json::Value;
 
+use crate::app::App;
 use crate::keymap::Action;
 use crate::turn::diff_render::{self, Diff};
 
@@ -205,8 +206,8 @@ fn rows_of(preview: &Preview) -> usize {
     }
 }
 
-/// A destructive action waiting on a confirmation (`enter delete ·
-/// esc keep`).
+/// An action waiting on a confirmation: a destructive one (`enter delete ·
+/// esc keep`), or a trust (`y trust · esc keep asking`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Confirmation {
     /// `Delete session 3fa2c1`: asked with `?`.
@@ -216,7 +217,7 @@ pub(crate) struct Confirmation {
     pub(crate) action: Confirmed,
 }
 
-/// What a confirmation does on `enter`.
+/// What a confirmation does on its yes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Confirmed {
     /// Delete the saved session with this id.
@@ -233,6 +234,21 @@ pub(crate) enum Confirmed {
     /// Remove the plugin the question named, by its name and its folder, from
     /// a plugin root (`/plugins remove`).
     RemovePlugin(lulu_sdk::capabilities::plugins::ops::Removal),
+    /// Trust the project plugin that was listed, as it was listed
+    /// (`/plugins trust`).
+    TrustPlugin(lulu_sdk::capabilities::plugins::ops::TrustAsk),
+}
+
+impl App {
+    /// Whether the card on the screen asks to trust a plugin.
+    pub(crate) fn shows_trust_card(&self) -> bool {
+        self.turn.approval_prompt.is_none()
+            && self.detail.is_none()
+            && self
+                .confirmation
+                .as_ref()
+                .is_some_and(|asked| matches!(asked.action, Confirmed::TrustPlugin(_)))
+    }
 }
 
 #[cfg(test)]

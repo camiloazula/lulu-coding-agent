@@ -70,6 +70,9 @@ pub(crate) enum PanelAction {
     /// looked again: reload the agent from it, saying `message` once it has
     /// the config.
     PluginsRefresh(String),
+    /// The Plugins sheet's Trust row: close the sheet, list what trusting
+    /// would pin and ask.
+    PluginsAskTrust(Box<lulu_sdk::capabilities::plugins::ops::TrustAsk>),
     /// A key an MCP server is owed was edited (`agent::server_keys`): the
     /// keyring is written on a thread of its own; the loop says what it
     /// answered.

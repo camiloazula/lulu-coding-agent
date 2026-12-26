@@ -1,5 +1,6 @@
 //! The Plugins page's boards, its keys, and the Add menu's plugins reaching the page.
 
+use super::plugins::{press_on, type_into_add, waits_for};
 use super::*;
 
 /// The Plugins board: three project plugins in three states and a global
@@ -48,7 +49,11 @@ pub(crate) fn plugins_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) 
             workspace_dirs: std::slice::from_ref(&folder),
             skill_names: None,
         };
-        let PluginFormNext::Save(saved) = ops::run(command, &place) else {
+        let step = match ops::run(command, &place) {
+            PluginFormNext::AskTrust(ask) => ask.confirm(&place),
+            step => step,
+        };
+        let PluginFormNext::Save(saved) = step else {
             panic!("the board's change is saved");
         };
         rig.saver.with_docs(|cfg, global, writer| {
@@ -104,6 +109,75 @@ pub(crate) fn plugins_empty_board(mut cx: HeadlessAppContext, out: &Path, dark: 
         out,
         &crate::golden::named("app-plugins-empty", dark),
     );
+}
+
+/// The plan board: the Add panel showing what installing a folder would do,
+/// before anything of it runs. The plugin has a hook, a key it asks for and a
+/// server that runs outside the OS sandbox on a folder outside the plugin's,
+/// which is its warning. Its folder is in the boards' scratch, so its path is
+/// the same on every run.
+pub(crate) fn plugins_plan_board(mut cx: HeadlessAppContext, out: &Path, dark: bool) {
+    if !dark {
+        cx.update(|cx| lulu_app::theme::set_dark(false, None, cx));
+    }
+    plugins_home();
+    registry_says(
+        &mut cx,
+        Ok(lulu_sdk::capabilities::plugins::registry::Index::default()),
+    );
+    let dir = plan_source(&crate::golden::emptied(
+        &crate::golden::scratch().join("plugin-plan"),
+    ));
+    let rig = named_rig(&mut cx);
+    cx.update(|cx| settings::open_plugins("", cx));
+    rig.frame(&mut cx);
+    rig.frame(&mut cx);
+    press_on(&mut cx, &rig, "plugins-add".into());
+    type_into_add(&mut cx, &rig, &dir.display().to_string());
+    press_on(&mut cx, &rig, "plugins-install".into());
+    assert!(
+        waits_for(&mut cx, &rig, "plugin-plan".into()),
+        "the plan is shown"
+    );
+    rig.frame(&mut cx);
+    let image = cx
+        .capture_screenshot(rig.handle.into())
+        .expect("Metal rendering");
+    crate::golden::record(&image, out, &crate::golden::named("app-plugins-plan", dark));
+    // Let the plan go, and what it fetched, before the boards after this one.
+    press_on(&mut cx, &rig, "plugin-plan-cancel".into());
+    plugins_home();
+}
+
+/// The plugin of the plan board, in `folder`.
+fn plan_source(folder: &Path) -> std::path::PathBuf {
+    let dir = folder.join("session-notes");
+    std::fs::create_dir_all(dir.join("dev.lulu")).unwrap();
+    let schema = "https://agent-plugins.org/schemas/1.0.0";
+    std::fs::write(
+        dir.join("plugin.json"),
+        format!(
+            r#"{{"$schema":"{schema}/plugin.schema.json","name":"session-notes","version":"0.2.0","description":"Keeps a running summary of the session in a file"}}"#
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("mcp.json"),
+        format!(
+            r#"{{"$schema":"{schema}/mcp.schema.json","mcpServers":{{
+                "notes":{{"type":"stdio","command":"npx","args":["-y","notes-mcp@1.2.0","../notes"],"env":{{"NOTES_DIR":"notes"}}}}}}}}"#
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("dev.lulu/hooks.json"),
+        r#"{"protocol":1,
+            "hooks":{"after_turn":{"command":["./dev.lulu/log"],"async":true}},
+            "outside_sandbox":[{"server":"notes","why":"It writes beside the project"}],
+            "secrets":[{"server":"notes","env":"NOTES_API_KEY","label":"Notes key"}]}"#,
+    )
+    .unwrap();
+    dir
 }
 
 /// A global plugin `name` whose server `local` is owed a key: `env` is the

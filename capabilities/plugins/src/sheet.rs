@@ -48,11 +48,12 @@ pub const REGISTRY_NOTHING_NEW: &str = "Everything the registry lists is install
 pub const LINE_CHARS: usize = 400;
 
 /// Text a plugin, a registry or git wrote, as one line a page can draw: every
-/// character a terminal or a reader would obey removed, line breaks and tabs
-/// made spaces, and at most [`LINE_CHARS`] characters, the rest an ellipsis.
+/// character a terminal or a reader would obey, and every one that draws
+/// nothing, removed, line breaks and tabs made spaces, and at most
+/// [`LINE_CHARS`] characters, the rest an ellipsis.
 #[must_use]
 pub fn one_line(text: &str) -> String {
-    let clean = capabilities_core::sanitize_text(text);
+    let clean = capabilities_core::strip_hidden(text);
     let mut out = String::new();
     for (at, ch) in clean.chars().enumerate() {
         if at == LINE_CHARS {
@@ -235,6 +236,38 @@ impl ServerRow {
     }
 }
 
+/// What a plugin was installed from, and whether its folder is still that.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OriginRow {
+    /// The registry's plugin, the repository, or the folder copied.
+    pub from: String,
+    pub version: Option<String>,
+    /// The commit's first twelve digits.
+    pub commit: Option<String>,
+    /// The folder no longer hashes to what was installed.
+    pub changed: bool,
+}
+
+impl OriginRow {
+    /// What the line says when nothing was recorded.
+    pub const NOT_RECORDED: &'static str = "not recorded";
+
+    /// `owner/repo#plugin · 0.4.0 · commit 98b9d7a3c991`, and
+    /// ` · changed since it was installed` when it is.
+    #[must_use]
+    pub fn words(&self) -> String {
+        let mut parts = vec![self.from.clone()];
+        parts.extend(self.version.clone());
+        if let Some(commit) = &self.commit {
+            parts.push(format!("commit {commit}"));
+        }
+        if self.changed {
+            parts.push("changed since it was installed".to_owned());
+        }
+        parts.join(" · ")
+    }
+}
+
 /// What a person may do to a plugin's row.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct EntryActions {
@@ -288,9 +321,20 @@ pub struct Entry {
     pub other_clients: usize,
     /// What else the loader reported (a skill skipped, a server refused).
     pub notes: Vec<String>,
+    /// What it was installed from; `None` when nothing was recorded.
+    pub origin: Option<OriginRow>,
 }
 
 impl Entry {
+    /// What the `from` line says: [`OriginRow::words`], or that nothing was
+    /// recorded.
+    #[must_use]
+    pub fn from_words(&self) -> String {
+        self.origin
+            .as_ref()
+            .map_or_else(|| OriginRow::NOT_RECORDED.to_owned(), OriginRow::words)
+    }
+
     /// The row's id: its scope and its name, since a project plugin and a
     /// global one may share a name.
     #[must_use]

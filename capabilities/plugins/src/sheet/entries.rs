@@ -15,13 +15,16 @@ use crate::check::{CheckRecord, CheckState};
 use crate::config_access::PluginsConfigExt as _;
 use crate::discovery::{discover, Roots};
 use crate::hooks::{is_gate, HookSpec};
+use crate::install::{shown_version, InstallRecord};
 use crate::ops;
 use crate::plugin::{Discovered, Found, Plugin, Scope};
 use crate::skill_roots::{session_mcp_servers_in, session_skill_roots_in};
 use crate::status::{state_of, PluginState};
-use crate::trust::hash_pinned;
+use crate::trust::{content_hash, hash_pinned};
 
-use super::{one_line, Entry, EntryActions, HookRow, Parts, RefusedRow, ServerRow, NOTE};
+use super::{
+    one_line, Entry, EntryActions, HookRow, OriginRow, Parts, RefusedRow, ServerRow, NOTE,
+};
 
 /// Every plugin the session in `workspace_dirs` finds under `cfg`: global
 /// ones, then project ones, each by name. A frontend draws them in this order.
@@ -95,7 +98,7 @@ pub struct AvailableRow {
 
 /// The plugins `index` lists that none of `installed` carries the name of
 /// (in either scope, whatever state), by name. A frontend draws them with an
-/// install button and installs through [`crate::install::add`].
+/// install button and installs through [`crate::install::prepare`].
 #[must_use]
 pub fn available(installed: &[Entry], index: &crate::registry::Index) -> Vec<AvailableRow> {
     index
@@ -167,12 +170,20 @@ fn row(found: &Found, state: PluginState, roots: &Roots, session: &SessionSwitch
         secrets: Vec::new(),
         other_clients: 0,
         notes: Vec::new(),
+        origin: None,
     };
+    // The folder's hash, taken once for what was recorded of it.
+    let record = InstallRecord::read(&roots.installs_root, &found.switch_key());
+    let hash_now = found
+        .plugin()
+        .and_then(|plugin| plugin.content_hash.clone())
+        .or_else(|| record.as_ref().and_then(|_| content_hash(&found.dir)));
+    entry.origin = record.map(|record| origin_row(&record, hash_now.as_deref()));
     match &found.discovered {
         Discovered::Rejected(rejection) => entry.description.clone_from(&rejection.reason),
         Discovered::Shadowed => {}
         Discovered::Loaded(plugin) => {
-            fill(&mut entry, found, plugin, roots);
+            fill(&mut entry, found, plugin, roots, hash_now.as_deref());
             entry.on = !off.contains(&found.switch_key());
             entry.actions.can_switch = true;
             entry.actions.can_trust = found.scope == Scope::Project && found.trust_key().is_some();
@@ -193,12 +204,39 @@ fn row(found: &Found, state: PluginState, roots: &Roots, session: &SessionSwitch
     entry
 }
 
+/// A plugin's words as a row shows them: what a reader would obey or would
+/// not see is marked, so that one command cannot read as another.
+fn marked(text: &str) -> String {
+    capabilities_core::mark_hostile(text).into_owned()
+}
+
+/// What `record` says the plugin was installed from, its folder hashing to
+/// `hash_now`. A folder that cannot be hashed counts as changed.
+pub(super) fn origin_row(record: &InstallRecord, hash_now: Option<&str>) -> OriginRow {
+    let folder = record.commit.is_none();
+    OriginRow {
+        from: record
+            .origin
+            .words(record.url.as_deref(), record.subdir.as_deref()),
+        version: record
+            .version
+            .as_deref()
+            .filter(|_| !folder)
+            .map(shown_version),
+        commit: record
+            .commit
+            .as_deref()
+            .map(|commit| commit.chars().take(12).collect()),
+        changed: hash_now != Some(record.content_hash.as_str()),
+    }
+}
+
 /// The parts of a row only a loaded plugin has.
-fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots) {
+fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots, hash_now: Option<&str>) {
     entry.description = one_line(plugin.manifest.description.as_deref().unwrap_or_default());
     // A plugin changed since its check reads as not checked.
     let record = CheckRecord::read(&roots.checks_root, &found.switch_key())
-        .filter(|record| record.holds_for(&found.dir, plugin.content_hash.as_deref()));
+        .filter(|record| record.holds_for(&found.dir, hash_now));
     entry.hooks = plugin
         .hooks
         .entries
@@ -208,7 +246,7 @@ fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots) {
     for refused in &plugin.hooks.refused {
         entry.refused.push(RefusedRow {
             point: refused.point.as_str().to_owned(),
-            reason: refused.reason.clone(),
+            reason: marked(&refused.reason),
             denies: is_gate(refused.point),
         });
     }
@@ -219,7 +257,7 @@ fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots) {
             if !entry.refused.iter().any(|row| row.point == phase.as_str()) {
                 entry.refused.push(RefusedRow {
                     point: phase.as_str().to_owned(),
-                    reason: refusal.to_owned(),
+                    reason: marked(refusal),
                     denies: true,
                 });
             }
@@ -244,6 +282,14 @@ fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots) {
         })
         .collect();
     entry.secrets = plugin.server_secrets();
+    // A key's label is the plugin's words too.
+    for secret in entry
+        .secrets
+        .iter_mut()
+        .flat_map(|server| &mut server.secrets)
+    {
+        secret.label = marked(&secret.label);
+    }
     entry.other_clients = plugin.other_namespaces.len();
     entry.notes = plugin
         .findings
@@ -254,17 +300,17 @@ fn fill(entry: &mut Entry, found: &Found, plugin: &Plugin, roots: &Roots) {
                 crate::plugin::Component::Hooks | crate::plugin::Component::Namespace
             )
         })
-        .map(|finding| format!("{}: {}", finding.rung.as_str(), finding.message))
+        .map(|finding| marked(&format!("{}: {}", finding.rung.as_str(), finding.message)))
         .collect();
     // A `tools` entry the loader refused is skipped alone, and says why.
     entry
         .notes
         .extend(plugin.hooks.refused_tools.iter().map(|refused| {
-            format!(
+            marked(&format!(
                 "{}: {}",
                 crate::plugin::Rung::Skipped.as_str(),
                 refused.words()
-            )
+            ))
         }));
 }
 
@@ -302,15 +348,15 @@ pub fn server_row(server: &PluginMcpServer, guarded: bool, outside: Option<&str>
                 starts.push_str(&shorten(arg));
             }
             ServerRow {
-                name: server.name.clone(),
-                starts,
+                name: marked(&server.name),
+                starts: marked(&starts),
                 guarded,
-                outside: outside.map(str::to_owned),
+                outside: outside.map(marked),
             }
         }
         PluginMcpTransport::Http { url, .. } => ServerRow {
-            name: server.name.clone(),
-            starts: url.clone(),
+            name: marked(&server.name),
+            starts: marked(url),
             guarded: false,
             outside: None,
         },
@@ -326,7 +372,7 @@ fn hook_row(
     let matcher = point.is_tool_hook().then(|| {
         match spec.matcher.as_ref().map(|matcher| matcher.source().trim()) {
             None | Some("" | "*") => "every tool".to_owned(),
-            Some(source) => source.to_owned(),
+            Some(source) => marked(source),
         }
     });
     HookRow {
@@ -335,7 +381,7 @@ fn hook_row(
         is_async: spec.is_async,
         timeout: spec.timeout,
         runs: spec.runs(),
-        status_message: spec.status_message.clone(),
+        status_message: spec.status_message.as_deref().map(marked),
         check: record.map_or(CheckState::NotChecked, |record| {
             record.state_of(point.as_str())
         }),
@@ -344,7 +390,7 @@ fn hook_row(
             .noted
             .iter()
             .filter(|note| note.point == point)
-            .map(|note| note.message.clone())
+            .map(|note| marked(&note.message))
             .collect(),
     }
 }
@@ -373,6 +419,7 @@ pub fn listing(entries: &[Entry], filter: &str) -> String {
             let _ = writeln!(out, "{}\n", entry.description);
         }
         let _ = writeln!(out, "{} · {}", entry.state_words(), entry.folder);
+        let _ = writeln!(out, "\nfrom: {}", entry.from_words());
         let parts = entry.parts_words();
         if !parts.is_empty() {
             let _ = writeln!(out, "\n{parts}");

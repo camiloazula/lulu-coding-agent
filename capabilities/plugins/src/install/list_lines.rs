@@ -40,6 +40,7 @@ pub fn list_lines(
     for (entry, row) in found.iter().zip(rows) {
         lines.push(format!("{}: {}", row.field, row.value));
         if let Some(listed) = sheet::find(&entries, &entry.name) {
+            lines.push(format!("  from: {}", listed.from_words()));
             for line in listed.hook_lines() {
                 lines.push(format!("  {line}"));
             }

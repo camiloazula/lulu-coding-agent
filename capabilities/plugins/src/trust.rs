@@ -15,6 +15,9 @@ use sha2::{Digest, Sha256};
 
 use crate::plugin::{Discovered, Found, Scope};
 
+mod listing;
+pub(crate) use listing::TrustedListing;
+
 /// The most entries a folder may hold and still be hashed.
 pub(crate) const MAX_HASHED_ENTRIES: usize = 20_000;
 /// The most bytes of file content a folder may hold and still be hashed.
@@ -73,6 +76,56 @@ pub fn hash_pinned(found: &mut [Found], pins: &HashMap<String, String>) {
 /// untrusted.
 #[must_use]
 pub fn content_hash(dir: &Path) -> Option<String> {
+    let mut hasher = Sha256::new();
+    walk(dir, |relative, entry| {
+        let relative = relative.as_os_str().as_encoded_bytes();
+        match entry {
+            Content::Link { target } => {
+                hasher.update(b"l");
+                field(&mut hasher, relative);
+                field(&mut hasher, target.as_os_str().as_encoded_bytes());
+            }
+            Content::Folder => {
+                hasher.update(b"d");
+                field(&mut hasher, relative);
+            }
+            Content::File { bytes } => {
+                hasher.update(b"f");
+                field(&mut hasher, relative);
+                field(&mut hasher, &bytes);
+            }
+        }
+    })?;
+    Some(hex(&hasher.finalize()))
+}
+
+/// The bytes as lower-case hexadecimal digits.
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .fold(String::with_capacity(64), |mut hex, byte| {
+            use std::fmt::Write as _;
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
+}
+
+/// What one entry of a hashed folder holds.
+pub(crate) enum Content {
+    /// A symbolic link, never followed: the path it holds.
+    Link {
+        target: PathBuf,
+    },
+    Folder,
+    File {
+        bytes: Vec<u8>,
+    },
+}
+
+/// Hand `seen` every entry under `dir`, by its path relative to `dir`, in
+/// sorted order. `None` when the folder cannot be read, is larger than the
+/// caps, or holds something that is neither a file, a folder nor a link.
+pub(crate) fn walk(dir: &Path, mut seen: impl FnMut(&Path, Content)) -> Option<()> {
     let mut entries: BTreeSet<PathBuf> = BTreeSet::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(folder) = stack.pop() {
@@ -88,56 +141,39 @@ pub fn content_hash(dir: &Path) -> Option<String> {
             }
         }
     }
-    let mut hasher = Sha256::new();
     let mut budget = MAX_HASHED_BYTES;
     for path in &entries {
-        let relative = path.strip_prefix(dir).ok()?.as_os_str().as_encoded_bytes();
+        let relative = path.strip_prefix(dir).ok()?;
         let metadata = std::fs::symlink_metadata(path).ok()?;
         let kind = metadata.file_type();
-        if kind.is_symlink() {
-            let target = std::fs::read_link(path).ok()?;
-            hasher.update(b"l");
-            field(&mut hasher, relative);
-            field(&mut hasher, target.as_os_str().as_encoded_bytes());
+        let content = if kind.is_symlink() {
+            Content::Link {
+                target: std::fs::read_link(path).ok()?,
+            }
         } else if kind.is_dir() {
-            hasher.update(b"d");
-            field(&mut hasher, relative);
+            Content::Folder
         } else if kind.is_file() {
             budget = budget.checked_sub(metadata.len())?;
             // Opened without following a link at any component, and checked
             // to be the file just listed: a swap for a link between the
             // listing and the read cannot make the hash cover another file.
-            let file = capabilities_core::workspace_fs::open_file_nofollow(
-                dir,
-                path.strip_prefix(dir).ok()?,
-                "plugin",
-            )
-            .ok()?;
+            let file = capabilities_core::workspace_fs::open_file_nofollow(dir, relative, "plugin")
+                .ok()?;
             let opened = file.metadata().ok()?;
             if !opened.is_file() || opened.len() != metadata.len() || !same_file(&metadata, &opened)
             {
                 return None;
             }
-            let mut content = Vec::new();
-            file.take(metadata.len()).read_to_end(&mut content).ok()?;
-            hasher.update(b"f");
-            field(&mut hasher, relative);
-            field(&mut hasher, &content);
+            let mut bytes = Vec::new();
+            file.take(metadata.len()).read_to_end(&mut bytes).ok()?;
+            Content::File { bytes }
         } else {
             // A socket or a device: not content a plugin can ship.
             return None;
-        }
+        };
+        seen(relative, content);
     }
-    Some(
-        hasher
-            .finalize()
-            .iter()
-            .fold(String::with_capacity(64), |mut hex, byte| {
-                use std::fmt::Write as _;
-                let _ = write!(hex, "{byte:02x}");
-                hex
-            }),
-    )
+    Some(())
 }
 
 /// One length-prefixed field, so no two entries' bytes can run together.
@@ -348,3 +384,7 @@ impl PinWatch {
 pub(crate) struct PluginChangedError {
     plugin: String,
 }
+
+// Unix: the folder the hash is pinned on holds a link.
+#[cfg(all(test, unix))]
+mod tests;

@@ -315,8 +315,8 @@ saying why:
 ]
 ```
 
-The line is shown to the user on the server's row and by `lulu plugin add`. A
-hook can never be declared out.
+The line is shown to the user on the server's row, in the plan of an install
+and in the list before a trust. A hook can never be declared out.
 
 ## Hooks
 
@@ -699,8 +699,8 @@ answers, so a project's plugin is never loaded on sight.
 - A **global** plugin is trusted, because you put it in `~/.lulu/plugins`.
 - A **project** plugin is listed and does nothing (no hook, no server, no skill)
   until you trust it with `/plugins trust <name>` or the Plugins sheet.
-  Trusting it pins a hash of the whole folder. Any change to any file drops the
-  pin, and lulu asks again. lulu looks again before the plugin's first hook of
+  Trusting it pins a hash of the whole folder. Any change to any file in it
+  drops the pin, and lulu asks again. lulu looks again before the plugin's first hook of
   each turn and before it starts one of its servers. `PLUGIN_DATA` is outside
   the folder, so what a plugin writes there never drops the pin.
 - A plugin's skills and servers are as trusted as the plugin.
@@ -709,11 +709,26 @@ answers, so a project's plugin is never loaded on sight.
 
 Trust is for good: there is no "trust for this session".
 
+Before it pins anything, lulu lists the plugin: its hooks and their commands,
+its servers and how each starts, the names (never the values) of the variables
+and headers they are given, the tools of lulu's its server answers for, any
+server outside the sandbox, its skills and the keys it asks for, with the same
+warnings as [the plan of an install](#what-add-asks). Then it asks. The
+terminal asks under the list and takes `y` for yes: Enter does not trust, so a
+key pressed for something else trusts nothing. An editor offers **Trust** and
+**Keep asking**, and the app asks on the plugin's row.
+Only the content that was listed is pinned: a folder that changes while the
+question is open is not trusted, and `/plugins trust` lists it again.
+
+lulu keeps the list in `~/.lulu/plugin-trust`. When a trusted plugin has
+changed, trusting it again also says what is new or gone and which files
+differ. `/plugins untrust` and removing the plugin forget the list.
+
 ## The commands
 
 | Command | What it does |
 |---|---|
-| `lulu plugin add <name \| path \| git-url>` | Install a plugin, then check it. An installed plugin is only replaced by a greater `version`, or with `--force`. `--project` installs it in the project, and then only its files are checked, since nothing of it may run before you trust it |
+| `lulu plugin add <name \| path \| git-url>` | Show what would be installed and ask ([below](#what-add-asks)), then install the plugin and check it. An installed plugin is only replaced by a greater `version`, or with `--force`. `--project` installs it in the project, and then only its files are checked, since nothing of it may run before you trust it |
 | `lulu plugin check <name>` | Check the files, then run every hook once with a made-up event. For a project plugin you have not trusted it asks first (`--yes` answers yes) |
 | `lulu plugin list` | List the plugins and the result of the last check |
 | `lulu plugin search <words>` | Search the registry |
@@ -733,8 +748,92 @@ entries and 64 MiB. lulu clones with your git credentials, runs no git hook,
 never prompts for a password and gives up after 180 seconds. A project plugin
 cannot take a global plugin's name.
 
+lulu fetches no Git LFS files: a plugin that holds a pointer file in place of
+one is refused.
+
+An address says how git reaches it, and lulu treats them by what each checks:
+
+| Transport | Typed by you, or your registry | Named by a registry's index |
+|---|---|---|
+| `https`, `ssh` | yes | yes |
+| A folder of this machine (`file://` or a path) | yes | only when the registry is a folder of this machine |
+| `git://`, `http://` | yes, with a warning: they check nothing, so anyone between you and the host can change what arrives | no |
+| Anything else (`ext::`, `fd::`, other schemes) | no | no |
+
+A fetch keeps to the address's own transport, so a redirect cannot send it on:
+an `https` address is not followed to `http` or `git`, and an `http` one may go
+to `https`. lulu reads the address as your git config rewrites it
+(`url.insteadOf`), asking as the fetch will read it and not as the folder you
+run lulu in does, and the warning names what git really uses. A repository a
+registry's index names may use only `https` and `ssh`.
+
 Each command exits 0 when it did what it says, 1 when it refused, a hook
 failed its check, or you said no, and 2 for wrong arguments.
+
+### What add asks
+
+`add` fetches the plugin into a folder of lulu's home
+(`~/.lulu/plugin-installs/staging`) and reads it. Nothing of the plugin runs
+and no installed plugin changes. Then it prints the **plan**: the name and
+version, where it comes from and at which commit, its hooks, servers, skills
+and keys, the tools of lulu's its server answers for (`web_search`), what
+differs from the installed one, and the warnings. Then it asks. Only a yes
+installs, and it installs exactly what the plan shows.
+
+The plan warns when:
+
+- the OS sandbox is off, or cannot be used here;
+- part of the plugin is refused, and so off;
+- an argument of a hook or a server holds `..`, so it may reach outside the
+  plugin's folder;
+- the installed copy was changed since it was installed, or came from another
+  source;
+- a release has another commit than the one installed, or a tag or the
+  transport can be changed by someone else;
+- the update makes a trusted project plugin ask again;
+- a line is too long to show whole.
+
+A plugin's own words are shown so that they cannot pass for lulu's: a character
+that draws nothing is marked `�`, a line break `⏎`, a run of spaces is one
+space, and a version that is not a short SemVer is quoted.
+
+| Flag | What it does |
+|---|---|
+| `--yes` | Install without asking |
+| `--allow-outside-sandbox` | Also agree to a server that runs outside the OS sandbox. `--yes` alone never agrees to that: at a terminal lulu asks about it, and with no terminal it refuses |
+
+When standard input is not a terminal there is nobody to ask, so `add` installs
+only with `--yes`, and with `--allow-outside-sandbox` too when the plan names a
+server outside the sandbox. The terminal UI has no install command. The app
+shows the same plan and asks under it.
+
+## What an install is tied to
+
+- **A release is a commit.** A registry with a `pins.json` gives the commit of
+  each release, and that commit is what lulu fetches, not the tag. A release it
+  lists without a commit is not installed, and a `pins.json` that cannot be
+  read is an error. A registry without the file is installed from by tag (never
+  a branch of the same name), and the plan warns that the tag can be moved.
+- **Commits are 40 hex digits.** Only SHA-1 repositories can be pinned.
+- **The plan is what is placed.** lulu hashes the fetched folder when it makes
+  the plan. A yes to it installs only that content, and only if the installed
+  plugin is still as the plan saw it.
+- **lulu keeps a record** in `~/.lulu/plugin-installs` of where each plugin
+  came from, its commit, its version and its hash. The plugin's row shows it
+  as **Source** and says whether the folder has changed since. A later install
+  warns when the folder changed, when it comes from another source, and when a
+  registry gives the installed version another commit.
+- **An update that is interrupted loses nothing.** The old folder is kept until
+  the new one is in place. When the new one never got there, the next install
+  into the same plugin folder puts the old one back and says so, and so does a
+  removal by name before it removes it.
+- **A project plugin is trusted by the hash of its folder** ([Trust](#trust)),
+  not by where it came from.
+
+None of this covers what is outside the plugin's folder: a file a hook or a
+server names elsewhere, and what a server downloads when it starts.
+`npx -y package@version` fetches code from npm that no commit of the plugin
+pins, and both browser plugins start that way.
 
 Inside a session, `/plugins` lists every plugin with its state, its hooks and
 the result of its last check. `/plugins on <name>`, `off`, `trust`, `untrust`,
@@ -838,14 +937,16 @@ lulu plugin add lulu-chrome
 ```
 
 `search` lists both browser plugins. `add` clones the registry, takes the plugin's
-folder, installs it in `~/.lulu/plugins` and checks it. Then start `lulu`. The
+folder, shows its plan and asks, installs it in `~/.lulu/plugins` and checks it.
+Its server runs outside the sandbox, so the question names it, and an install
+with no terminal needs `--yes --allow-outside-sandbox`. Then start `lulu`. The
 model sees the server's tools, named `mcp__lulu-chrome__<tool>`:
 `navigate_page`, `take_snapshot`, `click`, `fill`, `take_screenshot` and the
 rest. A screenshot comes back as a file path, and the model passes it to
 `describe_image`.
 
-A bare name installs what is on the registry's main branch. For a release, add
-`@<version>`:
+A bare name installs the latest release the registry lists, or its default
+branch when it lists none. For a release, add `@<version>`:
 
 ```sh
 lulu plugin add lulu-chrome@0.2.0
@@ -913,10 +1014,23 @@ A registry is a git repository with an `index.json` at its root:
 `plugins` maps each name to where it is. `repository` defaults to the
 registry's own; `subdir` defaults to a folder of the plugin's name in the
 registry, or to the root of another repository. Each release in `versions` is
-the git tag `<name>/v<version>`; a name with no version takes the default
-branch. `description`, `hooks` and `language` are what `search` shows. lulu
-reads at most 4 MiB and reads strictly: an unknown field, a `subdir` with `..`
-or a leading `/`, or a `repository` starting with `-` refuses the whole index.
+the git tag `<name>/v<version>`; a plugin that lists none is taken from the
+default branch. `description`, `hooks` and `language` are what `search` shows.
+lulu reads at most 4 MiB and reads strictly: an unknown field, a `subdir` with
+`..` or a leading `/`, or a `repository` starting with `-` refuses the whole
+index.
+
+A `pins.json` beside it gives the commit of each release
+([above](#what-an-install-is-tied-to)):
+
+```json
+{
+  "version": 1,
+  "commits": {
+    "lulu-chrome": { "0.2.0": "98b9d7a3c991cdff360b146cdb2f7b0fe23e8f59" }
+  }
+}
+```
 
 ### What guards the browser
 

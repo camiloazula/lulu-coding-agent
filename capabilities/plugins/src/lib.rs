@@ -19,6 +19,7 @@ pub mod manifest;
 mod mcp;
 pub mod ops;
 mod plugin;
+mod record_file;
 pub mod registry;
 pub mod runner;
 pub mod sheet;

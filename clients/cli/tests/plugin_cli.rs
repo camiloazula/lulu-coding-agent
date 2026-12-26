@@ -36,7 +36,7 @@ fn a_plugin_is_added_from_a_local_repository_by_its_subfolder() {
     let fixture = Fx::new();
     let repo = registry(&fixture);
     let address = format!("{}#plugins/alpha", repo.display());
-    let output = fixture.plugin(&["add", &address]);
+    let output = fixture.plugin(&["add", &address, "--yes"]);
     assert_ok(&output);
     let said = stdout(&output);
     assert!(said.contains("Installed plugin alpha 1.0.0"), "{said}");
@@ -51,7 +51,7 @@ fn a_plugin_is_added_from_a_local_repository_by_its_subfolder() {
     let fixture = Fx::new();
     let repo = registry(&fixture);
     let address = format!("{}#plugins/gamma@0.1.0", repo.display());
-    assert_ok(&fixture.plugin(&["add", &address]));
+    assert_ok(&fixture.plugin(&["add", &address, "--yes"]));
     assert_eq!(version_of(&fixture.plugins().join("gamma")), "0.1.0");
 }
 
@@ -61,14 +61,14 @@ fn a_bare_name_is_looked_up_in_the_registry_and_a_tag_picks_a_release() {
     let repo = registry(&fixture);
     fixture.use_registry(&repo);
 
-    let output = fixture.plugin(&["add", "gamma"]);
+    let output = fixture.plugin(&["add", "gamma", "--yes"]);
     assert_ok(&output);
     assert_eq!(version_of(&fixture.plugins().join("gamma")), "0.2.0");
 
     // `@0.1.0` is the tag `gamma/v0.1.0` of that plugin, in a home of its own.
     let other = Fx::new();
     other.use_registry(&repo);
-    let output = other.plugin(&["add", "gamma@0.1.0"]);
+    let output = other.plugin(&["add", "gamma@0.1.0", "--yes"]);
     assert_ok(&output);
     assert_eq!(version_of(&other.plugins().join("gamma")), "0.1.0");
 
@@ -79,11 +79,89 @@ fn a_bare_name_is_looked_up_in_the_registry_and_a_tag_picks_a_release() {
     let output = other.plugin(&["add", "beta@9.9.9"]);
     assert_eq!(code(&output), 1, "{}", describe(&output));
     assert!(
-        stderr(&output).contains("beta/v9.9.9"),
+        stderr(&output).contains("the registry lists no release 9.9.9 of beta")
+            && stderr(&output).contains("#plugins/beta@9.9.9"),
         "{}",
         stderr(&output)
     );
     assert!(!other.plugins().join("beta").exists());
+}
+
+/// Without a terminal only the flags say yes, and nothing of the plugin runs
+/// before they do.
+#[test]
+fn without_a_terminal_an_add_needs_its_flags_and_runs_nothing_without_them() {
+    let fixture = Fx::new();
+    let marker = fixture.src.join("ran");
+    let command = format!("echo ran > '{}'", marker.display());
+    let dir = write_plugin(
+        &fixture.src,
+        "eager",
+        "0.1.0",
+        Some(json!({"before_tool": {"command": ["sh", "-c", command]}})),
+    );
+    let path = dir.to_str().expect("utf-8");
+
+    let mut command = fixture.lulu();
+    command.args(["plugin", "add", path]);
+    let output = run(command, Some("y\n"));
+    assert_eq!(code(&output), 1, "{}", describe(&output));
+    let said = stdout(&output);
+    assert!(said.contains("eager 0.1.0, a new global plugin"), "{said}");
+    assert!(said.contains("hooks: before_tool  sh -c"), "{said}");
+    assert!(
+        said.ends_with(
+            "Nothing was installed: stdin is not a terminal, so there is nobody to ask. Pass \
+             --yes to install it without asking.\n"
+        ),
+        "{said}"
+    );
+    assert!(!marker.exists(), "nothing of it ran");
+    assert!(!fixture.plugins().join("eager").exists());
+    let left: Vec<_> = std::fs::read_dir(fixture.plugins())
+        .expect("the plugin root was made")
+        .filter_map(Result::ok)
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+
+    let chrome = write_plugin(&fixture.src, "browser", "0.1.0", None);
+    std::fs::create_dir_all(chrome.join("dev.lulu")).expect("make dev.lulu");
+    std::fs::write(
+        chrome.join("mcp.json"),
+        json!({
+            "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+            "mcpServers": {"chrome": {"type": "stdio", "command": "chrome"}}
+        })
+        .to_string(),
+    )
+    .expect("write mcp.json");
+    std::fs::write(
+        chrome.join("dev.lulu/hooks.json"),
+        json!({
+            "protocol": 1,
+            "hooks": {},
+            "outside_sandbox": [{"server": "chrome", "why": "its own sandbox"}],
+        })
+        .to_string(),
+    )
+    .expect("write hooks.json");
+    let path = chrome.to_str().expect("utf-8");
+    let output = fixture.plugin(&["add", path, "--yes"]);
+    assert_eq!(code(&output), 1, "{}", describe(&output));
+    assert!(
+        stderr(&output).contains("pass --allow-outside-sandbox as well"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(!fixture.plugins().join("browser").exists());
+    assert_ok(&fixture.plugin(&["add", path, "--yes", "--allow-outside-sandbox"]));
+    assert!(fixture.plugins().join("browser/plugin.json").is_file());
+
+    let output = fixture.plugin(&["add", "--help"]);
+    let help = stdout(&output);
+    for flag in ["--yes", "--allow-outside-sandbox"] {
+        assert!(help.contains(flag), "{help}");
+    }
 }
 
 #[test]
@@ -164,7 +242,7 @@ fn a_hook_that_fails_its_check_exits_1_and_leaves_the_folder_marked_failed() {
         "0.1.0",
         Some(json!({"before_tool": {"command": ["./dev.lulu/missing"]}})),
     );
-    let output = fixture.plugin(&["add", dir.to_str().expect("utf-8")]);
+    let output = fixture.plugin(&["add", dir.to_str().expect("utf-8"), "--yes"]);
     assert_eq!(code(&output), 1, "{}", describe(&output));
     let said = stdout(&output);
     assert!(said.contains("before_tool: describe: Spawn"), "{said}");
@@ -243,7 +321,7 @@ fn an_installed_plugin_is_replaced_only_by_a_greater_version_or_force() {
     let old = write_plugin(&fixture.src.join("old"), "steady", "0.9.0", None);
     let path = |dir: &Path| dir.to_str().expect("utf-8").to_owned();
 
-    assert_ok(&fixture.plugin(&["add", &path(&v1)]));
+    assert_ok(&fixture.plugin(&["add", &path(&v1), "--yes"]));
     // Its data, written while it ran.
     std::fs::create_dir_all(fixture.data("steady")).expect("make the data");
     std::fs::write(fixture.data("steady").join("state.txt"), "kept").expect("write data");
@@ -260,7 +338,7 @@ fn an_installed_plugin_is_replaced_only_by_a_greater_version_or_force() {
         assert_eq!(version_of(&fixture.plugins().join("steady")), "1.0.0");
     }
 
-    let output = fixture.plugin(&["add", &path(&v2)]);
+    let output = fixture.plugin(&["add", &path(&v2), "--yes"]);
     assert_ok(&output);
     assert!(stdout(&output).contains("Updated plugin steady from 1.0.0 to 1.1.0"));
     assert_eq!(version_of(&fixture.plugins().join("steady")), "1.1.0");
@@ -270,7 +348,7 @@ fn an_installed_plugin_is_replaced_only_by_a_greater_version_or_force() {
     );
 
     // --force replaces whatever is there.
-    let output = fixture.plugin(&["add", &path(&old), "--force"]);
+    let output = fixture.plugin(&["add", &path(&old), "--force", "-y"]);
     assert_ok(&output);
     assert!(stdout(&output).contains("Replaced plugin steady 0.9.0"));
     assert_eq!(version_of(&fixture.plugins().join("steady")), "0.9.0");
@@ -282,7 +360,7 @@ fn remove_asks_first_keeps_the_data_unless_told_and_never_leaves_a_plugin_root()
     let fixture = Fx::new();
     let dir = write_plugin(&fixture.src, "doomed", "1.0.0", None);
     let path = dir.to_str().expect("utf-8").to_owned();
-    assert_ok(&fixture.plugin(&["add", &path]));
+    assert_ok(&fixture.plugin(&["add", &path, "--yes"]));
     std::fs::create_dir_all(fixture.data("doomed")).expect("make the data");
     std::fs::write(fixture.data("doomed").join("state.txt"), "mine").expect("write data");
 
@@ -315,7 +393,7 @@ fn remove_asks_first_keeps_the_data_unless_told_and_never_leaves_a_plugin_root()
     );
 
     // --data takes the data too.
-    assert_ok(&fixture.plugin(&["add", &path]));
+    assert_ok(&fixture.plugin(&["add", &path, "--yes"]));
     let output = fixture.plugin(&["remove", "doomed", "-y", "--data"]);
     assert_ok(&output);
     assert!(
@@ -365,7 +443,7 @@ fn a_project_plugin_is_installed_unprobed_and_check_asks_before_running_it() {
         Some(json!({"before_tool": {"command": ["./dev.lulu/missing"]}})),
     );
     let path = dir.to_str().expect("utf-8").to_owned();
-    let output = fixture.plugin(&["add", &path, "--project"]);
+    let output = fixture.plugin(&["add", &path, "--project", "--yes"]);
     assert_ok(&output);
     let said = stdout(&output);
     assert!(said.contains("asks before it loads"), "{said}");
@@ -407,8 +485,8 @@ fn a_project_plugin_is_installed_unprobed_and_check_asks_before_running_it() {
     // A project plugin cannot take a global plugin's name.
     let other = write_plugin(&fixture.src.join("again"), "guarded", "0.2.0", None);
     let other = other.to_str().expect("utf-8").to_owned();
-    assert_ok(&fixture.plugin(&["add", &other]));
-    let output = fixture.plugin(&["add", &other, "--project", "--force"]);
+    assert_ok(&fixture.plugin(&["add", &other, "--yes"]));
+    let output = fixture.plugin(&["add", &other, "--project", "--force", "--yes"]);
     assert_eq!(code(&output), 1, "{}", describe(&output));
     assert!(stderr(&output).contains("global plugin named guarded"));
 }
@@ -443,7 +521,7 @@ fn a_project_add_through_a_linked_folder_is_refused() {
 fn remove_data_never_goes_through_a_link() {
     let fixture = Fx::new();
     let dir = write_plugin(&fixture.src, "doomed", "1.0.0", None);
-    assert_ok(&fixture.plugin(&["add", dir.to_str().expect("utf-8")]));
+    assert_ok(&fixture.plugin(&["add", dir.to_str().expect("utf-8"), "--yes"]));
     let elsewhere = fixture.src.join("elsewhere");
     std::fs::create_dir_all(elsewhere.join("doomed")).expect("make a folder");
     std::fs::write(elsewhere.join("doomed/keep.txt"), "not lulu's").expect("write");

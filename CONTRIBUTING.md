@@ -44,7 +44,7 @@ included:
 | `just format-check` | `cargo fmt --all --check` |
 | `just lint` | clippy, `--all-targets --all-features`, zero warnings (`cargo lint` runs the same) |
 | `just coverage` | every test, `--all-features --locked`, run once in an instrumented build, and line coverage against the floor in the `justfile` (`--fail-under-lines`; the app's files are not counted) |
-| `just no-sandbox` | the platform-without-an-OS-sandbox path (Windows'), built on this machine with `--cfg lulu_no_sandbox` in `target/no-sandbox` and the lib tests of `capabilities-core`, `capability-io` and `agent` run on it, warnings denied |
+| `just no-sandbox` | the platform-without-an-OS-sandbox path (Windows'), built on this machine with `--cfg lulu_no_sandbox` in `target/no-sandbox` and the lib tests of `capabilities-core`, `capability-io`, `capability-plugins` and `agent` run on it, warnings denied |
 | `just deny` | `cargo deny check`: the dependency gates in `deny.toml` (licences, bans, sources, RustSec advisories) |
 | `just notices-check` | both notices files match `Cargo.lock`: fails when a dependency was added, removed or bumped without `just notices` |
 

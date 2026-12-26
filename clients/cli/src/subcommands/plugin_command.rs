@@ -3,8 +3,8 @@
 //!
 //! What each command does is the plugins capability's
 //! (`capability_plugins::install`, `probe`, `registry`), the same for every
-//! client; this module only reads the arguments, asks the one question a
-//! command that deletes or runs a plugin's code asks, prints, and maps the
+//! client; this module only reads the arguments, asks the question a command
+//! that installs, deletes or runs a plugin's code asks, prints, and maps the
 //! outcome to an exit status like `lulu keys forget`: 0 done, 1 refused or not
 //! confirmed, 2 for a wrong invocation.
 //!
@@ -17,7 +17,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Subcommand;
-use lulu_sdk::capabilities::plugins::install::{self, Pending};
+use lulu_sdk::capabilities::plugins::install::{
+    self, Consent, ConsentFlags, InstallError, InstallPlan, Pending,
+};
 use lulu_sdk::capabilities::plugins::manifest::valid_name;
 use lulu_sdk::capabilities::plugins::ops::Place;
 use lulu_sdk::capabilities::plugins::{
@@ -46,6 +48,11 @@ pub(crate) enum PluginCommand {
     /// it is called installed: a failed hook exits 1 and leaves the folder.
     /// With `--project` the plugin goes in this folder's `.lulu/plugins`, only
     /// its files are checked, and nothing of it runs until it is trusted.
+    ///
+    /// Before anything of it runs, it prints what would be installed and asks.
+    /// `--yes` installs without asking, and is the only way through without a
+    /// terminal. A plugin with a server outside the OS sandbox also needs
+    /// `--allow-outside-sandbox`: `--yes` alone never agrees to that.
     Add {
         /// A registry name, a folder, or a git address with an optional
         /// `#<plugin>[@<tag>]`
@@ -56,6 +63,12 @@ pub(crate) enum PluginCommand {
         /// Replace an installed plugin whatever its version
         #[arg(long)]
         force: bool,
+        /// Install without asking
+        #[arg(short, long)]
+        yes: bool,
+        /// Let its servers run outside the OS sandbox, where it has such one
+        #[arg(long)]
+        allow_outside_sandbox: bool,
     },
     /// Validate a plugin and probe its hooks
     ///
@@ -182,7 +195,20 @@ async fn run_command(
             source,
             project,
             force,
-        } => add(source, *project, *force, env, streams.out, streams.err).await,
+            yes,
+            allow_outside_sandbox,
+        } => {
+            let asked = AddAsked {
+                source,
+                scope: scope_of(*project),
+                force: *force,
+                flags: ConsentFlags {
+                    yes: *yes,
+                    outside_sandbox: *allow_outside_sandbox,
+                },
+            };
+            add(asked, env, streams).await
+        }
         PluginCommand::Check { name, yes } => check(name, *yes, env, streams).await,
         PluginCommand::List => {
             let store = env.keys.as_deref();
@@ -210,40 +236,135 @@ fn refuse(err: &mut dyn Write, message: &str) -> u8 {
     1
 }
 
-async fn add(
-    source: &str,
-    project: bool,
+/// What `lulu plugin add` was asked.
+struct AddAsked<'a> {
+    source: &'a str,
+    scope: Scope,
     force: bool,
-    env: &Env,
-    out: &mut dyn Write,
-    err: &mut dyn Write,
-) -> u8 {
-    let source = match Source::parse(source) {
+    flags: ConsentFlags,
+}
+
+/// Fetch and read the plugin, print what installing it would do, and install
+/// it on a yes: nothing of it runs before one.
+async fn add(asked: AddAsked<'_>, env: &Env, streams: &mut Streams<'_>) -> u8 {
+    let source = match Source::parse(asked.source) {
         Ok(source) => source,
         Err(message) => {
-            say(err, &format!("lulu: {}", shown(&message.to_string())));
+            say(
+                streams.err,
+                &format!("lulu: {}", shown(&message.to_string())),
+            );
             return 2;
         }
     };
-    let secret_env = env.config.secret_env_vars();
-    match install::add(install::AddRequest {
+    let prepared = install::prepare(install::PrepareRequest {
         source: &source,
         registry: &env.registry,
         roots: &env.roots,
-        scope: scope_of(project),
-        force,
-        secret_env: &secret_env,
+        scope: asked.scope,
+        force: asked.force,
         sandbox: Some(&capability_io::sandbox::Settings::from_config(&env.config)),
+        pins: &env.config.plugins_trusted_pins(),
     })
-    .await
-    {
+    .await;
+    let prepared = match prepared {
+        Ok(prepared) => prepared,
+        Err(message) => return refuse(streams.err, &message.to_string()),
+    };
+    for line in prepared.plan().lines() {
+        say(streams.out, &shown(&line.text));
+    }
+    let Some(consent) = consent_to(prepared.plan(), asked.flags, env.interactive, streams) else {
+        return 1;
+    };
+    match prepared.apply(consent, &env.config.secret_env_vars()).await {
         Ok(report) => {
             for line in report.lines() {
-                say(out, &shown(&line));
+                say(streams.out, &shown(&line));
             }
             u8::from(report.failed())
         }
-        Err(message) => refuse(err, &message.to_string()),
+        Err(message) => refuse(streams.err, &message.to_string()),
+    }
+}
+
+/// The yes to `plan`, from the flags or from the person at the terminal.
+/// `None` once it has said why there is none.
+fn consent_to(
+    plan: &InstallPlan,
+    flags: ConsentFlags,
+    interactive: bool,
+    streams: &mut Streams<'_>,
+) -> Option<Consent> {
+    if flags.yes {
+        return match plan.agreed_by_flags(flags) {
+            Ok(consent) => Some(consent),
+            Err(InstallError::OutsideSandboxNotAgreed { .. }) if interactive => {
+                allow_outside_sandbox(plan, streams)
+            }
+            Err(refusal) => {
+                refuse(streams.err, &refusal.to_string());
+                None
+            }
+        };
+    }
+    // What to pass to install it with nobody to ask.
+    let pass = if flags.outside_sandbox || plan.outside_servers().is_empty() {
+        "Pass --yes to install it without asking."
+    } else {
+        "Pass --yes and --allow-outside-sandbox to install it without asking."
+    };
+    if !interactive {
+        say(
+            streams.out,
+            &format!(
+                "Nothing was installed: stdin is not a terminal, so there is nobody to ask. {pass}"
+            ),
+        );
+        return None;
+    }
+    match ask(streams.input, streams.out, &shown(&plan.question())) {
+        ConfirmAnswer::Yes => Some(plan.agreed_by_answer()),
+        ConfirmAnswer::No => {
+            say(streams.out, "Nothing was installed.");
+            None
+        }
+        ConfirmAnswer::Silent => {
+            say(
+                streams.out,
+                &format!("No answer: nothing was installed. {pass}"),
+            );
+            None
+        }
+    }
+}
+
+/// `--yes` was given without `--allow-outside-sandbox`, at a terminal: ask
+/// for what it does not agree to.
+fn allow_outside_sandbox(plan: &InstallPlan, streams: &mut Streams<'_>) -> Option<Consent> {
+    let name = &plan.name;
+    let servers = plan.outside_servers();
+    let question = match servers.as_slice() {
+        [server] => format!("{name}'s server {server} runs outside the OS sandbox. Allow it?"),
+        _ => format!(
+            "{name}'s servers {} run outside the OS sandbox. Allow them?",
+            servers.join(", ")
+        ),
+    };
+    match ask(streams.input, streams.out, &shown(&question)) {
+        ConfirmAnswer::Yes => Some(plan.agreed_by_answer()),
+        ConfirmAnswer::No => {
+            say(streams.out, "Nothing was installed.");
+            None
+        }
+        ConfirmAnswer::Silent => {
+            say(
+                streams.out,
+                "No answer: nothing was installed. Pass --allow-outside-sandbox as well to \
+                 install it without asking.",
+            );
+            None
+        }
     }
 }
 
@@ -414,3 +535,6 @@ fn remove(name: &str, yes: bool, data: bool, env: &Env, streams: &mut Streams<'_
     }
     code
 }
+
+#[cfg(test)]
+mod tests;

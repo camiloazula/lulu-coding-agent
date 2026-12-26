@@ -28,7 +28,29 @@ fn entry(name: &str, state: PluginState) -> Entry {
         secrets: Vec::new(),
         other_clients: 0,
         notes: Vec::new(),
+        origin: None,
     }
+}
+
+#[test]
+fn the_from_line_says_the_source_the_commit_and_a_change() {
+    let mut entry = entry("lulu-chrome", PluginState::On);
+    assert_eq!(entry.from_words(), "not recorded");
+    entry.origin = Some(OriginRow {
+        from: "camiloazula/lulu-coding-agents-plugins#lulu-chrome".to_owned(),
+        version: Some("0.4.0".to_owned()),
+        commit: Some("98b9d7a3c991".to_owned()),
+        changed: false,
+    });
+    let words = "camiloazula/lulu-coding-agents-plugins#lulu-chrome · 0.4.0 · commit 98b9d7a3c991";
+    assert_eq!(entry.from_words(), words);
+    if let Some(origin) = &mut entry.origin {
+        origin.changed = true;
+    }
+    assert_eq!(
+        entry.from_words(),
+        format!("{words} · changed since it was installed")
+    );
 }
 
 #[test]
@@ -251,4 +273,21 @@ fn a_registry_description_is_one_bounded_line_with_no_controls() {
     assert!(rows[1].description.ends_with('…'));
     let failed = registry_failed("git said\r\nno\u{1b}[31m");
     assert!(!failed.chars().any(char::is_control), "{failed:?}");
+}
+
+#[test]
+fn an_odd_version_is_quoted_in_the_from_line() {
+    let record = crate::install::InstallRecord {
+        plugin: "key".to_owned(),
+        installed_at: 0,
+        origin: crate::install::Origin::Repository,
+        url: Some("https://github.com/me/x.git".to_owned()),
+        subdir: None,
+        requested: None,
+        commit: Some("a".repeat(40)),
+        content_hash: "hash".to_owned(),
+        version: Some("1.0.0 · changed".to_owned()),
+    };
+    let row = entries::origin_row(&record, Some("hash"));
+    assert_eq!(row.version.as_deref(), Some("\"1.0.0 . changed\""));
 }

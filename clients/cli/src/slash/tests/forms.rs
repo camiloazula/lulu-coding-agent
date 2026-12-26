@@ -1,7 +1,9 @@
 //! Slash tests of the forms: worktree deletion, and the skills and plugins forms and removal.
 
 use super::*;
+use crate::app::question::Confirmed;
 use crate::events::senders::LoopSenders;
+use crate::panels::plugins::testing::fixtures::scratch_home;
 
 fn git_in(dir: &std::path::Path, args: &[&str]) {
     let status = std::process::Command::new("git")
@@ -82,7 +84,7 @@ async fn deleting_a_session_in_a_worktree_follows_the_one_rule() {
         "Uncommitted: new.txt. Remove deletes them; the branch is kept."
     );
     assert!(dirty.folder.exists(), "nothing happens until you answer");
-    let crate::app::question::Confirmed::RemoveWorktree { workspace, name } = asked.action else {
+    let Confirmed::RemoveWorktree { workspace, name } = asked.action else {
         panic!("the worktree is what is asked about");
     };
     remove_worktree(&mut app, workspace, name).await;
@@ -154,7 +156,7 @@ async fn skills_remove_asks_first_and_never_for_another_agents_skill() {
     assert_eq!(asked.question, "Remove skill mine? Its folder is deleted.");
     assert_eq!(asked.detail, ".lulu/skills");
     assert!(mine.exists(), "nothing happens until you answer");
-    let crate::app::question::Confirmed::RemoveSkill(removal) = asked.action else {
+    let Confirmed::RemoveSkill(removal) = asked.action else {
         panic!("the question removes a skill");
     };
     assert_eq!(removal.dir, mine, "the skill asked about, by its folder");
@@ -325,6 +327,8 @@ async fn plugins_forms_write_the_config_and_remove_asks_first() {
     );
     let (op_tx, _op_rx) = mpsc::channel(8);
     let (pending_tx, _pending_rx) = mpsc::unbounded_channel();
+    // A trust keeps what it listed in the home.
+    scratch_home();
 
     plugins_command::plugins(
         &mut app,
@@ -332,6 +336,34 @@ async fn plugins_forms_write_the_config_and_remove_asks_first() {
         "trust cli-proj",
     )
     .await;
+    assert!(
+        app.settings.config.plugins_trusted_pins().is_empty(),
+        "nothing is pinned before the answer"
+    );
+    let asked = app.confirmation.take().expect("a question");
+    assert_eq!(asked.question, "Trust plugin cli-proj");
+    assert_eq!(asked.detail, ".lulu/plugins");
+    let listed = app
+        .conversation
+        .transcript
+        .pending_blocks
+        .iter()
+        .find_map(|block| match block {
+            TurnBlock::System { text } => Some(text.clone()),
+            _ => None,
+        })
+        .expect("what it would pin is listed");
+    assert!(
+        listed.starts_with("cli-proj, a project plugin in .lulu/plugins/cli-proj\n")
+            && listed.ends_with(
+                "Trust plugin cli-proj? Its hooks, skills and servers run without asking."
+            ),
+        "{listed}"
+    );
+    let Confirmed::TrustPlugin(ask) = asked.action else {
+        panic!("the question trusts a plugin");
+    };
+    plugins_command::trust(&mut app, &LoopSenders::for_test(&op_tx, &pending_tx), &ask).await;
     let pins = app.settings.config.plugins_trusted_pins();
     assert_eq!(
         pins.keys().collect::<Vec<_>>(),
@@ -374,7 +406,7 @@ async fn plugins_forms_write_the_config_and_remove_asks_first() {
     );
     assert_eq!(asked.detail, ".lulu/plugins");
     assert!(plugin.exists(), "nothing happens until you answer");
-    let crate::app::question::Confirmed::RemovePlugin(removal) = asked.action else {
+    let Confirmed::RemovePlugin(removal) = asked.action else {
         panic!("the question removes a plugin");
     };
     assert_eq!(removal.dir, plugin, "the plugin asked about, by its folder");
