@@ -246,6 +246,11 @@ count) has an answer for each of the three platforms in
 but nobody runs it by hand: it is exercised on macOS only. The screenshot test's
 boards and flows run on macOS only.
 
+A Mac job that GitHub has no free machine for is cancelled after 15 minutes in
+the queue. `.github/workflows/restart-mac.yml` restarts that job alone, at most
+four times a run, unless another job failed or a newer run of the branch
+exists.
+
 ## Submitting a change
 
 - `main` takes pull requests only.

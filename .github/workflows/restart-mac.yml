@@ -1,0 +1,61 @@
+# GitHub cancels a job after 15 minutes in the queue with no free Mac, and CI
+# goes red with no code at fault. This restarts that job alone, for that reason
+# alone, at most four times a run. It checks out no code.
+name: Restart Mac job
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+# Least privilege: restart a job, and read why it was cancelled.
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  restart:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 5
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Restart a Mac job that got no machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          NUMBER: ${{ github.event.workflow_run.run_number }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          EVENT: ${{ github.event.workflow_run.event }}
+        run: |
+          set -euo pipefail
+          # A red run is not waited on (ci.yml). A job that failed and then
+          # cancelled its run reads as cancelled, so its steps are asked too.
+          failed=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" --jq '
+            any(.jobs[]; .conclusion == "failure" or any(.steps[]?; .conclusion == "failure"))')
+          if [ "$failed" = true ]; then
+            echo "Nothing to restart: another job of the run failed."
+            exit 0
+          fi
+          # A job with no runner: never started, or cancelled while queued.
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" --jq '
+            .jobs[] | select((.labels | any(startswith("macos")))
+              and (.conclusion == "cancelled" or .conclusion == "failure")
+              and (.runner_name // "") == "") | .id')
+          for job in $jobs; do
+            # Only GitHub's own note tells no machine from a newer push.
+            lost=$(gh api "repos/$REPO/check-runs/$job/annotations" --jq '
+              any(.[]; .annotation_level == "failure" and (.message | contains("not acquired by Runner")))')
+            [ "$lost" = true ] || continue
+            # Restarting an old run could cancel the newer one.
+            newer=$(gh api -X GET "repos/$REPO/actions/workflows/ci.yml/runs" -f "branch=$BRANCH" -f "event=$EVENT" \
+              --jq "[.workflow_runs[] | select(.run_number > $NUMBER)] | length")
+            if [ "$newer" != 0 ]; then
+              echo "Not restarting job $job: a newer CI run exists for this branch and event."
+              exit 0
+            fi
+            gh api --silent -X POST "repos/$REPO/actions/jobs/$job/rerun"
+            echo "Restarted job $job: GitHub had no Mac for it."
+            exit 0
+          done
+          echo "Nothing to restart: no Mac job was cancelled for lack of a machine."
