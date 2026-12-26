@@ -11,6 +11,14 @@
 //! - [`RedactingModel`] applies it to the auxiliary requests a capability
 //!   sends through the model handle it is given.
 //!
+//! A text that begins with JSON objects or arrays, as a tool result does, is
+//! not scanned as written: its line ends are the two characters `\n`, and a
+//! value would run on into the next line. Each string of those documents is
+//! decoded and scrubbed as the text it stands for, and every other byte stays
+//! (`json.rs`). A value under a key is also read with its key, which may be
+//! what makes it a secret, and the whole text is first read for the shapes
+//! that can lie across strings.
+//!
 //! This is a library, not a capability: the run loop calls it directly
 //! because "every request is scrubbed" is a guarantee, not a switch.
 //! `capability-redaction` keeps only the controls (its config, status and
@@ -23,7 +31,9 @@
 //! behind its `secrets` feature): this engine replaces each thing the guard
 //! finds, credentials and personal data alike, with `[redacted:<rule>]`, where
 //! `<rule>` is the guard's own wire name (`api_key`, `cloud_key`,
-//! `generic_secret`, `email`). The table of shapes, its masking and its
+//! `generic_secret`, `email`). That is the mark, and [`find_marks`] finds it
+//! again, so that a file is not written with a mark where the real text was.
+//! The table of shapes, its masking and its
 //! hostile-text tests are the guard's. Four things are this engine's own, and
 //! each has rows in its suite:
 //!
@@ -57,7 +67,9 @@ use capabilities_core::RecoverPoisonedLock;
 use model::{Message, Part};
 
 mod cache;
+mod json;
 mod learned;
+mod marks;
 mod options;
 mod redacting_model;
 mod spans;
@@ -65,6 +77,7 @@ mod supplements;
 
 pub use cache::RedactionCache;
 pub use learned::{learn_secret, LEARNED_RULE, MIN_LEARNED_SECRET};
+pub use marks::find_marks;
 pub use options::{options, set_options, Options};
 pub use redacting_model::RedactingModel;
 

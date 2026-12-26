@@ -42,8 +42,8 @@ pub(crate) const FAILURE_SENTINEL: &str = "\u{1e}lulu-sandbox ";
 
 pub(crate) use capabilities_core::sandbox::SETTINGS;
 pub use capabilities_core::sandbox::{
-    parse_writable, Refusal, Settings, Support, CAPABILITY, FOREGROUND_SECS, NETWORK,
-    PLATFORM_HAS_SANDBOX, PROCESSES, SANDBOX, SECRETS, WRITABLE,
+    parse_variable_names, parse_writable, Refusal, Settings, Support, CAPABILITY, FOREGROUND_SECS,
+    NETWORK, PASS_ENV, PLATFORM_HAS_SANDBOX, PROCESSES, SANDBOX, SECRETS, WRITABLE,
 };
 pub(crate) use launch::{launch, program};
 pub use launch::{Launch, ProgramAccess};
@@ -53,6 +53,7 @@ pub use refusal::refusal_now;
 pub(crate) use refusal::{
     allowed, blocked, failure_mark, launcher_failure, refused_by_sandbox, Allowed,
 };
+pub use secret_variables::{is_secret_variable, secret_variables_among};
 
 use granted_paths::canonical;
 
@@ -83,45 +84,13 @@ pub fn enter() {
     capabilities_core::sandbox::record_blocked_check(refusal_now);
 }
 
-/// Credential variables a sandboxed command does not see when
-/// `sandbox_secrets` is on, beside the scrub every command gets
-/// (`config::SECRET_ENV_VARS` and the providers' `api_key_env`): the names
-/// nono's own scrub lists, and every `*_API_KEY`.
-pub(crate) const SECRET_ENV_NAMES: &[&str] = &[
-    "AWS_SECRET_ACCESS_KEY",
-    "AWS_SESSION_TOKEN",
-    "AZURE_CLIENT_SECRET",
-    "GH_TOKEN",
-    "GITHUB_TOKEN",
-    "GITLAB_TOKEN",
-    "HUGGINGFACE_API_TOKEN",
-    "HF_TOKEN",
-    "NPM_TOKEN",
-    "CARGO_REGISTRY_TOKEN",
-    "VAULT_TOKEN",
-    "OP_SERVICE_ACCOUNT_TOKEN",
-    "ANTHROPIC_AUTH_TOKEN",
-    "CLAUDE_CODE_OAUTH_TOKEN",
-];
-
-/// Whether a sandboxed command with `sandbox_secrets` on is kept from the
-/// variable `name`: a known one, any `*_API_KEY` or `*_API_TOKEN`, and
-/// Terraform's `TF_TOKEN_*`. A build that needs one (`GOOGLE_MAPS_API_KEY`)
-/// runs with credential hiding off.
-#[must_use]
-pub fn is_secret_variable(name: &str) -> bool {
-    SECRET_ENV_NAMES.contains(&name)
-        || name.ends_with("_API_KEY")
-        || name.ends_with("_API_TOKEN")
-        || name.starts_with("TF_TOKEN_")
-}
-
 mod granted_paths;
 mod launch;
 mod launch_error;
 mod plan;
 mod read_rules;
 mod refusal;
+mod secret_variables;
 
 #[cfg(all(unix, not(lulu_no_sandbox)))]
 mod platform;

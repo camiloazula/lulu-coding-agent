@@ -181,6 +181,7 @@ pub(crate) static SUITES: &[Suite] = &[
             check!(Board sheets::plugins_board),
             check!(Board sheets::plugins_empty_board),
             check!(Board sheets::plugins_keys_board),
+            check!(Board sheets::plugins_plan_board),
             check!(Flows sheets::run),
         ],
     },

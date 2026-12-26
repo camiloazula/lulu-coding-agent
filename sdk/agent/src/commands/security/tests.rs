@@ -546,11 +546,12 @@ mod with_a_sandbox {
         assert!(!page.to_markdown().contains(DORMANT_SUFFIX));
     }
 
-    /// With the switch off the four settings under it are saved and change
-    /// nothing: they are marked, the switch itself is not, and the group says
+    /// With the switch off the settings that need a sandbox are saved and
+    /// change nothing: they are marked, the switch itself and Hide credentials
+    /// (which still keeps secret variables back) are not, and the group says
     /// so once.
     #[test]
-    fn with_the_sandbox_off_the_four_settings_under_it_are_dormant() {
+    fn with_the_sandbox_off_the_settings_that_need_it_are_dormant() {
         let page = page_for(&off(), Some(&registry()), Mode::Auto, &[]);
         let group = page.group(SANDBOX_GROUP).unwrap();
         let dormant: Vec<&str> = group
@@ -559,9 +560,10 @@ mod with_a_sandbox {
             .filter(|row| row.dormant)
             .map(|row| setting_of(&row.id).unwrap().1)
             .collect();
-        assert_eq!(dormant, [NETWORK, SECRETS, PROCESSES, WRITABLE]);
+        assert_eq!(dormant, [NETWORK, PROCESSES, WRITABLE]);
         let switch = page.row("set:io-local/sandbox").unwrap();
         assert!(!switch.dormant);
+        assert!(!page.row("set:io-local/sandbox_secrets").unwrap().dormant);
         assert_eq!(group.footnote, Some(DORMANT_NOTE));
         assert_eq!(DORMANT_NOTE, "Applies when Sandbox is on.");
         // The other groups have none.
@@ -596,12 +598,13 @@ mod with_a_sandbox {
         assert_eq!(page.group(SANDBOX_GROUP).unwrap().footnote, None);
     }
 
-    /// An editor's table says it after each of the four values.
+    /// An editor's table says it after each value that waits for the sandbox.
     #[test]
     fn the_markdown_says_each_dormant_value_applies_when_sandbox_is_on() {
         let markdown = page_for(&off(), Some(&registry()), Mode::Auto, &[]).to_markdown();
         assert!(markdown.contains("| Sandbox | off |"), "{markdown}");
-        for label in ["Network", "Hide credentials", "Signal other processes"] {
+        assert!(markdown.contains("| Hide credentials | on |"), "{markdown}");
+        for label in ["Network", "Signal other processes"] {
             assert!(
                 markdown.contains(&format!("| {label} | on (applies when Sandbox is on) |")),
                 "{label}: {markdown}"
@@ -611,7 +614,7 @@ mod with_a_sandbox {
             markdown.contains("| Also writable | none (applies when Sandbox is on) |"),
             "{markdown}"
         );
-        assert_eq!(markdown.matches(DORMANT_SUFFIX).count(), 4, "{markdown}");
+        assert_eq!(markdown.matches(DORMANT_SUFFIX).count(), 3, "{markdown}");
     }
 
     #[test]

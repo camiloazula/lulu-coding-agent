@@ -5,12 +5,9 @@
 use agent::commands::plan;
 use agent::present::{self};
 
-use super::super::{
-    markdown_table, AcpState, Content, ContentBlock, PermissionOption, PermissionOptionKind,
-    RequestPermissionOutcome, RequestPermissionRequest, Result, SessionUpdate, TextContent,
-    ToolCallContent, ToolCallStatus, ToolCallUpdate, ToolCallUpdateFields, ToolKind,
-};
+use super::super::{markdown_table, AcpState, Result, ToolKind};
 use super::builtins::command_failure;
+use super::editor_question::{ask_editor, Button, EditorQuestion};
 use super::{Answering, CommandReply, FollowUp};
 
 /// `/resume`: the table, a load, or a delete the editor confirms first. A
@@ -193,77 +190,30 @@ async fn confirm_delete(answering: &Answering<'_>, id: &str) -> Result<bool> {
     .await
 }
 
-/// Ask the editor `question` before something is deleted: a permission
-/// request with `yes` and `Keep`, and `detail` (what would be lost) as the
-/// question's content when there is some. Only `yes` goes ahead; `Keep`, a
-/// cancel or any other answer keeps it.
+/// Ask the editor `question` before something is deleted, with `yes` and
+/// `Keep`, and `detail` (what would be lost) as the question's content when
+/// there is some.
 pub(super) async fn ask_to_delete(
     answering: &Answering<'_>,
     question: String,
     detail: Option<String>,
-    yes: &str,
+    yes: &'static str,
 ) -> Result<bool> {
-    let (state, cx, session_id) = (answering.state, answering.cx, answering.session_id);
-    let call_id = state.next_tool_call_id("delete");
-    let mut fields = ToolCallUpdateFields::new()
-        .title(question)
-        .kind(ToolKind::Delete)
-        .status(ToolCallStatus::Pending);
-    if let Some(detail) = detail {
-        fields = fields.content(vec![ToolCallContent::Content(Content::new(
-            ContentBlock::Text(TextContent::new(detail)),
-        ))]);
-    }
-    let question = ToolCallUpdate::new(call_id.clone(), fields);
-    let options = vec![
-        PermissionOption::new(DELETE, yes.to_string(), PermissionOptionKind::AllowOnce),
-        PermissionOption::new(KEEP, "Keep", PermissionOptionKind::RejectOnce),
-    ];
-    let answer = cx
-        .send_request(RequestPermissionRequest::new(
-            session_id.clone(),
-            question,
-            options,
-        ))
-        .block_task()
-        .await;
-    let answer = match answer {
-        Ok(answer) => answer,
-        Err(error) => {
-            // The editor failed the question: its entry must not stay
-            // pending either. Best effort; the error is what is returned.
-            let _ = state.chunk(
-                cx,
-                session_id,
-                SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
-                    call_id,
-                    ToolCallUpdateFields::new().status(ToolCallStatus::Failed),
-                )),
-            );
-            return Err(error);
-        }
+    let question = EditorQuestion {
+        title: question,
+        kind: ToolKind::Delete,
+        detail,
+        call: "delete",
+        yes: Button {
+            id: DELETE,
+            label: yes,
+        },
+        no: Button {
+            id: KEEP,
+            label: "Keep",
+        },
     };
-    let delete = matches!(
-        answer.outcome,
-        RequestPermissionOutcome::Selected(choice) if choice.option_id.0.as_ref() == DELETE
-    );
-    // Settle the question's call, so the editor's entry does not stay
-    // pending: done on `Delete`, failed on `Keep` or a cancel, as a
-    // denied call is.
-    let status = if delete {
-        ToolCallStatus::Completed
-    } else {
-        ToolCallStatus::Failed
-    };
-    state.chunk(
-        cx,
-        session_id,
-        SessionUpdate::ToolCallUpdate(ToolCallUpdate::new(
-            call_id,
-            ToolCallUpdateFields::new().status(status),
-        )),
-    )?;
-    Ok(delete)
+    ask_editor(answering, question).await
 }
 
 /// Delete session `id`, confirmed. Returns the text, whether the

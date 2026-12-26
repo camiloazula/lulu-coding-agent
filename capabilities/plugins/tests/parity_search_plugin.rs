@@ -37,6 +37,7 @@
     reason = "tests: a failed step should fail the test loudly, and a skip says why"
 )]
 
+mod agreed;
 #[expect(dead_code, reason = "this test uses only some of the live helpers")]
 mod live_support;
 #[expect(dead_code, reason = "each test target uses its own part of it")]
@@ -199,11 +200,13 @@ async fn install_the_plugin(registry: &Path, home: &TempDir) -> PathBuf {
         }],
         data_root: home.path().join("plugins").join("data"),
         checks_root: home.path().join("plugin-checks"),
+        installs_root: home.path().join("plugin-installs"),
+        trust_root: home.path().join("plugin-trust"),
     };
     // `file:///C:/…` on Windows.
     let root = if cfg!(windows) { "/" } else { "" };
     let address = format!("file://{root}{}", slash_spelled(registry));
-    let report = install::add(install::AddRequest {
+    let report = agreed::install(install::PrepareRequest {
         source: &Source::Name {
             name: PLUGIN.to_owned(),
             tag: None,
@@ -212,8 +215,8 @@ async fn install_the_plugin(registry: &Path, home: &TempDir) -> PathBuf {
         roots: &roots,
         scope: Scope::Global,
         force: false,
-        secret_env: &[],
         sandbox: None,
+        pins: &std::collections::HashMap::new(),
     })
     .await
     .expect("the search plugin installs from the registry");

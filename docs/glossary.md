@@ -125,6 +125,10 @@ Also used for: a plugin's hook, a program run at those points, `HookSpec`,
 which a plugin declares in its `PluginHooks`
 (`capabilities/plugins/src/hooks.rs`).
 
+**install plan**: what installing a plugin would do, shown before anyone
+agrees to it, with the question that follows: `InstallPlan`
+(`capabilities/plugins/src/install/plan.rs`).
+
 **iteration**: one request of the run loop and what its reply leads to (a
 tool batch, a finish call, a text answer, a retry): `iteration_stages`
 (`sdk/agent/src/run/driver.rs`) runs its stages in order, and each goes on or
@@ -202,6 +206,10 @@ Also used for: a repository's `.lulu/` folder, as in `ProjectFile`
 `BackendProtocol`, which `GUIDELINES.md` ("Structure") calls a transport.
 Also used for: the crate `sdk/providers`, the protocol backends;
 `ApprovalProvider` (`sdk/model/src/approval.rs`).
+
+**release commit**: the commit a registry says one release of a plugin is,
+which is what gets installed: `ReleaseCommits`
+(`capabilities/plugins/src/registry/release_commits.rs`).
 
 **run**: one pass of the run loop, to an output, a deferral or an incomplete
 end: `Runner` (`sdk/agent/src/run/api.rs`) and `RunEnd` (`sdk/agent/src/run.rs`).

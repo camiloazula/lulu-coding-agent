@@ -39,6 +39,7 @@ impl Screen {
             Screen::ModelNoKey => MODEL_NO_KEY,
             Screen::Providers => PROVIDERS,
             Screen::Plugins => PLUGINS,
+            Screen::TrustQuestion => TRUST_QUESTION,
             Screen::Skills => SKILLS,
             Screen::ProviderNew => PROVIDER_NEW,
             Screen::ProviderEdit => PROVIDER_EDIT,
@@ -65,6 +66,13 @@ impl Screen {
         }
     }
 }
+
+const TRUST_QUESTION: &[(&str, Paint)] = &[
+    ("a project plugin in", Fg(Muted)),
+    ("Trust plugin shell-guard?  ", Bold(Warn)),
+    (".lulu/plugins  ", Fg(Muted)),
+    ("y trust", Fg(Text)),
+];
 
 const WELCOME_PROJECT: &[(&str, Paint)] = &[
     ("lulu", Bold(Accent)),
@@ -236,7 +244,9 @@ const PLUGINS: &[(&str, Paint)] = &[
     ("╭", Fg(Hint)),
     ("Plugins", Bold(Text)),
     ("saved to", Fg(Hint)),
-    ("redact-paths", Fg(Text)),
+    // The label of a row that is not selected; the plugin above the selected
+    // one has scrolled off.
+    ("Trust", Fg(Text)),
 ];
 
 const SKILLS: &[(&str, Paint)] = &[

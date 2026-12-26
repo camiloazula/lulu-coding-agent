@@ -78,9 +78,10 @@ fn a_saved_switch_says_it_applies_to_every_session() {
     );
 }
 
-/// While the sandbox is off a saved switch changes nothing yet: the reply
-/// says it applies when Sandbox is on. The switch itself, and any switch
-/// with the sandbox on, say what they always said.
+/// While the sandbox is off a saved switch that needs it changes nothing yet:
+/// the reply says it applies when Sandbox is on. Hiding credentials applies
+/// all the same, and says so, as the switch itself and any switch with the
+/// sandbox on do.
 #[cfg(all(unix, not(lulu_no_sandbox)))]
 #[test]
 fn a_switch_saved_while_the_sandbox_is_off_says_it_applies_when_it_is_on() {
@@ -96,7 +97,11 @@ fn a_switch_saved_while_the_sandbox_is_off_says_it_applies_when_it_is_on() {
     );
     assert_eq!(
         said("secrets on", &cfg),
-        "Hiding credentials from commands on. Applies when Sandbox is on."
+        "Hiding credentials from commands and hooks on. Applies from each session's next turn."
+    );
+    assert_eq!(
+        said("credentials off", &cfg),
+        "Hiding credentials from commands and hooks off. Applies from each session's next turn."
     );
     assert_eq!(
         said("processes off", &cfg),

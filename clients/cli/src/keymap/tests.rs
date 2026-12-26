@@ -52,6 +52,12 @@ fn every_keymap() -> Vec<(String, Keymap)> {
             Keymap::confirmation(esc),
         ));
     }
+    for esc in [Action::KeepAsking, Action::Close, Action::CancelEdit] {
+        all.push((
+            format!("trust confirmation, esc {esc:?}"),
+            Keymap::trust_confirmation(esc),
+        ));
+    }
     all.push(("field".into(), crate::panels::sheet::field_keymap()));
     for revealed in [false, true] {
         all.push((

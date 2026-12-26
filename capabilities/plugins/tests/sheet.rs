@@ -113,7 +113,11 @@ impl Fx {
 
     /// Carry out `command` as a client does: write what it changes.
     fn run(&self, command: ops::Command, cfg: &mut Config) -> String {
-        match ops::run(command, &self.place(cfg)) {
+        let step = match ops::run(command, &self.place(cfg)) {
+            PluginFormNext::AskTrust(ask) => ask.confirm(&self.place(cfg)),
+            step => step,
+        };
+        match step {
             PluginFormNext::Save(saved) => {
                 for change in &saved.changes {
                     change.apply(cfg);

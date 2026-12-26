@@ -62,6 +62,7 @@ fn contexts() -> Vec<(&'static str, Vec<Binding>)> {
         .into_iter()
         .flat_map(|esc| [false, true].map(|session| Keymap::approval(esc, session)))
         .chain([Action::Keep, Action::Close].map(Keymap::confirmation))
+        .chain([Action::KeepAsking, Action::Close].map(Keymap::trust_confirmation))
         .collect();
     let sheet = Keymap::sheet(super::sheet::KEYS.to_vec());
     let picker = Keymap::file_picker();

@@ -7,7 +7,9 @@ mod boxes;
 mod frames;
 mod front;
 mod picker_keys;
+mod plugin_plans;
 mod questions;
+mod trust_questions;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};

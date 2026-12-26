@@ -137,6 +137,12 @@ pub(crate) enum Wake {
 }
 
 impl Wakes {
+    /// Drop the keys read and not yet taken: they were typed before what is
+    /// on the screen now was there to answer.
+    pub(crate) fn drop_typed_ahead(&mut self) {
+        while self.keys.try_recv().is_ok() {}
+    }
+
     /// The next wake, waiting at most `tick`. Biased, in this order: keys
     /// first, so the UI feels responsive, then pastes, resizes, the ends of
     /// work started off the loop, the agent's events while its channel is

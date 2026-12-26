@@ -155,7 +155,8 @@ fn the_keys_sheet_lists_every_key_of_the_keymap() {
     let questions = [Action::Deny, Action::Close]
         .into_iter()
         .flat_map(|esc| [false, true].map(|session| Keymap::approval(esc, session)))
-        .chain([Action::Keep, Action::Close].map(Keymap::confirmation));
+        .chain([Action::Keep, Action::Close].map(Keymap::confirmation))
+        .chain([Action::KeepAsking, Action::Close].map(Keymap::trust_confirmation));
     for question in questions {
         for binding in question.bindings().iter().chain(question.choices()) {
             expect("Questions", *binding);

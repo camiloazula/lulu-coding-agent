@@ -208,3 +208,49 @@ async fn a_burst_of_resizes_is_one_wake() {
     assert_eq!(stepper.step().await, ControlFlow::Continue(()));
     assert!(stepper.wakes.resizes.try_recv().is_err(), "all drained");
 }
+
+/// A trust is answered only by a key pressed once its card is on the screen:
+/// a `y` written in one go with the command is dropped.
+#[tokio::test(start_paused = true)]
+async fn what_was_typed_before_a_trust_card_does_not_answer_it() {
+    use crate::panels::plugins::testing::fixtures::{scratch_home, three_plugins};
+    use lulu_sdk::capabilities::plugins::PluginsConfigExt as _;
+
+    // The command reads lulu's home, and a yes writes there.
+    scratch_home();
+    let workspace = tempfile::tempdir().unwrap();
+    let config = std::sync::Arc::new(three_plugins(workspace.path()));
+    let mut stepper = Stepper::new();
+    stepper.app = App::new_with_workspace_dirs(
+        Some("openai:test".parse().unwrap()),
+        config.clone(),
+        config,
+        None,
+        Vec::new(),
+        std::sync::Arc::from(vec![workspace.path().to_path_buf()]),
+    );
+    let pinned = |stepper: &Stepper| stepper.app.settings.config.plugins_trusted_pins().len();
+    let before = pinned(&stepper);
+
+    let typed = "/plugins trust shell-guard";
+    for ch in typed.chars() {
+        stepper.key(KeyCode::Char(ch));
+    }
+    stepper.key(KeyCode::Enter);
+    stepper.key(KeyCode::Char('y'));
+    stepper.key(KeyCode::Char('y'));
+    // The command's keys and its `enter`, which puts the card up.
+    for _ in 0..=typed.len() {
+        assert_eq!(stepper.step().await, ControlFlow::Continue(()));
+    }
+    assert!(stepper.app.shows_trust_card());
+    // Nothing typed ahead is left: the loop next wakes on its tick.
+    assert_eq!(stepper.step().await, ControlFlow::Continue(()));
+    assert!(stepper.app.shows_trust_card());
+    assert_eq!(pinned(&stepper), before);
+
+    stepper.key(KeyCode::Char('y'));
+    assert_eq!(stepper.step().await, ControlFlow::Continue(()));
+    assert!(!stepper.app.shows_trust_card());
+    assert_eq!(pinned(&stepper), before + 1);
+}

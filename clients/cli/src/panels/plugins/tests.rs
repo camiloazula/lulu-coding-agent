@@ -132,7 +132,11 @@ pub(crate) mod fixtures {
                 workspace_dirs: &dirs,
                 skill_names: None,
             };
-            let PluginFormNext::Save(saved) = ops::run(command, &place) else {
+            let step = match ops::run(command, &place) {
+                PluginFormNext::AskTrust(ask) => ask.confirm(&place),
+                step => step,
+            };
+            let PluginFormNext::Save(saved) = step else {
                 panic!("the fixture's change is saved");
             };
             for change in &saved.changes {

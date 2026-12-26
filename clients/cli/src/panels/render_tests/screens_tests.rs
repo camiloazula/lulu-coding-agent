@@ -80,6 +80,8 @@ enum Screen {
     Providers,
     /// `/plugins`: three plugins in three states, each with its hooks.
     Plugins,
+    /// `/plugins trust`: what would be pinned, listed, then the question.
+    TrustQuestion,
     /// `/skills`: the Folders group, a convention's folder on and others off,
     /// two folders the user added, a plugin's and lulu's own.
     Skills,
@@ -130,7 +132,7 @@ enum Screen {
 }
 
 impl Screen {
-    const ALL: [Screen; 37] = [
+    const ALL: [Screen; 38] = [
         Screen::Welcome,
         Screen::WelcomeProject,
         Screen::Working,
@@ -145,6 +147,7 @@ impl Screen {
         Screen::ModelNoKey,
         Screen::Providers,
         Screen::Plugins,
+        Screen::TrustQuestion,
         Screen::Skills,
         Screen::ProviderNew,
         Screen::ProviderEdit,
@@ -186,6 +189,7 @@ impl Screen {
             Screen::ModelNoKey => "model-no-key",
             Screen::Providers => "providers",
             Screen::Plugins => "plugins",
+            Screen::TrustQuestion => "trust-question",
             Screen::Skills => "skills",
             Screen::ProviderNew => "provider-new",
             Screen::ProviderEdit => "provider-edit",
@@ -277,11 +281,14 @@ impl Screen {
 
     /// The golden text's file.
     fn golden(self) -> PathBuf {
-        // Without an OS sandbox the Security screens say so: their words are
-        // another file's, blessed by a `--cfg lulu_no_sandbox` build.
+        // Without an OS sandbox the Security screens and the trust question
+        // say so: their words are another file's, blessed by a
+        // `--cfg lulu_no_sandbox` build.
         let platform = if !agent::capabilities_core::sandbox::PLATFORM_HAS_SANDBOX
-            && matches!(self, Self::Security | Self::SecurityKeys)
-        {
+            && matches!(
+                self,
+                Self::Security | Self::SecurityKeys | Self::TrustQuestion
+            ) {
             "-no-sandbox"
         } else {
             ""
@@ -309,6 +316,7 @@ impl Screen {
             Screen::ModelNoKey => sheet_scenes::model_no_key(size),
             Screen::Providers => sheet_scenes::providers(size),
             Screen::Plugins => sheet_scenes::plugins(size),
+            Screen::TrustQuestion => sheet_scenes::trust_question(size),
             Screen::Skills => sheet_scenes::skills(size),
             Screen::ProviderNew => sheet_scenes::provider_new(size),
             Screen::ProviderEdit => sheet_scenes::provider_edit(size),

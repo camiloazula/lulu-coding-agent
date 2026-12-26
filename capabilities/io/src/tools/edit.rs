@@ -8,6 +8,7 @@ use std::sync::Arc;
 use crate::changes::{ChangeRecord, Content, Seen};
 use crate::response::{capture_for_diff, EditData, ToolResponse};
 use crate::state::{err_summary, plan_edit, Inner, ReadOutput, SandboxError, MAX_FILE_BYTES};
+use crate::tools::redaction_marks;
 
 pub(crate) async fn run_edit(
     inner: &Arc<Inner>,
@@ -53,13 +54,19 @@ pub(crate) async fn run_edit(
                 }
                 SandboxError::PatternNotFound => {
                     let hint = nearest_lines_hint(&before_str, &old_str);
-                    format!("old_str not found in {path}; no changes made{hint}")
+                    redaction_marks::unmatched(&old_str, &before_str, &path, &hint).unwrap_or_else(
+                        || format!("old_str not found in {path}; no changes made{hint}"),
+                    )
                 }
                 _ => error.to_string(),
             };
             return ToolResponse::error(err_summary(&error), detail);
         }
     };
+    let target = redaction_marks::Target::Holding(&before_bytes);
+    if let Some(refusal) = redaction_marks::refusal("new_str", &new_text, target, &path) {
+        return refusal;
+    }
     // Recorded before the file is touched: a turn cut short after the write
     // still leaves the file in the record.
     let key = inner.resolve(Path::new(&path));

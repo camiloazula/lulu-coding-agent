@@ -4,9 +4,9 @@
 //! keyboard ([`keymap`]), the same value the hint rows are drawn from, and
 //! `esc` walks the esc ladder ([`escape_step`]).
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 
-use crate::app::question::{choice_of, ApprovalChoice};
+use crate::app::question::{choice_of, ApprovalChoice, Confirmed};
 use crate::app::App;
 use crate::keymap::{Action, Context, InputState, Key, Keymap};
 use crate::panels::{ActivePanel, PanelAction};
@@ -53,7 +53,7 @@ pub(crate) enum KeyAction {
         answer: agent::ApprovalAnswer,
     },
     /// The user confirmed a destructive action.
-    Confirm(crate::app::question::Confirmed),
+    Confirm(Confirmed),
 }
 
 /// What `esc` does now: the first step of the esc ladder that
@@ -165,8 +165,13 @@ pub(crate) fn keymap(app: &App) -> Keymap {
             prompt.session_rule.is_some(),
         );
     }
-    if app.confirmation.is_some() {
-        return Keymap::confirmation(question_esc(app, Action::Keep));
+    if let Some(confirmation) = &app.confirmation {
+        return match confirmation.action {
+            Confirmed::TrustPlugin(_) => {
+                Keymap::trust_confirmation(question_esc(app, Action::KeepAsking))
+            }
+            _ => Keymap::confirmation(question_esc(app, Action::Keep)),
+        };
     }
     if app.panel.is_open() {
         return app.panel.keymap();
@@ -375,7 +380,11 @@ fn answer(app: &mut App, action: Action, key: KeyEvent) -> KeyAction {
         };
         return answer_approval(app, choice);
     }
-    if action != Action::Delete {
+    if !matches!(action, Action::Delete | Action::Trust) {
+        return KeyAction::None;
+    }
+    // A held key is no answer to a trust.
+    if action == Action::Trust && key.kind == KeyEventKind::Repeat {
         return KeyAction::None;
     }
     app.confirmation

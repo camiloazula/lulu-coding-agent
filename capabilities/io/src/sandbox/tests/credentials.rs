@@ -47,21 +47,6 @@ fn the_reads_without_a_hidden_path_cover_everything_else() {
 }
 
 #[test]
-fn a_secret_variable_is_a_known_token_or_an_api_key() {
-    for name in [
-        "GITHUB_TOKEN",
-        "GH_TOKEN",
-        "AWS_SECRET_ACCESS_KEY",
-        "GROQ_API_KEY",
-    ] {
-        assert!(super::super::is_secret_variable(name), "{name}");
-    }
-    for name in ["PATH", "HOME", "CARGO_HOME", "API_KEY_FILE", "TOKEN"] {
-        assert!(!super::super::is_secret_variable(name), "{name}");
-    }
-}
-
-#[test]
 fn a_credential_reached_through_a_link_is_hidden_where_it_lands() {
     let dirs = dirs();
     let keys = dirs.home.join("vault/ssh");

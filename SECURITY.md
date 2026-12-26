@@ -40,8 +40,8 @@ A sandbox that cannot be applied runs no command. The sandbox is a setting
 can turn it off; [Windows](#windows) has none. Your own `!cmd`, the app's
 Terminal tab and the MCP servers your config names run outside it. A plugin's
 hooks and servers run inside it, except
-a server the plugin declares outside it, which `lulu plugin add` and the
-plugin's row name. See [What the sandbox does not
+a server the plugin declares outside it, which the plan of an install, the list
+before a trust and the plugin's row name. See [What the sandbox does not
 stop](#what-the-sandbox-does-not-stop).
 
 Reading is not confined to the workspace, sandbox or not, and writing is
@@ -142,6 +142,43 @@ Like the system prompt's rule on tool results, it makes a model less likely to
 obey a page, not unable to: the permission gate, not the model, decides what
 runs.
 
+## Secret variables
+
+With credential hiding on (`sandbox_secrets`, the default), neither the model's
+commands nor a plugin's hooks are handed the environment variables whose names
+read as secrets. This holds with the sandbox on or off, and on
+[Windows](#windows), which has none. Removed, in any case of letters:
+
+- a name that is, or ends in `_` and, one of `TOKEN`, `AUTHTOKEN`, `APITOKEN`,
+  `SECRET`, `SECRET_KEY`, `SECRET_KEY_BASE`, `PASSWORD`, `PASSWD`,
+  `PASSPHRASE`, `PASS`, `PAT`, `CREDENTIALS`, `API_KEY`, `APIKEY`,
+  `ACCESS_KEY`, `PRIVATE_KEY`, `MASTER_KEY`, `ENCRYPTION_KEY`, `SIGNING_KEY`,
+  `DATABASE_URL`, `DATABASE_URI`, `REDIS_URL`, `REDIS_URI`, `POSTGRES_URL`,
+  `POSTGRES_URI`, `POSTGRESQL_URL`, `POSTGRESQL_URI`, `MYSQL_URL`, `MONGO_URL`,
+  `MONGO_URI`, `MONGODB_URL`, `MONGODB_URI`, `AMQP_URL`, `RABBITMQ_URL` or
+  `WEBHOOK_URL`;
+- `PGPASSWORD`, `MYSQL_PWD`, `REDISCLI_AUTH`, `DOCKER_AUTH_CONFIG`,
+  `COMPOSER_AUTH`, `NPM_CONFIG__AUTH` and `SSHPASS`;
+- any name that starts with `TF_TOKEN_`.
+
+A command that needs one gets it when you list its name in `bash_pass_env` in
+your own config ([configuration](docs/configuration.md#the-sandbox)). That list
+is for the model's commands alone: a hook gets none of them, and it never
+brings back a provider or search key or, with `key_store: env`, a variable an
+MCP server's secret is read from. Your `!` commands keep your whole environment.
+
+What still passes:
+
+- `SSH_AUTH_SOCK`, on purpose, so `git push` over SSH works through your agent.
+- `AWS_ACCESS_KEY_ID`, which is an id and not the key.
+- A secret under a name the rule does not know.
+- A password inside a value under an ordinary name, such as a proxy URL in
+  `HTTP_PROXY`.
+
+Without the sandbox this is not a boundary: a command can still read your
+credential files, and, through the operating system, lulu's own process
+environment, which holds what was kept back.
+
 ## What the sandbox does not stop
 
 With credential hiding on (the default), a sandboxed command cannot read the
@@ -149,9 +186,9 @@ Lulu home, `~/.ssh` (except `known_hosts` and `config`, so `git push` over SSH
 works through your agent), GnuPG and password stores, the macOS Keychains,
 cloud logins (AWS, Azure, Google Cloud, Kubernetes, Vault, Terraform), the
 Docker, git, GitHub, registry and database credential files, or the logins of
-other coding agents. Token variables such as `GITHUB_TOKEN` and `*_API_KEY` are
-removed from its environment. A token kept in `~/.npmrc` or in a shell start-up
-file is not hidden. The model's commands are what this covers, not your own.
+other coding agents. [Secret variables](#secret-variables) are removed from its
+environment. A token kept in `~/.npmrc` or in a shell start-up file is not
+hidden. The model's commands are what this covers, not your own.
 
 The limits:
 
@@ -183,8 +220,9 @@ model and your files, keys and network. A command the gate lets through, your
 `!` commands, and every plugin's hooks and servers run with all your rights,
 whatever the settings say. They can read your logins and the Lulu home, write
 wherever you can and connect anywhere. Provider and search keys are still taken
-out of the model's command environment; token variables such as `GITHUB_TOKEN`
-stay in it.
+out of the model's command environment, and, unless your own config turns
+`sandbox_secrets` off, so are [secret variables](#secret-variables), from it
+and from a hook's.
 
 The model's commands, hooks and MCP servers run with
 `NoDefaultCurrentDirectoryInExePath` set, so that `cmd` does not take a program
@@ -333,8 +371,9 @@ keyring.
   variables above, and the search plugins' `EXA_API_KEY` / `TAVILY_API_KEY` /
   `BRAVE_API_KEY`, are removed from the environment of every shell command the
   agent runs and set to empty for Chrome (MCP stdio servers start with only a
-  short allow-list of variables). A `!` command is the user's own: it runs with
-  lulu's full environment.
+  short allow-list of variables). While credential hiding is on, commands and
+  hooks lose [secret variables](#secret-variables) too. A `!` command is the
+  user's own: it runs with lulu's full environment.
 - **A key follows a redirect only within the host it was sent to.** A keyed
   request (a provider's) is followed to the same host and port only, never down
   to plain `http`; any other redirect is refused with an error.
@@ -393,6 +432,31 @@ tool names and sizes, not contents, unless payload capture is on.
 raw stream under the home's `logs/`, pruned with the logs; it is off by default
 because replies can contain code.
 
+## Installing and trusting a plugin
+
+A plugin is code. lulu installs one only after it showed what it is and you
+said yes, or you passed `--yes`; a server outside the sandbox needs
+`--allow-outside-sandbox` as well when nobody is asked. Fetching runs no git
+hook and nothing of the plugin. A global plugin's hooks run once after the
+yes, to check them. A project plugin runs nothing until you trust it, after a
+list of what it holds, and the trust holds while its folder holds what was
+listed.
+
+A registry with a `pins.json` is installed from by commit, so a moved tag
+changes nothing. Not covered:
+
+- What is outside the plugin's folder. The hash of an install and of a trust is
+  of that folder only: a hook or a server may name a program or a script
+  elsewhere, which can change without lulu asking again. lulu warns of an
+  argument that holds `..`, and shows each command for you to read.
+- What a plugin's server downloads when it starts (`npx -y package@version`).
+- Who is at the other end of a `git://` or `http://` address you typed or
+  configured: they check nothing, and the plan warns of it.
+- A registry or repository whose owner publishes a harmful release: read the
+  plan.
+
+[docs/plugins.md](docs/plugins.md#what-an-install-is-tied-to) has the rest.
+
 ## Workspace content is untrusted
 
 Project instruction files, skills and MCP tool descriptions are text the model
@@ -450,7 +514,9 @@ only turn off); and it may switch a capability off, never back on.
   `capabilities_active`; every other capability setting, one this version does
   not know included, such as `mcp.servers`, `permission.mode`,
   `skills.trust_project_skills`, `skills.trusted`, `skills.folders`,
-  `plugins.trusted`, `plugins.off`.
+  `plugins.trusted`, `plugins.off`, and the sandbox's (`sandbox`,
+  `sandbox_network`, `sandbox_secrets`, `sandbox_processes`,
+  `sandbox_writable`, `bash_pass_env`).
 - What a request says or costs: `system_prompt` (the project cannot replace
   lulu's built-in prompt), a provider's `extra_body` (which could override
   `model`, `messages`, `n`, `max_tokens` or `store`), `constrain_tools`,

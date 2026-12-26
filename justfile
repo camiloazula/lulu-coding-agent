@@ -24,7 +24,7 @@ lint:
 # itself is not built here: the C code in tree-sitter needs Windows' headers
 # (CONTRIBUTING.md, "What is built and tested where").
 no-sandbox:
-    RUSTFLAGS="--cfg lulu_no_sandbox -D warnings" cargo test --locked --target-dir target/no-sandbox -p capabilities-core -p capability-io -p agent --lib
+    RUSTFLAGS="--cfg lulu_no_sandbox -D warnings" cargo test --locked --target-dir target/no-sandbox -p capabilities-core -p capability-io -p capability-plugins -p agent --lib
 
 # Fail if anything isn't rustfmt-clean.
 format-check:

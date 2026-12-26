@@ -75,6 +75,12 @@ impl ScrollerState {
     /// view in place instead of taking the view to the end. The list follows
     /// the end again once the reader is back at it.
     pub fn hold(&mut self) {
+        // While it follows the end the list never uses up the offset a
+        // remeasure kept for the top row: anchored where the reader is now,
+        // the next layout cannot throw them back to it.
+        if self.list.is_following_tail() {
+            self.list.scroll_to(self.list.logical_scroll_top());
+        }
         self.list.pause_following_tail();
     }
 

@@ -13,7 +13,9 @@ use gpui_kit::{
 use lulu_sdk::capabilities::plugins::sheet::{Entry, PillTone};
 
 use super::marks::{beside, control_lead, labelled_button, line, pill_element, tile, titles};
-use super::{DETAIL_INDENT, PLUGIN_GUARD_ID, PLUGIN_HOOK_ID, PLUGIN_ID, UNINSTALL_ID};
+use super::{
+    DETAIL_INDENT, PLUGIN_GUARD_ID, PLUGIN_HOOK_ID, PLUGIN_ID, TRUST_LINE_ID, UNINSTALL_ID,
+};
 use crate::icons::Chrome;
 use crate::theme::{space, TextRole, Tokens, Type as _};
 use crate::views::settings::keys::KeyBoxes;
@@ -21,8 +23,8 @@ use crate::views::settings::kit::{self, ButtonPurpose, PagePart, Tone};
 use crate::views::settings::SettingsSheet;
 
 /// What one frame made for a plugin's row: whether it is open, the keys its
-/// servers are owed, whether its lines show (open, or asked about removal)
-/// and, while they do, the masked boxes of its keys.
+/// servers are owed, whether its lines show (open, or asked about) and,
+/// while they do, the masked boxes of its keys.
 pub(super) struct PluginEntryShown {
     at: usize,
     entry: Entry,
@@ -44,11 +46,10 @@ impl PluginEntryShown {
     ) -> Self {
         let opened = settings.plugins.open.contains(&entry.dir);
         let keys = settings.keys_of(&entry.secrets);
-        let asked = settings
-            .plugins
-            .removing
-            .as_ref()
-            .is_some_and(|removal| removal.dir == entry.dir);
+        let state = &settings.plugins;
+        let removal = state.removing.as_ref().map(|removal| &removal.dir);
+        let trust = state.trusting.as_ref().map(|ask| &ask.dir);
+        let asked = [removal, trust].contains(&Some(&entry.dir));
         let shown = opened || asked;
         let key_boxes = shown.then(|| KeyBoxes::unlabelled(settings, &keys, window, cx));
         Self {
@@ -170,7 +171,7 @@ impl PluginEntryShown {
     /// What a plugin's open row shows: a grid of labelled lines (how it is
     /// trusted, the keys its servers are owed, its hooks, what it runs, what
     /// it contains, its folder), what can be done with it beside the line it
-    /// is about, and the removal's question while one is asked.
+    /// is about, and a removal's or a trust's question while one is asked.
     fn detail(
         &self,
         settings: &SettingsSheet,
@@ -194,6 +195,7 @@ impl PluginEntryShown {
         grid = grid.children(self.runs_lines(&mono, tokens));
         grid = grid.children(self.asks_for_line(tokens));
         grid = grid.children(self.contains_line(tokens));
+        grid = grid.child(self.source_line(tokens));
         grid = grid.child(self.folder_line(mono, tokens));
         let asking = self.removal_ask(settings, tokens, cx);
         v_flex()
@@ -204,6 +206,7 @@ impl PluginEntryShown {
             .pb(px(space::MEDIUM))
             .child(grid)
             .children(asking)
+            .children(self.trust_ask(settings, tokens, cx))
             .into_any_element()
     }
 
@@ -399,6 +402,23 @@ impl PluginEntryShown {
         Some(line("Contains", 0., contains.into_any_element(), tokens))
     }
 
+    /// What it was installed from.
+    fn source_line(&self, tokens: &Tokens) -> AnyElement {
+        let (at, entry) = (self.at, &self.entry);
+        line(
+            "Source",
+            0.,
+            kit::note(
+                ("plugin-source", at),
+                entry.from_words(),
+                Tone::Muted,
+                tokens,
+            )
+            .into_any_element(),
+            tokens,
+        )
+    }
+
     /// Its folder.
     fn folder_line(&self, mono: SharedString, tokens: &Tokens) -> AnyElement {
         let (at, entry) = (self.at, &self.entry);
@@ -469,5 +489,61 @@ impl PluginEntryShown {
                         }),
                     ))
             })
+    }
+
+    /// What a trust would pin and its question, with **Trust** and **Keep
+    /// asking**, while one is asked about this plugin.
+    fn trust_ask(
+        &self,
+        settings: &SettingsSheet,
+        tokens: &Tokens,
+        cx: &mut Context<SettingsSheet>,
+    ) -> Option<Div> {
+        let (at, entry) = (self.at, &self.entry);
+        let ask = settings.plugins.trusting.as_ref()?;
+        if ask.dir != entry.dir {
+            return None;
+        }
+        let listed = ask.lines.iter().enumerate().map(|(line_at, listed)| {
+            let tone = if listed.warns { Tone::Err } else { Tone::Muted };
+            kit::note(
+                (TRUST_LINE_ID, at * 100 + line_at),
+                listed.text.clone(),
+                tone,
+                tokens,
+            )
+        });
+        let answers = h_flex()
+            .gap(px(space::SMALL))
+            .justify_end()
+            .child(kit::button(
+                ("plugin-trust-yes", at),
+                "Trust",
+                ButtonPurpose::Primary,
+                tokens,
+                cx.listener(|settings, _, _, cx| settings.confirm_plugin_trust(cx)),
+            ))
+            .child(kit::button(
+                ("plugin-trust-keep", at),
+                "Keep asking",
+                ButtonPurpose::Plain,
+                tokens,
+                cx.listener(|settings, _, _, cx| {
+                    settings.plugins.trusting = None;
+                    cx.notify();
+                }),
+            ));
+        Some(
+            v_flex()
+                .gap(px(space::SMALL))
+                .child(v_flex().gap(px(2.)).children(listed))
+                .child(kit::note(
+                    ("plugin-trust-question", at),
+                    ask.question.clone(),
+                    Tone::Text,
+                    tokens,
+                ))
+                .child(answers),
+        )
     }
 }

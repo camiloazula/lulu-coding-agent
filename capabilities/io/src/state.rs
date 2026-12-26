@@ -5,6 +5,7 @@
 //! invokes can capture it cheaply. Mutable per-session state, such as bash cwd,
 //! is stored on `SessionScope::state`.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 use std::time::Duration;
@@ -152,7 +153,28 @@ impl Inner {
         *self.secret_env.write().recover_poisoned() = variables;
     }
 
-    /// Remove every credential variable from `process`'s environment.
+    /// Keep from `process` the credentials among the `inherited` variables:
+    /// the fixed and the providers' names always, and the names that read as
+    /// secrets while `settings` hides credentials, sandbox or not, but for
+    /// those it passes.
+    fn hide_credentials<I>(
+        &self,
+        process: &mut tokio::process::Command,
+        inherited: I,
+        settings: &crate::sandbox::Settings,
+    ) where
+        I: IntoIterator<Item = OsString>,
+    {
+        self.scrub_secrets(process);
+        if settings.secrets {
+            for name in crate::sandbox::secret_variables_among(inherited, &settings.pass_env) {
+                process.env_remove(name);
+            }
+        }
+    }
+
+    /// Remove every provider and search key variable from `process`'s
+    /// environment.
     fn scrub_secrets(&self, process: &mut tokio::process::Command) {
         for variable in config::SECRET_ENV_VARS {
             process.env_remove(variable);
@@ -406,20 +428,11 @@ impl Inner {
         // workspace.
         no_current_folder_search(process.as_std_mut());
         // The child inherits lulu's environment for PATH, HOME, locale and
-        // the like — but not the provider/search credentials, which a
-        // model-written `env` or `printenv` would otherwise read straight
-        // back into the transcript.
-        self.scrub_secrets(&mut process);
-        if sandboxed && settings.secrets {
-            for (name, _) in std::env::vars_os() {
-                if name
-                    .to_str()
-                    .is_some_and(crate::sandbox::is_secret_variable)
-                {
-                    process.env_remove(&name);
-                }
-            }
-        }
+        // the like, but not the credentials in it, which a model-written
+        // `env` or `printenv` would otherwise read straight back into the
+        // transcript.
+        let inherited = std::env::vars_os().map(|(name, _)| name);
+        self.hide_credentials(&mut process, inherited, &settings);
         // Put the shell in a group of its own so a kill reaches the entire
         // tree, backgrounded children included. The launcher makes its own.
         let spawn = if sandboxed {

@@ -11,8 +11,8 @@
 //!
 //! [`run`] is the one flow every client goes through: it reads the form
 //! against the session's [`Place`] and says what to do next ([`PluginFormNext`]): save
-//! changes and reload, ask before a removal, or say why nothing was done. A
-//! client only draws the question and writes the config its own way.
+//! changes and reload, ask before a removal or a trust, or say why nothing was
+//! done. A client only draws the question and writes the config its own way.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -25,9 +25,12 @@ use crate::discovery::{discover, Roots, DATA_FOLDER};
 use crate::plugin::{Discovered, Found, Scope};
 use crate::skill_roots::session_skill_roots_in;
 use crate::status::{state_of, PluginState};
-use crate::trust::{content_hash, hash_pinned};
+use crate::trust::{hash_pinned, TrustedListing};
 use capabilities_core::workspace_fs::slash_spelled;
 use capabilities_core::PluginSkillRoot;
+
+mod trust_ask;
+pub use trust_ask::TrustAsk;
 
 /// What `/plugins` was asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -168,6 +171,8 @@ pub enum PluginFormNext {
     Save(Saved),
     /// Ask before the plugin is removed; on a yes, [`Removal::confirm`].
     Ask(Removal),
+    /// List what would be trusted and ask; on a yes, [`TrustAsk::confirm`].
+    AskTrust(TrustAsk),
     /// Nothing was done; say why.
     Refuse(String),
 }
@@ -239,11 +244,23 @@ impl Removal {
         if cfg!(windows) {
             capabilities_core::stop_programs_in(&self.dir);
         }
+        // An old copy an update left must not put the plugin back: it goes
+        // first, so that a removal cut short leaves none behind.
+        if let Some(root) = self.dir.parent() {
+            if let Err(error) = crate::install::forget_swaps(root, &roots.installs_root, &self.name)
+            {
+                return PluginFormNext::Refuse(format!("Not removed: {error}."));
+            }
+        }
         if let Err(error) = delete_folder(&self.dir, &self.name) {
             return PluginFormNext::Refuse(format!("Not removed: {error}."));
         }
         // What a check found was of the folder that is gone.
         crate::check::CheckRecord::forget(&roots.checks_root, &entry.switch_key());
+        crate::install::InstallRecord::forget(&roots.installs_root, &entry.switch_key());
+        if let Some(key) = entry.trust_key() {
+            TrustedListing::forget(&roots.trust_root, &key);
+        }
         let mut changes = vec![Change::On {
             key: entry.switch_key(),
         }];
@@ -305,15 +322,28 @@ pub fn run(command: Command, place: &Place<'_>) -> PluginFormNext {
         Command::Open(text) => PluginFormNext::Open(text),
         Command::Usage => PluginFormNext::Refuse(USAGE.to_string()),
         Command::Reload => PluginFormNext::Save(reload(place)),
-        Command::Remove(name) => match find(&place.found(), &name) {
-            None => PluginFormNext::Refuse(unknown(&name)),
-            Some(found) => match Removal::of(found, &place.roots()) {
-                Ok(removal) => PluginFormNext::Ask(removal),
-                Err(error) => PluginFormNext::Refuse(error.to_string()),
-            },
+        Command::Remove(name) => ask_removal(&name, place),
+        Command::Trust { name, trust: true } => match trust_ask::ask(&name, place) {
+            Ok(ask) => PluginFormNext::AskTrust(ask),
+            Err(error) => PluginFormNext::Refuse(error.to_string()),
         },
-        Command::Trust { name, trust: on } => saved(trust(&name, on, place)),
+        Command::Trust { name, trust: false } => saved(trust_ask::untrust(&name, place)),
         Command::Switch { name, on } => saved(switch(&name, on, place)),
+    }
+}
+
+/// The question before the plugin `name` is removed. A plugin an update that
+/// did not end left moved aside is put back first, so that it is found.
+fn ask_removal(name: &str, place: &Place<'_>) -> PluginFormNext {
+    let roots = place.roots();
+    crate::install::settle_roots(&roots);
+    let found = place.found();
+    let Some(entry) = find(&found, name) else {
+        return PluginFormNext::Refuse(unknown(name));
+    };
+    match Removal::of(entry, &roots) {
+        Ok(removal) => PluginFormNext::Ask(removal),
+        Err(error) => PluginFormNext::Refuse(error.to_string()),
     }
 }
 
@@ -416,61 +446,6 @@ fn reload(place: &Place<'_>) -> Saved {
     }
 }
 
-/// Trust the project plugin `name` for good, or take its pin away.
-///
-/// # Errors
-///
-/// No listed plugin has the name, it is a global plugin (always trusted, never
-/// untrusted), shadowed or rejected, or its folder cannot be hashed.
-pub(crate) fn trust(name: &str, trust: bool, place: &Place<'_>) -> Result<Saved, PluginOpError> {
-    let found = place.found();
-    let entry = find(&found, name).ok_or_else(|| PluginOpError::Unknown {
-        name: name.to_owned(),
-    })?;
-    match &entry.discovered {
-        Discovered::Shadowed => {
-            return Err(PluginOpError::Shadowed {
-                name: name.to_owned(),
-            })
-        }
-        Discovered::Rejected(rejection) => {
-            return Err(PluginOpError::TrustRejected {
-                name: name.to_owned(),
-                reason: rejection.reason.clone(),
-            });
-        }
-        Discovered::Loaded(_) => {}
-    }
-    let key = match entry.trust_key() {
-        Some(key) if entry.scope == Scope::Project => key,
-        _ => {
-            let name = name.to_owned();
-            return Err(if trust {
-                PluginOpError::GlobalTrusted { name }
-            } else {
-                PluginOpError::GlobalUntrusted { name }
-            });
-        }
-    };
-    let skills_before = place.skill_names(place.config);
-    let change = if trust {
-        let hash = content_hash(&entry.dir).ok_or_else(|| PluginOpError::Unhashable {
-            name: name.to_owned(),
-        })?;
-        Change::Pin { key, hash }
-    } else {
-        Change::Unpin { key }
-    };
-    let changes = vec![change];
-    let skills = skills_words(place, skills_before, &changes);
-    let words = if trust {
-        format!("Trusted plugin {name}: its hooks, skills and servers run without asking.{skills}")
-    } else {
-        format!("Plugin {name} asks before it loads again: nothing of it runs.{skills}")
-    };
-    Ok(Saved { changes, words })
-}
-
 /// Turn the plugin `name` on or off.
 ///
 /// # Errors
@@ -550,6 +525,13 @@ pub enum PluginOpError {
     )]
     Unhashable { name: String },
     /// `reason` is the loader's, as the plugin's row shows it.
+    #[error("{name} is changing right now; nothing was trusted. Try again.")]
+    ChangedWhileRead { name: String },
+    #[error(
+        "{name} changed while you were asked; nothing was trusted. /plugins trust {name} lists it \
+         again."
+    )]
+    ChangedWhileAsked { name: String },
     #[error("{name} was rejected ({reason}); there is nothing to switch.")]
     SwitchRejected { name: String, reason: String },
     #[error(

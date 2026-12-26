@@ -125,6 +125,21 @@ impl StorageDirs {
         self.root.join("plugin-checks")
     }
 
+    /// lulu's record of what each plugin was installed from:
+    /// `<root>/plugin-installs`. Beside [`Self::plugin_checks_dir`], for the
+    /// same reason: only lulu writes it.
+    #[must_use]
+    pub fn plugin_installs_dir(&self) -> PathBuf {
+        self.root.join("plugin-installs")
+    }
+
+    /// lulu's record of what each project plugin held when it was trusted:
+    /// `<root>/plugin-trust`. Only lulu writes it.
+    #[must_use]
+    pub fn plugin_trust_dir(&self) -> PathBuf {
+        self.root.join("plugin-trust")
+    }
+
     /// The user-global config file: `<root>/config.yaml`.
     #[must_use]
     pub fn config_file(&self) -> PathBuf {
@@ -168,6 +183,14 @@ mod tests {
         assert_eq!(
             dirs.plugin_checks_dir(),
             Path::new("/tmp/agent/plugin-checks")
+        );
+        assert_eq!(
+            dirs.plugin_installs_dir(),
+            Path::new("/tmp/agent/plugin-installs")
+        );
+        assert_eq!(
+            dirs.plugin_trust_dir(),
+            Path::new("/tmp/agent/plugin-trust")
         );
     }
 

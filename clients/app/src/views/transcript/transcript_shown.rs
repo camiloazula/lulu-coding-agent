@@ -67,6 +67,8 @@ pub(in crate::views) struct RowPaint {
     /// How wide the reading column's content is: what a bubble takes its
     /// share of.
     pub(super) measure: f32,
+    /// How tall the window is: what an answer not yet parsed holds.
+    pub(super) window_height: f32,
     /// The images each turn's message carried, and their decoded copies.
     pub(super) turn_pictures: Arc<Vec<Vec<Picture>>>,
     pub(super) pictures: Entity<Pictures>,
@@ -224,6 +226,7 @@ impl TranscriptShown {
             files_changed: session_view.files_changed,
             pane_shown: session_view.pane.shown_key(),
             measure,
+            window_height: window.viewport_size().height.as_f32(),
             turn_pictures: session_view.conversation.pictures(),
             pictures: session_view.transcript.pictures.clone(),
             copied: session_view.transcript.copied.clone(),

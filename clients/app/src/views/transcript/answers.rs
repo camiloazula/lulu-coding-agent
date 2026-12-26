@@ -6,6 +6,7 @@
 //! parsed as its row is drawn, so it needs none, and a session is not parsed
 //! whole as it opens.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::component::text::TextViewState;
@@ -35,8 +36,10 @@ pub(super) struct DrawnAnswer {
 #[derive(Clone)]
 pub(super) struct KeptView {
     pub view: Entity<TextViewState>,
+    /// Whether `view` holds a parse of its text: it has no height until then.
+    parsed: Rc<Cell<bool>>,
     /// Watches `view` for a parse that lands.
-    _parsed: Rc<Subscription>,
+    _watch: Rc<Subscription>,
 }
 
 impl DrawnAnswer {
@@ -83,23 +86,32 @@ impl DrawnAnswer {
 }
 
 impl KeptView {
+    /// Whether no parse has landed in the view yet, so that it shows nothing.
+    pub(super) fn awaits_parse(&self) -> bool {
+        !self.parsed.get()
+    }
+
     /// A view of `text` for the answer at block `block` of turn `turn`: its
     /// row is measured again whenever a parse of its text lands.
     fn new(turn: usize, block: usize, text: &str, cx: &mut Context<SessionView>) -> Self {
         let view = cx.new(|cx| TextViewState::markdown(text, cx));
-        let mut parsed = view.read(cx).rendered_text();
+        let parsed = Rc::new(Cell::new(text.len() <= PARSED_AT_ONCE));
+        let landed = parsed.clone();
+        let mut rendered = view.read(cx).rendered_text();
         let watch = cx.observe(&view, move |session_view, view, cx| {
             // A selection dragged over the answer notifies too: only text
             // newly parsed changes a height.
             let now = view.read(cx).rendered_text();
-            if now != parsed {
-                parsed = now;
+            if now != rendered {
+                rendered = now;
+                landed.set(true);
                 session_view.transcript.remeasure_answer(turn, block, cx);
             }
         });
         Self {
             view,
-            _parsed: Rc::new(watch),
+            parsed,
+            _watch: Rc::new(watch),
         }
     }
 }

@@ -6,6 +6,12 @@ use capabilities_core::{Capability, CapabilityContext, CapabilityKind, Hooks, To
 
 use crate::ID;
 
+/// What a result with something taken out of it says, so that the model does
+/// not take a mark for the text it stands for.
+pub(crate) const HIDDEN_NOTE: &str = "part of this result was hidden from you and shows as \
+     [redacted:<rule>]; the real text is still where it came from, so do not write or \
+     search for the mark in its place";
+
 pub struct RedactionCapability {}
 
 impl Capability for RedactionCapability {
@@ -62,6 +68,7 @@ impl ToolResultHooks for RedactionCapability {
                 pattern_kinds = hits,
                 "redacted secrets from tool result"
             );
+            *result = capabilities_core::with_note(std::mem::take(result), HIDDEN_NOTE);
         }
     }
 }

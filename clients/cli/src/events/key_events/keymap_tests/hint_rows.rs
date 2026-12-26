@@ -1,5 +1,7 @@
 //! Key tests of the hint rows, and of approvals, confirmations, the question row and asides.
 
+use crossterm::event::KeyEventKind;
+
 use super::*;
 
 /// Bindings whose every effect reaches outside the TUI (the logger swaps
@@ -186,7 +188,7 @@ fn a_confirmation_is_answered_by_enter_or_esc() {
     assert!(app.confirmation.is_some());
     assert!(matches!(
         press(&mut app, KeyCode::Enter),
-        KeyAction::Confirm(crate::app::question::Confirmed::DeleteSession(id)) if id == "3fa2c1"
+        KeyAction::Confirm(Confirmed::DeleteSession(id)) if id == "3fa2c1"
     ));
     assert!(app.confirmation.is_none());
 
@@ -197,6 +199,46 @@ fn a_confirmation_is_answered_by_enter_or_esc() {
     assert!(matches!(press(&mut app, KeyCode::Esc), KeyAction::None));
     assert!(app.confirmation.is_none());
     assert_eq!(escape_step(&app), Escape::Stop);
+}
+
+/// A trust is answered by `y` or `esc`. The `enter` that opens the question
+/// answers nothing, pressed again or held, and neither does a held `y`.
+#[test]
+fn a_trust_is_answered_by_y_and_never_by_enter_or_a_held_key() {
+    use crate::panels::plugins::testing::fixtures;
+    use lulu_sdk::capabilities::plugins::ops::{self, Place, PluginFormNext};
+
+    let workspace = tempfile::tempdir().unwrap();
+    let cfg = fixtures::three_plugins(workspace.path());
+    let dirs = [workspace.path().to_path_buf()];
+    let place = Place {
+        config: &cfg,
+        home: agent::StorageDirs::lulu_home(),
+        profile: agent::config::Profile::Off,
+        workspace_dirs: &dirs,
+        skill_names: None,
+    };
+    let PluginFormNext::AskTrust(ask) = ops::run(ops::parse("trust shell-guard"), &place) else {
+        panic!("an untrusted project plugin is asked about");
+    };
+    let mut app = test_app();
+    crate::slash::plugins_command::ask_to_trust(&mut app, ask);
+    assert_eq!(row(&app), "y trust  ·  esc keep asking");
+
+    let held = |code| KeyEvent::new_with_kind(code, KeyModifiers::NONE, KeyEventKind::Repeat);
+    for key in [
+        KeyEvent::from(KeyCode::Enter),
+        held(KeyCode::Enter),
+        held(KeyCode::Char('y')),
+    ] {
+        assert!(matches!(press_key(&mut app, key), KeyAction::None));
+        assert!(app.confirmation.is_some(), "{key:?}");
+    }
+    assert!(matches!(
+        press(&mut app, KeyCode::Char('y')),
+        KeyAction::Confirm(Confirmed::TrustPlugin(_))
+    ));
+    assert!(app.confirmation.is_none());
 }
 
 /// The approval's hint row and the live line's stop hint come from the

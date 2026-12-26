@@ -293,18 +293,20 @@ mod with_a_sandbox {
             .unwrap()
     }
 
-    /// With the sandbox off, the four settings under the switch are dimmed
-    /// rows and a sentence closes the group; the switch itself is not.
+    /// With the sandbox off, the settings that need it are dimmed rows and a
+    /// sentence closes the group; the switch itself and Hide credentials are
+    /// not.
     #[test]
-    fn with_the_sandbox_off_the_four_settings_are_dormant_and_a_line_says_when_they_apply() {
+    fn with_the_sandbox_off_its_settings_are_dormant_and_a_line_says_when_they_apply() {
         let sheet = sheet(&config_off(), Mode::Auto);
-        for key in [NETWORK, SECRETS, PROCESSES, WRITABLE] {
+        for key in [NETWORK, PROCESSES, WRITABLE] {
             assert!(
                 row(&sheet, &format!("set:{CAPABILITY}/{key}")).dormant,
                 "{key}"
             );
         }
         assert!(!row(&sheet, &format!("set:{CAPABILITY}/{SANDBOX}")).dormant);
+        assert!(!row(&sheet, &format!("set:{CAPABILITY}/{SECRETS}")).dormant);
         let footnote = row(&sheet, "footnote:Sandbox");
         assert_eq!(footnote.label, "Applies when Sandbox is on.");
         assert!(footnote.inert);

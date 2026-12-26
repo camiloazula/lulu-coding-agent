@@ -4,8 +4,8 @@
 //! whose binary only this crate's tests are handed (`CARGO_BIN_EXE_*`). So the
 //! tests do what a user does: copy the folder, put the built binary at the
 //! path `hooks.json` names (`dev.lulu/bin/hook`), and `lulu plugin add` it
-//! (the SDK's `install::add`, which validates the files against the vendored
-//! schemas and probes both hooks). Then a scripted model plays a turn through
+//! (the SDK's `install::prepare` and `apply`, which validate the files against
+//! the vendored schemas and probe both hooks). Then a scripted model plays a turn through
 //! the real run loop, the real tools and the real dispatcher.
 //!
 //! Nothing here reads or writes the developer's own folders: the home and the
@@ -83,6 +83,8 @@ impl Fx {
             ],
             data_root: home.join("plugins").join("data"),
             checks_root: home.join("plugin-checks"),
+            installs_root: home.join("plugin-installs"),
+            trust_root: home.join("plugin-trust"),
         };
         Self {
             tmp,
@@ -102,17 +104,19 @@ impl Fx {
     }
 
     async fn add(&self) -> install::AddReport {
-        install::add(install::AddRequest {
+        let prepared = install::prepare(install::PrepareRequest {
             source: &Source::Path(self.source()),
             registry: REGISTRY,
             roots: &self.roots,
             scope: Scope::Global,
             force: false,
-            secret_env: &[],
             sandbox: None,
+            pins: &std::collections::HashMap::new(),
         })
         .await
-        .unwrap()
+        .unwrap();
+        let consent = prepared.plan().agreed_by_answer();
+        prepared.apply(consent, &[]).await.unwrap()
     }
 
     fn capability(&self) -> Arc<PluginsCapability> {

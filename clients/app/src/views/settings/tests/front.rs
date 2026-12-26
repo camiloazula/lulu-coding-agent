@@ -9,7 +9,7 @@ use super::*;
 
 /// The sheet on `section` over a window of `groups`, opened over the second
 /// session of `open`.
-fn over_the_second(
+pub(super) fn over_the_second(
     cx: &mut TestAppContext,
     groups: &[&[(&str, &str)]],
     open: &[(usize, Option<&str>)],
@@ -31,7 +31,7 @@ fn over_the_second(
 }
 
 /// Bring the window's session `at` to the front, under the sheet.
-fn bring(sheet: &Sheet, cx: &mut TestAppContext, at: usize) {
+pub(super) fn bring(sheet: &Sheet, cx: &mut TestAppContext, at: usize) {
     cx.update_window(sheet.opened.window.into(), |_, window, cx| {
         sheet
             .opened

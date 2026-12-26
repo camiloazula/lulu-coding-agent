@@ -87,9 +87,8 @@ pub(super) fn plugins_are_managed_in_settings(mut cx: HeadlessAppContext) {
         .iter()
         .all(|entry| entry.state == PluginState::Untrusted));
 
-    // Trust pins redact-paths (the first), and the row reads Untrust.
-    click(&mut cx, ("plugin-trust", 0));
-    assert_eq!(rig.saver.config().plugins_trusted_pins().len(), 1);
+    // redact-paths (the first) is trusted, and the row reads Untrust.
+    trust_the_first_plugin(&mut cx, &rig);
     assert_eq!(rows()[0].state, PluginState::On);
 
     // The switch turns it off in the config, which every frontend reads.
@@ -148,6 +147,18 @@ pub(super) fn plugins_are_managed_in_settings(mut cx: HeadlessAppContext) {
     );
     // Leave the Lulu home with no plugin: the flows after this one read it.
     plugins_home();
+}
+
+/// Trust lists the first plugin on its row and asks: a yes pins it.
+fn trust_the_first_plugin(cx: &mut HeadlessAppContext, rig: &Rig) {
+    use lulu_sdk::capabilities::plugins::PluginsConfigExt as _;
+
+    press_on(cx, rig, ("plugin-trust", 0_usize).into());
+    let asks = shows(cx, rig, ("plugin-trust-question", 0_usize).into());
+    assert!(asks, "it asks");
+    assert!(rig.saver.config().plugins_trusted_pins().is_empty());
+    press_on(cx, rig, ("plugin-trust-yes", 0_usize).into());
+    assert_eq!(rig.saver.config().plugins_trusted_pins().len(), 1);
 }
 
 /// A crowded Plugins page keeps each plugin's lines apart: a dozen plugins
@@ -489,7 +500,9 @@ fn the_add_panel_refuses_what_is_not_there(cx: &mut HeadlessAppContext, rig: &Ri
     );
 }
 
-/// A folder is installed globally, reported, and listed.
+/// A folder is installed globally, reported, and listed: **Install** shows
+/// what it would do first, **Cancel** and `esc` let that go, and the
+/// **Install** under the plan installs it.
 fn a_folder_is_installed_globally(cx: &mut HeadlessAppContext, rig: &Rig, home: &Path) {
     use lulu_sdk::capabilities::plugins::sheet;
 
@@ -501,7 +514,22 @@ fn a_folder_is_installed_globally(cx: &mut HeadlessAppContext, rig: &Rig, home: 
         r#"{"protocol":1,"hooks":{}}"#,
     );
     type_into_add(cx, rig, &dir.display().to_string());
+    let installed = home.join("plugins/folder-made/plugin.json");
+    for let_go in ["cancel", "escape"] {
+        press_on(cx, rig, "plugins-install".into());
+        assert!(waits_for(cx, rig, "plugin-plan".into()), "a plan first");
+        assert!(!installed.exists(), "nothing is installed before a yes");
+        if let_go == "cancel" {
+            press_on(cx, rig, "plugin-plan-cancel".into());
+        } else {
+            rig.press(cx, "escape");
+        }
+        assert!(!shows(cx, rig, "plugin-plan".into()), "{let_go}");
+        assert!(!installed.exists(), "{let_go}");
+    }
     press_on(cx, rig, "plugins-install".into());
+    assert!(waits_for(cx, rig, "plugin-plan".into()), "a plan first");
+    press_on(cx, rig, "plugin-plan-install".into());
     for _ in 0..500 {
         rig.frame(cx);
         if home.join("plugins/folder-made/plugin.json").exists() {
@@ -532,7 +560,7 @@ fn shows(cx: &mut HeadlessAppContext, rig: &Rig, id: gpui_kit::ElementId) -> boo
 }
 
 /// Click `id`, then draw a frame.
-fn press_on(cx: &mut HeadlessAppContext, rig: &Rig, id: gpui_kit::ElementId) {
+pub(super) fn press_on(cx: &mut HeadlessAppContext, rig: &Rig, id: gpui_kit::ElementId) {
     cx.update_window(rig.handle.into(), |_, window, cx| window.click(id, cx))
         .unwrap();
     rig.frame(cx);
@@ -540,7 +568,7 @@ fn press_on(cx: &mut HeadlessAppContext, rig: &Rig, id: gpui_kit::ElementId) {
 
 /// Draw frames until the window draws `id`, for ten seconds at most: whether
 /// it did.
-fn waits_for(cx: &mut HeadlessAppContext, rig: &Rig, id: gpui_kit::ElementId) -> bool {
+pub(super) fn waits_for(cx: &mut HeadlessAppContext, rig: &Rig, id: gpui_kit::ElementId) -> bool {
     for _ in 0..500 {
         rig.frame(cx);
         if shows(cx, rig, id.clone()) {
@@ -552,7 +580,7 @@ fn waits_for(cx: &mut HeadlessAppContext, rig: &Rig, id: gpui_kit::ElementId) ->
 }
 
 /// Type `text` into the Add panel's box.
-fn type_into_add(cx: &mut HeadlessAppContext, rig: &Rig, text: &str) {
+pub(super) fn type_into_add(cx: &mut HeadlessAppContext, rig: &Rig, text: &str) {
     let input = cx
         .update(|cx| {
             settings::current(cx)

@@ -234,8 +234,9 @@ pub(super) fn labelled_button(
 /// The lines of an install's report: what the capability says, in `err` when
 /// the plugin's check failed or nothing was installed.
 pub(super) fn report_lines(report: &Report, tokens: &Tokens) -> AnyElement {
-    // A report quotes the plugin and git: what a reader would obey goes.
-    let shown = |line: &str| agent::capabilities_core::sanitize_text(line).into_owned();
+    // A report quotes the plugin and git: what a reader would obey, or would
+    // not see, goes.
+    let shown = |line: &str| agent::capabilities_core::strip_hidden(line).into_owned();
     let (lines, tone) = match report {
         Report::Added { lines, failed } => (
             lines.iter().map(|line| shown(line)).collect(),

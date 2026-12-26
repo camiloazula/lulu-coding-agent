@@ -19,7 +19,7 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement as _, Styled as _, TestSupportExt as _,
 };
 
-use super::answers::DrawnAnswer;
+use super::answers::{DrawnAnswer, KeptView};
 use super::button::{openable, Copier};
 use super::RowPaint;
 use crate::icons::Glyph;
@@ -57,6 +57,9 @@ pub(super) fn answer(
     };
     let copier = paint.copier();
     let corner = (copier.clone(), group.clone(), paint.faces.sans.clone());
+    // A list whose rows do not fill its view takes the reader to the end, so
+    // an answer not yet parsed holds the window's height until it is.
+    let awaits_parse = drawn.kept.as_ref().is_some_and(KeptView::awaits_parse);
     let markdown = match &drawn.kept {
         Some(kept) => TextView::new(&kept.view),
         // Short: parsed as its row is drawn.
@@ -74,25 +77,29 @@ pub(super) fn answer(
         .slot(TextRole::Body, &paint.tokens)
         .text_color(paint.tokens.text)
         .child(
-            div().flex_1().min_w_0().child(
-                markdown
-                    .style(paint.faces.text_style.clone())
-                    .selectable(true)
-                    .code_block_actions(move |code, _, _| {
-                        code_corner(&corner.0, &corner.1, &corner.2, turn, at, code)
-                    })
-                    .on_link_click(move |url, _, window, cx| {
-                        if let Some(spelled) = url.strip_prefix(FILE) {
-                            if let Some((path, line)) = file_link(spelled, &paths) {
-                                let _ = view.update(cx, |session_view, cx| {
-                                    session_view.open_file(path, line, window, cx);
-                                });
+            div()
+                .flex_1()
+                .min_w_0()
+                .when(awaits_parse, |space| space.min_h(px(paint.window_height)))
+                .child(
+                    markdown
+                        .style(paint.faces.text_style.clone())
+                        .selectable(true)
+                        .code_block_actions(move |code, _, _| {
+                            code_corner(&corner.0, &corner.1, &corner.2, turn, at, code)
+                        })
+                        .on_link_click(move |url, _, window, cx| {
+                            if let Some(spelled) = url.strip_prefix(FILE) {
+                                if let Some((path, line)) = file_link(spelled, &paths) {
+                                    let _ = view.update(cx, |session_view, cx| {
+                                        session_view.open_file(path, line, window, cx);
+                                    });
+                                }
+                            } else {
+                                open_url(url);
                             }
-                        } else {
-                            open_url(url);
-                        }
-                    }),
-            ),
+                        }),
+                ),
         )
         // The answer alone, at its end.
         .child(div().flex_none().pb(px(1.)).child(copier.control(

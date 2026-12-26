@@ -248,6 +248,9 @@ async fn the_environment_has_the_plugin_variables_and_no_keys() {
     std::env::set_var("LULU_RUNNER_PROBE", "leak");
     std::env::set_var("OPENAI_API_KEY", "sk-leak");
     std::env::set_var("RUNNER_PROBE_STORE_KEY", "leak");
+    // Secret by their names: a hook run with no sandbox gets none of them.
+    std::env::set_var("RUNNER_PROBE_DATABASE_URL", "leak");
+    std::env::set_var("runner_probe_password", "leak");
     let mut ctx = fixture.ctx.clone();
     ctx.secret_env = vec!["RUNNER_PROBE_STORE_KEY".to_owned()];
     let hook = spec(
@@ -267,6 +270,8 @@ async fn the_environment_has_the_plugin_variables_and_no_keys() {
         "LULU_RUNNER_PROBE",
         "OPENAI_API_KEY",
         "RUNNER_PROBE_STORE_KEY",
+        "RUNNER_PROBE_DATABASE_URL",
+        "runner_probe_password",
     ] {
         assert!(!env.contains_key(gone), "{gone} reached the hook");
     }

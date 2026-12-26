@@ -10,18 +10,18 @@
 │ filter  type to narrow the list                                                                                      │
 │ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
 │                                                                                                                      │
-│ Project                                                                                                              │
-│    redact-paths    Keeps absolute paths out of answers                                                           on  │
+│    … 1 above                                                                                                         │
 │      before_tool                                                               bash|write · 500 ms · passed in 4 ms  │
 │      after_finish                                        2 s · failed: Protocol(IdMismatch) · the answer's id was 2  │
 │      runs                                 browser · npx -y browser-mcp@1.2.0 --user-data-dir=${PLUGIN_DATA}/profile  │
 │      includes                                                                                    1 skill · 1 server  │
+│      from                                                                                              not recorded  │
 │  › shell-guard     Refuses shell commands that reach outside the project                                         on  │
 │    Trust           Load its hooks, skills and servers without asking                                                 │
 │      before_tool                                                                           bash · 1 s · not checked  │
 │      includes                                                                          1 skill · loads once trusted  │
-│    turn-log        Writes a line to a log after each turn                                                       off  │
-│    … 3 more                                                                                                          │
+│      from                                                                                              not recorded  │
+│    … 5 more                                                                                                          │
 │                                                                                                                      │
 │ Asks before it loads · .lulu/plugins                                                                                 │
 │                                                                                                                      │

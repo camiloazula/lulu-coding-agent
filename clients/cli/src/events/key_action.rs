@@ -158,6 +158,9 @@ where
         KeyAction::Confirm(crate::app::question::Confirmed::RemovePlugin(removal)) => {
             crate::slash::plugins_command::remove(app, senders, &removal).await;
         }
+        KeyAction::Confirm(crate::app::question::Confirmed::TrustPlugin(ask)) => {
+            crate::slash::plugins_command::trust(app, senders, &ask).await;
+        }
         KeyAction::None => {}
     }
     Ok(ControlFlow::Continue(()))
@@ -289,6 +292,11 @@ pub(super) async fn dispatch_panel_action(
         }
         PanelAction::SkillsRefreshWith(message) | PanelAction::PluginsRefresh(message) => {
             reload_config(app, senders, Some(message), Vec::new()).await;
+        }
+        PanelAction::PluginsAskTrust(ask) => {
+            // The list goes in the conversation, so the sheet gives way.
+            app.panel = crate::panels::ActivePanel::None;
+            crate::slash::plugins_command::ask_to_trust(app, *ask);
         }
         PanelAction::McpReload => {
             start_mcp_reload_or_warn(app, &senders.pending_tx);

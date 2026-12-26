@@ -1,4 +1,4 @@
-//! Where a plugin is added from: arguments, repositories, a clone's limits, release tags.
+//! Where a plugin is added from: arguments, repositories and release tags.
 
 use super::*;
 
@@ -97,50 +97,6 @@ fn a_repository_names_its_root_plugin() {
     );
     assert_eq!(repository_name("/tmp/a/lulu-x/").as_deref(), Some("lulu-x"));
     assert_eq!(repository_name("/"), None);
-}
-
-/// A program that does not end within the limit is stopped, and said so.
-#[cfg(unix)]
-#[test]
-fn a_run_past_its_limit_is_stopped() {
-    let mut slow = Command::new("sleep");
-    slow.arg("30");
-    let started = Instant::now();
-    assert!(output_within(slow, Duration::from_millis(200))
-        .unwrap()
-        .is_none());
-    assert!(started.elapsed() < Duration::from_secs(10));
-    let mut quick = Command::new("sh");
-    quick.args(["-c", "echo said >&2; exit 3"]);
-    let (status, said) = output_within(quick, Duration::from_secs(10))
-        .unwrap()
-        .unwrap();
-    assert_eq!(status.code(), Some(3));
-    assert_eq!(said, b"said\n");
-}
-
-/// `ext::` runs a command and is no transport a plugin comes by; an
-/// address or a tag that git would read as an option is refused before
-/// git starts.
-#[test]
-fn a_clone_takes_no_command_transport_and_no_option() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let marker = dir.path().join("ran");
-    let address = format!("ext::sh -c touch% {}", marker.display());
-    let error = clone_shallow(&address, None, &dir.path().join("clone"))
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("not allowed"), "{error}");
-    assert!(!marker.exists());
-    for (url, tag) in [
-        ("-uhack", None),
-        ("https://x/y.git", Some("--upload-pack=x")),
-    ] {
-        let error = clone_shallow(url, tag, &dir.path().join("clone"))
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("may not start with `-`"), "{error}");
-    }
 }
 
 #[test]

@@ -96,6 +96,26 @@ fn the_writable_folders_may_be_a_list_or_lines() {
 }
 
 #[test]
+fn the_passed_variables_may_be_text_or_a_list_and_blanks_are_dropped() {
+    use serde_json::json;
+    for value in [
+        json!("DATABASE_URL, GOOGLE_MAPS_API_KEY"),
+        json!(" DATABASE_URL ,,\n\n GOOGLE_MAPS_API_KEY,\n"),
+        json!(["DATABASE_URL", " ", "GOOGLE_MAPS_API_KEY", 7]),
+    ] {
+        assert_eq!(
+            with(PASS_ENV, value.clone()).pass_env,
+            ["DATABASE_URL", "GOOGLE_MAPS_API_KEY"],
+            "{value}"
+        );
+    }
+    for value in [json!(""), json!(true), json!({"DATABASE_URL": true})] {
+        assert!(with(PASS_ENV, value.clone()).pass_env.is_empty(), "{value}");
+    }
+    assert!(Settings::default().pass_env.is_empty());
+}
+
+#[test]
 fn a_writable_folder_that_holds_the_home_protects_nothing_and_is_left_out() {
     // The disk's root (`/`, or the home's drive) and the home itself.
     let home = std::env::home_dir();
