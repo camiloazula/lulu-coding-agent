@@ -58,7 +58,16 @@ guards find safe and asks about a risky one, and uses a classifier only for a
 tool no guard reads, falling back to asking you. Bypass never asks: it runs a
 command unless the shell guard finds a kind that wipes a disk, stops the
 system, deletes, changes system settings, sends a secret off the machine, drops
-data or destroys deployed resources, which it refuses.
+data or destroys deployed resources, which it refuses. These refusals catch a
+model's mistake, not a line written to get past them. The guard reads what a
+line shows. It does not read an encoded or downloaded script, a script file the
+line runs (a project's own scripts for `npm`, `just` and the like are read), a
+command run over `ssh`, a script a container runs, what a `curl` request
+changes at a web API, or a token variable sent with one; those run in bypass.
+On macOS and Linux the sandbox, as you have set it, still limits what a script
+run here writes and which credentials it reads, but not what happens over
+`ssh`, in a container or at a web service; on Windows nothing limits any of
+them.
 
 On WSL the guards also name the Windows drives' mount (`/mnt`, and each root
 `/etc/wsl.conf` sets), so `cat /mnt/c/Users/me/.ssh/id_rsa` is a read of a key
