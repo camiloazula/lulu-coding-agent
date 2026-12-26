@@ -124,15 +124,22 @@ pub const KEYS_NOTE: &str = "Where provider keys are kept; saved to your own con
      at the next start. LULU_KEYRING, when set to keyring, memory or unavailable, wins for \
      that run.";
 
-/// What the sandbox group says under its rows while `sandbox` is off: the four
-/// settings below the switch are saved and kept, and change nothing until it
-/// is on ([`SecurityRow::dormant`]).
+/// What the sandbox group says under its rows while `sandbox` is off: the
+/// settings that need it ([`waits_for_sandbox`]) are saved and kept, and change
+/// nothing until it is on ([`SecurityRow::dormant`]).
 pub const DORMANT_NOTE: &str = "Applies when Sandbox is on.";
 
 /// What a row that is [dormant](SecurityRow::dormant) says after its value where there
 /// is no dimming to say it (an editor's Markdown, `/sandbox network off`'s
 /// reply).
 pub const DORMANT_SUFFIX: &str = "(applies when Sandbox is on)";
+
+/// Whether the setting `key` changes nothing while `sandbox` is off: every one
+/// under the switch but `sandbox_secrets`, which keeps secret variables from a
+/// command with a sandbox or without.
+pub(crate) fn waits_for_sandbox(key: &str) -> bool {
+    !matches!(key, keys::SANDBOX | keys::SECRETS)
+}
 
 /// What a frontend says when a dormant row is changed: it is not, because the
 /// value would have no effect to see. Turning Sandbox on restores the rows as
@@ -240,8 +247,8 @@ pub struct SecurityRow {
     pub description: String,
     pub kind: SecurityRowKind,
     /// The row's value is saved and kept, and has no effect now: the sandbox's
-    /// network, credentials, signals and writable settings while `sandbox`
-    /// is off, on a platform that has a sandbox. A frontend draws it dimmed and
+    /// network, signals and writable settings while `sandbox` is off, on a
+    /// platform that has a sandbox. A frontend draws it dimmed and
     /// does not change it ([`TURN_ON_FIRST`]); turning Sandbox on gives its
     /// saved value back. Never set on a platform without a sandbox, where
     /// the rows are not listed.
@@ -336,8 +343,8 @@ fn sandbox_group_with(
             settings.status_words(&support, signals_scoped)
         )
     };
-    // With the switch off no sandbox is applied, so the other four settings
-    // change nothing; their saved values are kept for when it is on again.
+    // With the switch off no sandbox is applied, so the settings that need
+    // one change nothing; their saved values are kept for when it is on again.
     let off = PLATFORM_HAS_SANDBOX && !settings.enabled;
     let mut rows: Vec<SecurityRow> = nodes
         .and_then(|nodes| capability_rows::find_capability(nodes, keys::CAPABILITY))
@@ -347,7 +354,7 @@ fn sandbox_group_with(
         .filter(|field| SANDBOX_KEYS.contains(&field.key))
         .map(|field| SecurityRow {
             description: keys::description(field.key).to_string(),
-            dormant: off && field.key != keys::SANDBOX,
+            dormant: off && waits_for_sandbox(field.key),
             id: field.id,
             label: field.label,
             kind: SecurityRowKind::Setting(field.kind),
