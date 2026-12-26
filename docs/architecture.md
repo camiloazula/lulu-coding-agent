@@ -453,7 +453,9 @@ rules are in [GUIDELINES.md](../GUIDELINES.md#errors).
 **Redaction** is `sdk/redaction`, applied where a request is serialized, not in
 a hook. The secret shapes are the secrets guard's; `sdk/redaction` adds only a
 few wider ones (`supplements.rs`), since a scrub may over-redact where a gate
-must not over-ask. `capability-redaction` is config and `after_tool`.
+must not over-ask, and takes off the line numbers, file names and diff signs a
+tool puts before the lines of a private key, so the guard can read it
+(`prefixed_keys.rs`). `capability-redaction` is config and `after_tool`.
 The JSON documents a text begins with are scrubbed string by string, and
 `edit` and `write` refuse to leave a file with more of a mark (`[redacted:…]`)
 than it holds.

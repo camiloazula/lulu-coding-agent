@@ -108,6 +108,13 @@ mod tests {
             "{shown}"
         );
         assert!(shown.ends_with("after\n"), "{shown}");
+        // As `cat -n` numbers it, a line at a time: held, then masked whole.
+        let mut scrub = ProgressScrub::default();
+        let body = "Zm9yZ2VkS2V5".repeat(6);
+        assert_eq!(scrub.push("     1\t-----BEGIN RSA PRIVATE KEY-----\n"), "");
+        assert_eq!(scrub.push(&format!("     2\t{body}\n")), "");
+        let shown = scrub.push("     3\t-----END RSA PRIVATE KEY-----\n");
+        assert_eq!(shown, "     1\t[redacted:private_key]\n");
         // A block that never closes is never shown.
         let mut scrub = ProgressScrub::default();
         scrub.push("-----BEGIN RSA PRIVATE KEY-----\nsecretbytes\n");
