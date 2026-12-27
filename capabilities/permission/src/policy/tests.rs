@@ -158,6 +158,18 @@ fn auto_and_bypass_ignore_the_effect() {
     }
 }
 
+/// This machine's folders say nothing of the other one, so only a delete
+/// below `/tmp` there is clear.
+#[test]
+fn a_delete_on_another_machine_asks_in_auto() {
+    for line in ["ssh prod 'rm -rf /srv/app'", "echo 'rm -rf ~' | ssh prod"] {
+        assert_eq!(stance_of(Mode::Auto, line, None), Stance::Ask, "{line}");
+    }
+    for line in ["ssh prod uptime", "ssh prod rm -f /tmp/app.tgz"] {
+        assert_eq!(stance_of(Mode::Auto, line, None), Stance::Run, "{line}");
+    }
+}
+
 /// A line that reads a key has the guard's `read_secret` finding: it asks
 /// in `Auto` too, where a safe line runs, and runs in `Bypass`. The
 /// workspace's own `.env` is no key.
