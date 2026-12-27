@@ -67,6 +67,12 @@
 //!
 //! Use `127.0.0.1`, not `localhost`: `localhost` may resolve to `::1`
 //! first, and a server bound to `127.0.0.1` does not answer there.
+//!
+//! A 403 that says `Invalid Host header` is `MLflow`'s own host check: by
+//! default it answers to localhost and private addresses, and refuses most
+//! other names. A lulu that reaches it by one (from a container, say) needs
+//! that name, with its port, in the server's list: `--allowed-hosts
+//! "host.docker.internal:5001,localhost:*"`.
 
 mod daily_appender;
 mod error;
