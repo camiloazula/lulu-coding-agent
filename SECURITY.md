@@ -62,8 +62,11 @@ data or destroys deployed resources, which it refuses. These refusals catch a
 model's mistake, not a line written to get past them. The guard reads what a
 line shows. It does not read an encoded or downloaded script, a script file the
 line runs (a project's own scripts for `npm`, `just` and the like are read), a
-command run over `ssh`, a script a container runs, what a `curl` request
-changes at a web API, or a token variable sent with one; those run in bypass.
+script a container runs, what a `curl` request changes at a web API, or a token
+variable sent with one; those run in bypass. Of what a line runs on another
+machine over `ssh` it reads the deletes: auto asks about one that is not below
+`/tmp` there, and bypass refuses it. A stop of that system, or a move of its
+files, has no finding and runs in both modes.
 On macOS and Linux the sandbox, as you have set it, still limits what a script
 run here writes and which credentials it reads, but not what happens over
 `ssh`, in a container or at a web service; on Windows nothing limits any of

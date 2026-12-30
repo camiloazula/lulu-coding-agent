@@ -360,13 +360,13 @@ Linux and x86_64 Windows), a superset of what any one build links. Written by
 | memmap2 | 0.9.11 | MIT OR Apache-2.0 |
 | memoffset | 0.9.1 | MIT |
 | metal | 0.33.0 | MIT OR Apache-2.0 |
-| milo-guards | 0.4.3 | MIT OR Apache-2.0 |
-| milo-guards-code | 0.4.3 | MIT OR Apache-2.0 |
-| milo-guards-core | 0.4.3 | MIT OR Apache-2.0 |
-| milo-guards-file | 0.4.3 | MIT OR Apache-2.0 |
-| milo-guards-secrets | 0.4.3 | MIT OR Apache-2.0 |
-| milo-guards-shell | 0.4.3 | MIT OR Apache-2.0 |
-| milo-guards-url | 0.4.3 | MIT OR Apache-2.0 |
+| milo-guards | 0.4.4 | MIT OR Apache-2.0 |
+| milo-guards-code | 0.4.4 | MIT OR Apache-2.0 |
+| milo-guards-core | 0.4.4 | MIT OR Apache-2.0 |
+| milo-guards-file | 0.4.4 | MIT OR Apache-2.0 |
+| milo-guards-secrets | 0.4.4 | MIT OR Apache-2.0 |
+| milo-guards-shell | 0.4.4 | MIT OR Apache-2.0 |
+| milo-guards-url | 0.4.4 | MIT OR Apache-2.0 |
 | mime | 0.3.17 | MIT OR Apache-2.0 |
 | mime_guess | 2.0.5 | MIT |
 | miniz_oxide | 0.8.9 | MIT OR Zlib OR Apache-2.0 |
@@ -11660,13 +11660,13 @@ Used by:
 - mac-notification-sys 0.6.15
 - mac 0.1.1
 - malloc_buf 0.0.6
-- milo-guards-code 0.4.3
-- milo-guards-core 0.4.3
-- milo-guards-file 0.4.3
-- milo-guards-secrets 0.4.3
-- milo-guards-shell 0.4.3
-- milo-guards-url 0.4.3
-- milo-guards 0.4.3
+- milo-guards-code 0.4.4
+- milo-guards-core 0.4.4
+- milo-guards-file 0.4.4
+- milo-guards-secrets 0.4.4
+- milo-guards-shell 0.4.4
+- milo-guards-url 0.4.4
+- milo-guards 0.4.4
 - objc-sys 0.3.5
 - objc2-app-kit 0.2.2
 - objc2-app-kit 0.3.2
