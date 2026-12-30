@@ -4,11 +4,12 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use milo_guards::shell::Shell;
 use milo_guards::Paths;
 
-use super::super::{read, unplaced, Place, RunnerTarget, Text};
+use super::super::{read, unknown_value, unplaced, Place, RunnerTarget, Text};
 use super::lines::{first_string, is_name, literal};
-use super::{place_in_file, Attrs, Body, Justfile, Param, Recipe, Value, MAX_FILES};
+use super::{enabled, place_in_file, Attrs, Body, Justfile, Param, Recipe, Value, MAX_FILES};
 
 /// The justfile at `path` and its imports. `Ok(None)` when it is not there
 /// or not text; `Err` with a finding when one is too large to read.
@@ -50,16 +51,31 @@ pub(super) fn load(path: &Path, paths: &Paths) -> Result<Option<Justfile>, Runne
                 .drain(..)
                 .map(|import| (target.clone(), import)),
         );
-        main.recipes.append(&mut imported.recipes);
-        for (name, recipe) in imported.aliases {
-            main.aliases.entry(name).or_insert(recipe);
-        }
-        for (name, value) in imported.vars {
-            main.vars.entry(name).or_insert(value);
-        }
-        main.mods.extend(imported.mods);
+        add_import(&mut main, imported);
     }
     Ok(Some(main))
+}
+
+/// `imported` as a part of `main`: just reads them as one module, so a setting
+/// of either holds for every recipe. It refuses a setting both of them set,
+/// and then it does not matter which one is kept.
+fn add_import(main: &mut Justfile, mut imported: Justfile) {
+    main.recipes.append(&mut imported.recipes);
+    for (name, recipe) in imported.aliases {
+        main.aliases.entry(name).or_insert(recipe);
+    }
+    for (name, value) in imported.vars {
+        main.vars.entry(name).or_insert(value);
+    }
+    main.mods.extend(imported.mods);
+    main.shell = main.shell.take().or(imported.shell);
+    main.windows_shell = main.windows_shell.take().or(imported.windows_shell);
+    main.windows_powershell |= imported.windows_powershell;
+    main.script_interpreter = main
+        .script_interpreter
+        .take()
+        .or(imported.script_interpreter);
+    main.working_directory = main.working_directory.take().or(imported.working_directory);
 }
 
 fn canonical(path: &Path) -> PathBuf {
@@ -113,7 +129,10 @@ fn parse(text: &str) -> Justfile {
         let rest = rest.trim();
         match first {
             "set" => {
-                setting(rest, &mut file);
+                // `[windows] set …` sets nothing elsewhere.
+                if enabled(&taken) {
+                    setting(rest, &mut file);
+                }
                 continue;
             }
             "alias" => {
@@ -124,7 +143,10 @@ fn parse(text: &str) -> Justfile {
                 continue;
             }
             "import" | "import?" => {
-                file.imports.extend(literal(rest));
+                // One for another system brings in no recipe and no setting.
+                if enabled(&taken) {
+                    file.imports.extend(literal(rest));
+                }
                 continue;
             }
             "mod" | "mod?" => {
@@ -170,10 +192,43 @@ fn setting(rest: &str, file: &mut Justfile) {
         "shell" => file.shell = first_string(value),
         "windows-shell" => file.windows_shell = first_string(value),
         "windows-powershell" => file.windows_powershell = value == "true",
-        "script-interpreter" => file.script_interpreter = first_string(value),
+        "script-interpreter" => file.script_interpreter = Some(list_items(value)),
         "working-directory" => file.working_directory = literal(value),
         _ => {}
     }
+}
+
+/// The items of a `['a', b]` list as written. A list not closed on its line is
+/// one item, which no value is read from.
+fn list_items(value: &str) -> Vec<String> {
+    let whole = || vec![value.to_string()];
+    let Some(inner) = value.strip_prefix('[') else {
+        return whole();
+    };
+    match split_outside(inner, ']').as_slice() {
+        [items, _, ..] => split_outside(items, ',')
+            .into_iter()
+            .map(str::trim)
+            .filter(|item| !item.is_empty())
+            .map(str::to_string)
+            .collect(),
+        _ => whole(),
+    }
+}
+
+/// The words of `[script('a', 'b')]` or `[script: 'a']`, none for a bare
+/// `[script]`. One that is not a plain string is a value lulu does not read.
+fn script_words(item: &str) -> Vec<String> {
+    let Some((_, rest)) = item.split_once(['(', ':']) else {
+        return Vec::new();
+    };
+    let rest = rest.trim();
+    split_outside(rest.strip_suffix(')').unwrap_or(rest), ',')
+        .into_iter()
+        .map(str::trim)
+        .filter(|word| !word.is_empty())
+        .map(|word| literal(word).unwrap_or_else(|| unknown_value(Shell::Cmd).to_string()))
+        .collect()
 }
 
 /// The attributes of an `[a, b('x')]` line, added to `attrs`.
@@ -192,7 +247,7 @@ fn read_attrs(line: &str, attrs: &mut Attrs) {
             match name.as_str() {
                 "no-cd" => attrs.no_cd = true,
                 "working-directory" => attrs.working_directory = arg,
-                "script" => attrs.script = Body::Marked(arg),
+                "script" => attrs.script = Body::Marked(script_words(item)),
                 "default" => attrs.default = true,
                 "linux" | "macos" | "unix" | "windows" | "openbsd" | "freebsd" | "netbsd"
                 | "dragonfly" | "android" | "ios" => attrs.os.push(name),

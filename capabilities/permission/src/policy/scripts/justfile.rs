@@ -5,15 +5,19 @@
 //! Each line of a recipe's body is a line of its own, run by the justfile's
 //! shell (`sh` unless `set shell` says otherwise) from the justfile's folder.
 //! A recipe whose body starts with `#!`, or that is marked `[script]`, is one
-//! script: read as a shell when its interpreter is one, as inline code
-//! (`python3 -c`, `node -e`, `ruby -e`, `perl -e`) when it is Python,
-//! JavaScript, Ruby or Perl, and left trusted otherwise.
+//! script. Its interpreter is the program its words run, through `env` as
+//! `env` reads them (`interpreter`): a script for a shell is read as that
+//! shell, one in Python, JavaScript, Ruby or Perl as inline code (`python3
+//! -c`, `node -e`, `deno eval`, `ruby -e`, `perl -e`), and any other is left
+//! trusted. An interpreter that cannot be told (a value only known when it
+//! runs, an `env` option lulu does not know) is unknown.
 //!
 //! A `{{…}}` takes the value of a recipe's argument given on the line, of a
 //! parameter's default, or of a plain string assigned at the top
 //! (`target := "dist"`); anything else (a function, a backtick, a
 //! concatenation) is a value only known when it runs. Aliases and literal
-//! `import`s are followed; a module's recipes (`mod`) are not read.
+//! `import`s are followed, an import's settings holding for every recipe; a
+//! module's recipes (`mod`) are not read.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -23,6 +27,7 @@ use milo_guards::Paths;
 
 use super::{find_up, known, place, program_key, unplaced, Place, RunnerTarget, ScriptLine};
 
+mod interpreter;
 mod lines;
 mod load;
 
@@ -102,7 +107,7 @@ struct Param {
 struct Attrs {
     no_cd: bool,
     working_directory: Option<String>,
-    /// `[script]`, with its interpreter when it names one.
+    /// Whether it is `[script]`.
     script: Body,
     default: bool,
     /// The systems it is for (`[macos]`, `[unix]`); empty for every one.
@@ -115,8 +120,8 @@ enum Body {
     /// Each line of its body is a line of the shell, unless it starts `#!`.
     #[default]
     Lines,
-    /// `[script]`, with its interpreter when it names one.
-    Marked(Option<String>),
+    /// `[script]`, with the words of the interpreter it names, if any.
+    Marked(Vec<String>),
 }
 
 #[derive(Debug)]
@@ -138,7 +143,8 @@ struct Justfile {
     shell: Option<String>,
     windows_shell: Option<String>,
     windows_powershell: bool,
-    script_interpreter: Option<String>,
+    /// The items of `set script-interpreter`, each an expression as written.
+    script_interpreter: Option<Vec<String>>,
     working_directory: Option<String>,
     imports: Vec<String>,
 }
