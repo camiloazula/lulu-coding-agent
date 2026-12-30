@@ -6,7 +6,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use capabilities_core::program_path::no_window;
 use capabilities_core::CodeIntelligence;
 pub use capabilities_core::StatusRow;
 use capabilities_core::{shell_program, ShellProgramError};
@@ -561,13 +560,8 @@ fn default_endpoint(protocol: BackendProtocol) -> String {
 /// root without hand-walking `.git` internals.
 fn git_status(dir: &Path) -> Option<(String, bool)> {
     let git = |args: &[&str]| {
-        let mut command = std::process::Command::new("git");
-        command
-            .current_dir(dir)
-            .args(["-c", "core.fsmonitor=false"])
-            .args(args);
-        no_window(&mut command);
-        command.output().ok().filter(|out| out.status.success())
+        let output = crate::git::command(dir, args).output();
+        output.ok().filter(|out| out.status.success())
     };
     let branch = git(&["branch", "--show-current"])?;
     let branch = String::from_utf8(branch.stdout).ok()?;

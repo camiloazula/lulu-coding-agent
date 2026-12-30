@@ -2,6 +2,8 @@ use std::process::Command;
 
 use super::*;
 
+mod hooks;
+
 /// `git` in `dir`, as a test of a repository needs it: a committer, no signing.
 fn sh(dir: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
@@ -15,6 +17,8 @@ fn sh(dir: &Path, args: &[&str]) -> String {
             "commit.gpgsign=false",
         ])
         .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .unwrap();
     assert!(
@@ -29,6 +33,7 @@ fn sh(dir: &Path, args: &[&str]) -> String {
 fn repository() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     sh(dir.path(), &["init", "-q", "-b", "main"]);
+    sh(dir.path(), &["config", "core.autocrlf", "false"]);
     std::fs::write(dir.path().join("a.txt"), "one\n").unwrap();
     sh(dir.path(), &["add", "a.txt"]);
     sh(dir.path(), &["commit", "-q", "-m", "one"]);
