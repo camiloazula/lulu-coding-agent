@@ -3,13 +3,14 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use milo_guards::shell::Shell;
-use milo_guards::Paths;
+use milo_guards::shell::{Rule, Shell, UnitExplanation};
+use milo_guards::{Finding, Paths};
 
 use super::super::{
     quote, unknown_value, unplaced, Place, RunnerTarget, ScriptLine, UNKNOWN_VALUE,
 };
 use super::interpreter::{from_shebang, from_words, reading, Interpreter, Reading};
+use super::launch::Launch;
 use super::{place_in_file, Body, Context, Recipe, Value};
 
 /// The scripts `recipe`'s body runs.
@@ -103,7 +104,9 @@ struct Whole<'a> {
     body: &'a [String],
 }
 
-/// What one script runs, read as its interpreter reads it.
+/// What one script runs, read as its interpreter reads it. Where the shell
+/// guard must say what the interpreter's words start, that is left to when the
+/// script is run, so that the guard is asked only within the caller's limits.
 fn whole_script(
     whole: Whole<'_>,
     paths: &Paths,
@@ -115,27 +118,135 @@ fn whole_script(
         interpreter,
         body,
     } = whole;
-    let (program, folders) = match interpreter {
-        Interpreter::Program { program, folders } => (program, folders),
+    let (program, words, folders) = match interpreter {
+        Interpreter::Program {
+            program,
+            words,
+            folders,
+        } => (program, words, folders),
         Interpreter::Nothing => return Vec::new(),
-        Interpreter::Untold => {
-            return vec![cannot_read(format!(
-                "{label} runs with an interpreter lulu cannot tell"
-            ))];
+        Interpreter::Untold => return vec![untold(&label)],
+    };
+    let env_folder = moved(cwd.clone(), &folders, &label, paths);
+    let body = body.join("\n");
+    // A program lulu reads, given no words, has nothing to look through.
+    if let Some(reading) = reading(&program).filter(|_| words.is_empty()) {
+        return vec![match env_folder {
+            Ok(cwd) => script_of(reading, label, cwd, &body, value),
+            Err(run) => run,
+        }];
+    }
+    vec![RunnerTarget::Recipe(Box::new(ScriptRecipe {
+        values: named_values(&body, value),
+        env_folder: env_folder.map_err(Box::new),
+        label,
+        cwd,
+        program,
+        words,
+        body,
+    }))]
+}
+
+/// A script whose interpreter's words the shell guard has yet to read.
+pub(in super::super) struct ScriptRecipe {
+    pub(in super::super) label: String,
+    /// The folder just runs it from, before `env` moves.
+    cwd: PathBuf,
+    /// The folder after each `env -C`, or why it cannot be told.
+    env_folder: Result<PathBuf, Box<RunnerTarget>>,
+    program: String,
+    words: Vec<Option<String>>,
+    body: String,
+    /// The value of each name the body's `{{…}}` give.
+    values: HashMap<String, Value>,
+}
+
+/// What starting a [`ScriptRecipe`] comes to.
+pub(in super::super) struct Started {
+    /// What the interpreter's words do on their own.
+    pub(in super::super) found: Vec<Finding<Rule>>,
+    /// The programs those words run, followed as a line's are.
+    pub(in super::super) units: Vec<UnitExplanation>,
+    /// The paths those programs are read with.
+    pub(in super::super) here: Paths,
+    /// The script, as each program that may read it does.
+    pub(in super::super) scripts: Vec<RunnerTarget>,
+}
+
+impl ScriptRecipe {
+    /// Asks the shell guard what the interpreter's words start.
+    pub(in super::super) fn start(self, paths: &Paths) -> Started {
+        let Self {
+            label,
+            cwd,
+            env_folder,
+            program,
+            words,
+            body,
+            values,
+        } = self;
+        let from = env_folder.as_deref().unwrap_or(&cwd);
+        let launch = Launch::of(&program, words, &cwd, from, paths);
+        let cwd = match env_folder {
+            Ok(cwd) => cwd,
+            // A language lulu does not read is trusted, whatever its folder.
+            Err(run) => {
+                let scripts = (!launch.is_quiet()).then_some(*run).into_iter().collect();
+                return Started {
+                    found: Vec::new(),
+                    units: Vec::new(),
+                    here: launch.here,
+                    scripts,
+                };
+            }
+        };
+        let value = |name: &str| values.get(name).cloned().unwrap_or(Value::Unknown);
+        let mut scripts: Vec<_> = launch
+            .readers
+            .into_iter()
+            .map(
+                |(reading, folder)| match moved(cwd.clone(), folder.as_slice(), &label, paths) {
+                    Ok(cwd) => script_of(reading, label.clone(), cwd, &body, &value),
+                    Err(run) => run,
+                },
+            )
+            .collect();
+        if launch.untold {
+            scripts.push(untold(&label));
         }
-    };
-    let Some(reading) = reading(&program) else {
-        return Vec::new();
-    };
-    let cwd = match moved(cwd, &folders, &label, paths) {
-        Ok(cwd) => cwd,
-        Err(run) => return vec![run],
-    };
-    let text = body.join("\n");
+        Started {
+            found: launch.found,
+            units: launch.units,
+            here: launch.here,
+            scripts,
+        }
+    }
+}
+
+/// The value of each name a `{{…}}` of `text` may give, kept for when the
+/// recipe it came from is gone.
+fn named_values(text: &str, value: &impl Fn(&str) -> Value) -> HashMap<String, Value> {
+    text.split("{{")
+        .skip(1)
+        .filter_map(|after| after.split_once("}}"))
+        .map(|(expression, _)| expression.trim())
+        .filter(|name| is_name(name))
+        .map(|name| (name.to_string(), value(name)))
+        .collect()
+}
+
+/// The script `text` as a line the gate judges.
+fn script_of(
+    reading: Reading,
+    label: String,
+    cwd: PathBuf,
+    text: &str,
+    value: &impl Fn(&str) -> Value,
+) -> RunnerTarget {
     let script = match reading {
         Reading::Shell(shell) => ScriptLine {
             label,
-            line: interpolate(&text, value, shell),
+            line: interpolate(text, value, shell),
             shell,
             cwd,
         },
@@ -143,11 +254,11 @@ fn whole_script(
             // A value only known when it runs lands inside the code, where
             // the code reader would take a stand-in for it as a plain file
             // name. So the code is not read: it is unknown.
-            let code = splice(&text, value);
+            let code = splice(text, value);
             if code.contains(unknown_value(Shell::Cmd)) {
-                return vec![cannot_read(format!(
+                return cannot_read(format!(
                     "{label} runs code with a value only known when it runs"
-                ))];
+                ));
             }
             // `deno eval` takes a word that starts with a dash as an option.
             let code = if program == "deno" {
@@ -163,10 +274,14 @@ fn whole_script(
             }
         }
     };
-    vec![RunnerTarget::Script(script)]
+    RunnerTarget::Script(script)
 }
 
-/// `cwd` after each `env -C` of the interpreter.
+fn untold(label: &str) -> RunnerTarget {
+    cannot_read(format!("{label} runs with an interpreter lulu cannot tell"))
+}
+
+/// `cwd` after moving into each of `folders` in turn (`env -C`, `sudo -D`).
 fn moved(
     mut cwd: PathBuf,
     folders: &[String],

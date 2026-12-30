@@ -18,11 +18,14 @@
 //! not in the justfile), leaves the line as the guard judged it. A file too
 //! large to read whole is [`Rule::Unknown`]: its runner would still run it.
 
+use std::collections::HashSet;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use capabilities_core::guard_paths::{bash_path_on_windows, BashPathOnWindows};
-use milo_guards::shell::{explain, judge as judge_line, ArgExplanation, ArgKind, Rule, Shell};
+use milo_guards::shell::{
+    explain, judge as judge_line, ArgExplanation, ArgKind, Rule, Shell, UnitExplanation,
+};
 use milo_guards::{Finding, Paths};
 
 mod justfile;
@@ -33,8 +36,9 @@ mod package;
 const MAX_DEPTH: usize = 4;
 
 /// How many script lines one call may judge, every level together. A justfile
-/// recipe is one line per line of its body, and a name only known when the
-/// line runs judges every script; past this the rest is [`Rule::Unknown`].
+/// recipe is one line per line of its body, an interpreter the guard is asked
+/// about is one more, and a name only known when the line runs judges every
+/// script; past this the rest is [`Rule::Unknown`].
 const MAX_SCRIPTS: usize = 256;
 
 /// The largest `package.json` or justfile read. A larger one is
@@ -63,6 +67,8 @@ enum Place {
 enum RunnerTarget {
     /// A script line, judged as a line of its own.
     Script(ScriptLine),
+    /// A script whose interpreter the guard is still to be asked about.
+    Recipe(Box<justfile::ScriptRecipe>),
     /// Something lulu cannot read, which is a finding of its own.
     Unknown {
         reason: String,
@@ -94,7 +100,7 @@ pub(super) fn findings(command: &str, shell: Shell, paths: &Paths) -> Vec<Findin
 #[derive(Default)]
 struct Walk {
     found: Vec<Finding<Rule>>,
-    /// How many script lines were judged.
+    /// How many script lines and interpreters were judged.
     judged: usize,
     /// Whether the [`MAX_SCRIPTS`] finding is in `found`.
     capped: bool,
@@ -102,7 +108,12 @@ struct Walk {
 
 impl Walk {
     fn line(&mut self, command: &str, shell: Shell, paths: &Paths, depth: usize) {
-        for unit in explain(command, shell, paths).units {
+        self.units(explain(command, shell, paths).units, paths, depth);
+    }
+
+    /// Follows the runners among the `units` of a line.
+    fn units(&mut self, units: Vec<UnitExplanation>, paths: &Paths, depth: usize) {
+        for unit in units {
             // A folder only known when the line runs (`cd $X && npm test`)
             // names no file to read: the guard's verdict stands.
             let here = Place::At(paths.cwd.clone());
@@ -127,22 +138,32 @@ impl Walk {
     }
 
     fn run(&mut self, run: RunnerTarget, paths: &Paths, depth: usize) {
-        let script = match run {
-            RunnerTarget::Script(script) => script,
+        match run {
+            RunnerTarget::Script(script) => {
+                if self.counts(&script.label, depth) {
+                    self.script(script, paths, depth);
+                }
+            }
+            RunnerTarget::Recipe(recipe) => {
+                if self.counts(&recipe.label, depth) {
+                    self.recipe(*recipe, paths, depth);
+                }
+            }
             RunnerTarget::Unknown { reason, target } => {
                 self.found.push(unknown(reason, target));
-                return;
             }
-        };
+        }
+    }
+
+    /// Whether the guard may be asked about one more thing of `label`, `depth`
+    /// runners down. Past a limit, the finding says so.
+    fn counts(&mut self, label: &str, depth: usize) -> bool {
         if depth == MAX_DEPTH {
             self.found.push(unknown(
-                format!(
-                    "{} runs scripts nested deeper than lulu reads",
-                    script.label
-                ),
+                format!("{label} runs scripts nested deeper than lulu reads"),
                 None,
             ));
-            return;
+            return false;
         }
         if self.judged == MAX_SCRIPTS {
             if !self.capped {
@@ -152,23 +173,50 @@ impl Walk {
                     None,
                 ));
             }
-            return;
+            return false;
         }
         self.judged += 1;
+        true
+    }
+
+    fn script(&mut self, script: ScriptLine, paths: &Paths, depth: usize) {
         let mut here = paths.clone();
         here.cwd = dunce::canonicalize(&script.cwd).unwrap_or(script.cwd);
-        for finding in judge_line(&script.line, script.shell, &here)
+        let found = judge_line(&script.line, script.shell, &here)
             .findings()
-            .to_vec()
-        {
+            .to_vec();
+        self.add(&script.label, found);
+        self.line(&script.line, script.shell, &here, depth + 1);
+    }
+
+    fn recipe(&mut self, recipe: justfile::ScriptRecipe, paths: &Paths, depth: usize) {
+        let start = self.found.len();
+        let label = recipe.label.clone();
+        let started = recipe.start(paths);
+        self.add(&label, started.found);
+        self.units(started.units, &started.here, depth + 1);
+        for script in started.scripts {
+            self.run(script, paths, depth);
+        }
+        // Two readings of one interpreter can find the same thing.
+        let mut seen = HashSet::new();
+        for finding in self.found.split_off(start) {
+            if seen.insert(finding.clone()) {
+                self.found.push(finding);
+            }
+        }
+    }
+
+    /// Adds what was found in `label`, named.
+    fn add(&mut self, label: &str, found: Vec<Finding<Rule>>) {
+        for finding in found {
             self.found.push(Finding {
                 rule: finding.rule,
-                reason: format!("{} {}", script.label, finding.reason),
+                reason: format!("{label} {}", finding.reason),
                 target: finding.target,
                 instead: finding.instead,
             });
         }
-        self.line(&script.line, script.shell, &here, depth + 1);
     }
 }
 

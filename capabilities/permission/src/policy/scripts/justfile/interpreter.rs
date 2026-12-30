@@ -1,6 +1,8 @@
-//! Which program runs a `#!` or `[script]` recipe, and from which folders:
-//! its words, read as `env` reads its own command line when the program is
-//! `env`. And how lulu reads a script in that program's language.
+//! Which program a `#!` or `[script]` recipe names, with the words after it,
+//! and from which folders: its words, read as `env` reads its own command line
+//! when the program is `env`. What a program other than `env` starts with
+//! those words is `launch`'s. And how lulu reads a script in a program's
+//! language.
 //!
 //! A word holding a value only known when it runs, a `{{…}}` or a `${NAME}`
 //! of an `env -S` string, holds [`unknown_value`] of [`Shell::Cmd`], and the
@@ -70,9 +72,12 @@ struct Untold;
 
 /// The program that runs a script.
 pub(super) enum Interpreter {
-    /// `program`, started after moving into each of `folders` in turn.
+    /// `program` and the `words` after it, started after moving into each of
+    /// `folders` in turn.
     Program {
         program: String,
+        /// `None` is a word that may be no word at all.
+        words: Vec<Option<String>>,
         folders: Vec<String>,
     },
     /// No program is named, so nothing runs.
@@ -130,6 +135,7 @@ fn resolve(words: VecDeque<Option<String>>, split_string: SplitString) -> Interp
         if program_key(&program) != "env" {
             return Interpreter::Program {
                 program,
+                words: env.words.into(),
                 folders: env.folders,
             };
         }

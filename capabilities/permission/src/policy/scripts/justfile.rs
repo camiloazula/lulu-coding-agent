@@ -6,11 +6,14 @@
 //! shell (`sh` unless `set shell` says otherwise) from the justfile's folder.
 //! A recipe whose body starts with `#!`, or that is marked `[script]`, is one
 //! script. Its interpreter is the program its words run, through `env` as
-//! `env` reads them (`interpreter`): a script for a shell is read as that
-//! shell, one in Python, JavaScript, Ruby or Perl as inline code (`python3
-//! -c`, `node -e`, `deno eval`, `ruby -e`, `perl -e`), and any other is left
-//! trusted. An interpreter that cannot be told (a value only known when it
-//! runs, an `env` option lulu does not know) is unknown.
+//! `env` reads them (`interpreter`) and through the wrappers the shell guard
+//! looks through, `sudo` or `uv run` among them (`launch`): a script for a
+//! shell is read as that shell, one in Python, JavaScript, Ruby or Perl as
+//! inline code (`python3 -c`, `node -e`, `deno eval`, `ruby -e`, `perl -e`),
+//! and any other is left trusted. An interpreter that cannot be told (a value
+//! only known when it runs, an `env` option lulu does not know) is unknown.
+//! What those words do on their own (`sudo`, `bash -c 'rm -rf ~'`) is found
+//! as for a line.
 //!
 //! A `{{…}}` takes the value of a recipe's argument given on the line, of a
 //! parameter's default, or of a plain string assigned at the top
@@ -28,10 +31,12 @@ use milo_guards::Paths;
 use super::{find_up, known, place, program_key, unplaced, Place, RunnerTarget, ScriptLine};
 
 mod interpreter;
+mod launch;
 mod lines;
 mod load;
 
 use lines::lines_of;
+pub(super) use lines::ScriptRecipe;
 use load::load;
 
 /// The names `just` looks for, in each folder up from where it runs.
