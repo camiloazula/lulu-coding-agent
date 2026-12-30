@@ -614,11 +614,17 @@ fn an_ordinary_interpreter_stays_clean() {
 
 #[test]
 fn every_reading_of_a_wrappers_line_is_judged() {
-    // uv stays in the caller's folder, whatever project it is given.
-    each_shell_deletes(&[split_shebang(
+    // uv stays in the caller's folder, whatever project it is given: the home
+    // directory is as many folders up as the workspace is deep, and no more.
+    let workspace = workspace(&[]);
+    let root = dunce::canonicalize(workspace.path()).expect("the workspace");
+    let up = "../".repeat(root.components().count() - 1);
+    let justfile = split_shebang(
         "uv run --project tools bash",
-        "rm -rf ../../home/me",
-    )]);
+        &format!("rm -rf {up}home/me"),
+    );
+    std::fs::write(root.join("justfile"), justfile).expect("the justfile");
+    assert_eq!(found(&root, "just r"), deletes_home("the recipe \"r\""));
     for words in [
         "yarn exec bash",
         "uv run --foo lua bash",
