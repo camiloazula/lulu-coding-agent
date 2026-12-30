@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use capabilities_core::program_path::no_window;
 use capabilities_core::SessionMemory;
 
 use super::{
@@ -32,23 +31,6 @@ fn git_ok(dir: &Path, args: &[&str]) -> Result<bool, WorktreeRefusal> {
     Ok(run(dir, args)?.status.success())
 }
 
-/// `git args` to run in `dir`.
-fn command(dir: &Path, args: &[&str]) -> Command {
-    let mut command = Command::new("git");
-    command
-        .current_dir(dir)
-        // A read that refreshes the index (`git status`) does not take the
-        // repository's lock, so it never makes the person's own git wait.
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        // lulu runs git on its own (the app's git state, every 20 s); a
-        // repository's `core.fsmonitor` is a program, and lulu runs none of
-        // a repository's programs.
-        .args(["-c", "core.fsmonitor=false"])
-        .args(args);
-    no_window(&mut command);
-    command
-}
-
 /// `current_dir` on a folder that is gone fails like a missing program does.
 fn require_folder(dir: &Path) -> Result<(), WorktreeRefusal> {
     if dir.is_dir() {
@@ -70,7 +52,7 @@ fn spawn_refusal(error: &std::io::Error) -> WorktreeRefusal {
 
 fn run(dir: &Path, args: &[&str]) -> Result<Output, WorktreeRefusal> {
     require_folder(dir)?;
-    command(dir, args)
+    crate::git::command(dir, args)
         .output()
         .map_err(|error| spawn_refusal(&error))
 }
@@ -84,7 +66,7 @@ pub(super) fn run_within(
     limit: Duration,
 ) -> Result<Output, WorktreeRefusal> {
     require_folder(dir)?;
-    match output_within(command(dir, args), limit) {
+    match output_within(crate::git::command(dir, args), limit) {
         Ok(Some(output)) => Ok(output),
         Ok(None) => Err(WorktreeRefusal::Failed(present::GIT_TOO_SLOW.to_string())),
         Err(error) => Err(spawn_refusal(&error)),

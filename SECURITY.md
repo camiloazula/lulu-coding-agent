@@ -105,6 +105,20 @@ auto modes run such a program without asking. Open an untrusted repository
 only in a mode you would not mind running its code, or read its `.git/config`
 first.
 
+The git that lulu starts for a worktree or for its own reading of git's state
+runs outside the sandbox. It runs no hook from the repository's hooks folder
+(`.git/hooks`, or the one `core.hooksPath` names) and no `core.fsmonitor`
+program. What a `post-checkout` hook there would do when a worktree is made,
+such as installing dependencies, you run by hand. Other programs that a git
+config names still run, such as clean and smudge filters (git-lfs needs them),
+`core.sshCommand` when a partial clone fetches a missing file, and the hooks
+that git 2.54 and later reads from a config (`hook.<name>.command`). Where a
+command can write `.git/config` (on Linux, on Windows, or with the sandbox
+off), it can name such a program, and lulu's git then runs it outside the
+sandbox. A script in the repository that such a setting names can be edited on
+macOS too. lulu keeps `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and the search
+keys out of that git's environment, but not the other variables you export.
+
 A project's own scripts are read for `npm`, `pnpm`, `yarn`, `bun` and `just`:
 the script a line runs is judged like the line. A Makefile, `cargo run`, a
 task runner with a language of its own, and a workspace filter (`npm -w`,

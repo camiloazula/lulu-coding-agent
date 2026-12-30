@@ -107,6 +107,7 @@ pub use telemetry;
 pub mod bundle;
 pub mod commands;
 pub mod conversation;
+mod git;
 pub mod input;
 pub mod op_loop;
 pub mod panics;
