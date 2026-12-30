@@ -516,9 +516,9 @@ Linux and x86_64 Windows), a superset of what any one build links. Written by
 | xml5ever | 0.38.0 | MIT OR Apache-2.0 |
 | yoke | 0.8.3 | Unicode-3.0 |
 | yoke-derive | 0.8.4 | Unicode-3.0 |
-| zbus | 5.19.0 | MIT |
+| zbus | 5.19.2 | MIT |
 | zbus-secret-service-keyring-store | 1.0.1 | MIT OR Apache-2.0 |
-| zbus_macros | 5.19.0 | MIT |
+| zbus_macros | 5.19.2 | MIT |
 | zbus_names | 4.3.4 | MIT |
 | zcheapstr | 1.1.0 | MIT |
 | zerocopy | 0.8.59 | BSD-2-Clause OR Apache-2.0 OR MIT |
@@ -534,9 +534,9 @@ Linux and x86_64 Windows), a superset of what any one build links. Written by
 | zstd | 0.14.3 | BSD-3-Clause |
 | zstd-safe | 8.2.0 | BSD-3-Clause |
 | zstd-sys | 2.1.2+zstd.1.5.7 | BSD-3-Clause |
-| zvariant | 5.15.0 | MIT |
-| zvariant_derive | 5.15.0 | MIT |
-| zvariant_utils | 4.2.0 | MIT |
+| zvariant | 5.15.2 | MIT |
+| zvariant_derive | 5.15.1 | MIT |
+| zvariant_utils | 4.2.1 | MIT |
 
 ## Licences
 
@@ -5623,11 +5623,11 @@ DEALINGS IN THE SOFTWARE.
 ### MIT License
 
 Used by:
-- zbus 5.19.0
-- zbus_macros 5.19.0
+- zbus 5.19.2
+- zbus_macros 5.19.2
 - zbus_names 4.3.4
-- zvariant 5.15.0
-- zvariant_derive 5.15.0
+- zvariant 5.15.2
+- zvariant_derive 5.15.1
 
 ```text
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
@@ -7481,7 +7481,7 @@ Used by:
 - unicode-ident 1.0.26
 - unsafe-libyaml-norway 0.2.15
 - zmij 1.0.23
-- zvariant_utils 4.2.0
+- zvariant_utils 4.2.1
 
 ```text
 Permission is hereby granted, free of charge, to any
