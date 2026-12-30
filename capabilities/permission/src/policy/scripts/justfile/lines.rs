@@ -1,12 +1,15 @@
 //! The scripts a recipe's body runs, with each `{{…}}` given its value.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use milo_guards::shell::Shell;
+use milo_guards::Paths;
 
 use super::super::{
-    program_key, quote, unknown_value, unplaced, Place, RunnerTarget, ScriptLine, UNKNOWN_VALUE,
+    quote, unknown_value, unplaced, Place, RunnerTarget, ScriptLine, UNKNOWN_VALUE,
 };
+use super::interpreter::{from_shebang, from_words, reading, Interpreter, Reading};
 use super::{place_in_file, Body, Context, Recipe, Value};
 
 /// The scripts `recipe`'s body runs.
@@ -49,58 +52,156 @@ pub(super) fn lines_of(
         }
         body = rest;
     }
-    let interpreter = match (&recipe.attrs.script, body.first()) {
-        (Body::Marked(named), _) => Some((
-            named
-                .clone()
-                .or_else(|| context.file.script_interpreter.clone())
-                .unwrap_or_else(|| "sh".to_string()),
-            body,
-        )),
+    let (interpreter, script) = match (&recipe.attrs.script, body.first()) {
+        (Body::Marked(named), _) => (marked(context, named), body),
         (Body::Lines, Some(first)) if first.starts_with("#!") => {
-            shebang(first).map(|program| (program, &body[1..]))
+            (from_shebang(&splice(first, &value)), &body[1..])
         }
-        _ => None,
+        _ => return each_line(context.shell, &label, &cwd, body, &value),
     };
-    if let Some((program, script)) = interpreter {
-        let text = script.join("\n");
-        let script = if let Some(shell) = Shell::for_program(&program) {
-            ScriptLine {
-                label,
-                line: interpolate(&text, &value, shell),
-                shell,
-                cwd,
+    let whole = Whole {
+        label,
+        cwd,
+        interpreter,
+        body: script,
+    };
+    whole_script(whole, context.paths, &value)
+}
+
+/// The interpreter of a `[script]` recipe: the words its attribute names,
+/// else those of `set script-interpreter`, else `sh`.
+fn marked(context: &Context<'_>, named: &[String]) -> Interpreter {
+    if !named.is_empty() {
+        return from_words(named.to_vec());
+    }
+    let Some(items) = &context.file.script_interpreter else {
+        return from_words(vec!["sh".to_string()]);
+    };
+    // A setting sees the variables, and no recipe's parameters.
+    let value = |name: &str| -> Value {
+        context
+            .overrides
+            .get(name)
+            .or_else(|| context.file.vars.get(name))
+            .cloned()
+            .unwrap_or(Value::Unknown)
+    };
+    from_words(
+        items
+            .iter()
+            .map(|item| filled(evaluate(item.trim(), &value)))
+            .collect(),
+    )
+}
+
+/// A recipe whose body is one script.
+struct Whole<'a> {
+    label: String,
+    /// The folder just runs it from, before `env` moves.
+    cwd: PathBuf,
+    interpreter: Interpreter,
+    body: &'a [String],
+}
+
+/// What one script runs, read as its interpreter reads it.
+fn whole_script(
+    whole: Whole<'_>,
+    paths: &Paths,
+    value: &impl Fn(&str) -> Value,
+) -> Vec<RunnerTarget> {
+    let Whole {
+        label,
+        cwd,
+        interpreter,
+        body,
+    } = whole;
+    let (program, folders) = match interpreter {
+        Interpreter::Program { program, folders } => (program, folders),
+        Interpreter::Nothing => return Vec::new(),
+        Interpreter::Untold => {
+            return vec![cannot_read(format!(
+                "{label} runs with an interpreter lulu cannot tell"
+            ))];
+        }
+    };
+    let Some(reading) = reading(&program) else {
+        return Vec::new();
+    };
+    let cwd = match moved(cwd, &folders, &label, paths) {
+        Ok(cwd) => cwd,
+        Err(run) => return vec![run],
+    };
+    let text = body.join("\n");
+    let script = match reading {
+        Reading::Shell(shell) => ScriptLine {
+            label,
+            line: interpolate(&text, value, shell),
+            shell,
+            cwd,
+        },
+        Reading::Inline { program, flag } => {
+            // A value only known when it runs lands inside the code, where
+            // the code reader would take a stand-in for it as a plain file
+            // name. So the code is not read: it is unknown.
+            let code = splice(&text, value);
+            if code.contains(unknown_value(Shell::Cmd)) {
+                return vec![cannot_read(format!(
+                    "{label} runs code with a value only known when it runs"
+                ))];
             }
-        } else {
-            // Python, JavaScript, Ruby and Perl are read by the guard as inline code.
-            let key = program_key(&program);
-            let flag = if key.starts_with("python") {
-                "-c"
-            } else if matches!(key.as_str(), "node" | "nodejs" | "bun" | "perl") || is_ruby(&key) {
-                "-e"
+            // `deno eval` takes a word that starts with a dash as an option.
+            let code = if program == "deno" {
+                format!("\n{code}")
             } else {
-                // Any other interpreter is a language of its own: trusted.
-                return Vec::new();
+                code
             };
-            // A value only known when it runs lands inside the code, where the
-            // code reader would take a stand-in for it as a plain file name.
-            // So the code is not read: it is unknown.
-            if has_unknown_value(&text, &value) {
-                return vec![RunnerTarget::Unknown {
-                    reason: format!("{label} runs code with a value only known when it runs"),
-                    target: None,
-                }];
-            }
-            let code = interpolate(&text, &value, Shell::Cmd);
             ScriptLine {
                 label,
-                line: format!("{key} {flag} {}", quote(&code, Shell::Posix)),
+                line: format!("{program} {flag} {}", quote(&code, Shell::Posix)),
                 shell: Shell::Posix,
                 cwd,
             }
+        }
+    };
+    vec![RunnerTarget::Script(script)]
+}
+
+/// `cwd` after each `env -C` of the interpreter.
+fn moved(
+    mut cwd: PathBuf,
+    folders: &[String],
+    label: &str,
+    paths: &Paths,
+) -> Result<PathBuf, RunnerTarget> {
+    for folder in folders {
+        cwd = match place_in_file(folder, &Place::At(cwd), paths) {
+            Place::At(dir) => dir,
+            Place::Unplaced(written) => return Err(unplaced(&written)),
+            Place::WhenRun => {
+                return Err(cannot_read(format!(
+                    "{label} runs from a folder only known when it runs"
+                )));
+            }
         };
-        return vec![RunnerTarget::Script(script)];
     }
+    Ok(cwd)
+}
+
+fn cannot_read(reason: String) -> RunnerTarget {
+    RunnerTarget::Unknown {
+        reason,
+        target: None,
+    }
+}
+
+/// Each line of a recipe's body as a line of the justfile's shell.
+fn each_line(
+    shell: Shell,
+    label: &str,
+    cwd: &Path,
+    body: &[String],
+    value: &impl Fn(&str) -> Value,
+) -> Vec<RunnerTarget> {
     let mut out = Vec::new();
     let mut joined = String::new();
     for line in body {
@@ -119,10 +220,10 @@ pub(super) fn lines_of(
         }
         if !text.trim().is_empty() {
             out.push(RunnerTarget::Script(ScriptLine {
-                label: label.clone(),
-                line: interpolate(text, &value, context.shell),
-                shell: context.shell,
-                cwd: cwd.clone(),
+                label: label.to_string(),
+                line: interpolate(text, value, shell),
+                shell,
+                cwd: cwd.to_path_buf(),
             }));
         }
         joined.clear();
@@ -130,57 +231,37 @@ pub(super) fn lines_of(
     out
 }
 
-/// Whether `key` names a Ruby the shell guard reads as one: `ruby` and
-/// `ruby3.3` or `ruby-3.3`, `rubyw`, `rvm-auto-ruby`, and `jruby` and
-/// `truffleruby`, each bare or with a version (`jruby9.4`, `jruby-9.4`).
-fn is_ruby(key: &str) -> bool {
-    matches!(key, "rubyw" | "rvm-auto-ruby")
-        || ["ruby", "jruby", "truffleruby"]
-            .iter()
-            .any(|name| versioned(key, name) || versioned(key, &format!("{name}-")))
-}
-
-/// Whether `key` is `name`, or `name` and a version (`ruby3.3`, `ruby-3.3`).
-fn versioned(key: &str, name: &str) -> bool {
-    key.strip_prefix(name).is_some_and(|version| {
-        version.is_empty()
-            || (version.starts_with(|ch: char| ch.is_ascii_digit())
-                && version.chars().all(|ch| ch.is_ascii_digit() || ch == '.'))
-    })
-}
-
-/// The interpreter a `#!` line names: `bash` for `#!/usr/bin/env -S bash -x`.
-fn shebang(line: &str) -> Option<String> {
-    let mut words = line.strip_prefix("#!")?.split_whitespace();
-    let program = words.next()?;
-    if program_key(program) != "env" {
-        return Some(program.to_string());
+/// What a value is spelled as where no shell reads it: one only known when it
+/// runs is [`unknown_value`] of [`Shell::Cmd`].
+fn filled(value: Value) -> String {
+    match value {
+        Value::Known(text) => text,
+        Value::Unknown => unknown_value(Shell::Cmd).to_string(),
     }
-    words
-        .find(|word| !word.starts_with('-') && !word.contains('='))
-        .map(str::to_string)
 }
 
-/// Whether any `{{…}}` in `text` is a value only known when it runs.
-fn has_unknown_value(text: &str, value: &impl Fn(&str) -> Value) -> bool {
+/// `text` with each `{{…}}` given its value, as just fills in a `#!` line and
+/// code no shell reads.
+fn splice(text: &str, value: &impl Fn(&str) -> Value) -> String {
+    let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while !rest.is_empty() {
-        if let Some(after) = rest.strip_prefix("{{{{") {
+    while let Some(at) = rest.find("{{") {
+        let (before, braces) = rest.split_at(at);
+        out.push_str(before);
+        if let Some(after) = braces.strip_prefix("{{{{") {
+            out.push_str("{{");
             rest = after;
-        } else if let Some(after) = rest.strip_prefix("{{") {
-            let Some(end) = after.find("}}") else {
-                return false;
-            };
-            if matches!(evaluate(after[..end].trim(), value), Value::Unknown) {
-                return true;
-            }
-            rest = &after[end + 2..];
-        } else {
-            let next = rest.chars().next().map_or(1, char::len_utf8);
-            rest = &rest[next..];
+            continue;
         }
+        let Some((expression, after)) = braces[2..].split_once("}}") else {
+            rest = braces;
+            break;
+        };
+        out.push_str(&filled(evaluate(expression.trim(), value)));
+        rest = after;
     }
-    false
+    out.push_str(rest);
+    out
 }
 
 /// `text` with each `{{…}}` replaced, as just splices it in before the
