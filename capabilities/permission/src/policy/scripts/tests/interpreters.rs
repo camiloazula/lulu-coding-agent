@@ -1,5 +1,6 @@
-//! The interpreter of a `#!` or `[script]` recipe: what `env` runs in front
-//! of it, from which folder, and what cannot be told.
+//! The interpreter of a `#!` or `[script]` recipe: what `env` or another
+//! wrapper runs in front of it, from which folder, what its own words do, and
+//! what cannot be told.
 
 use super::{deletes_home, found, stance_in, workspace};
 use crate::policy::Stance;
@@ -377,4 +378,337 @@ fn a_line_of_env_after_env_is_read_only_so_far() {
     };
     each_shell_deletes(&[envs(8), splits(8)]);
     each_is_unknown(NO_INTERPRETER, &[envs(9), envs(20_000), splits(9)]);
+}
+
+const AS_ROOT: &str = "runs as root";
+const NO_FOLDER: &str = "runs from a folder only known when it runs";
+
+/// The findings of the recipe `r`, each with the rule it is of.
+fn recipe_found(found: &[(Rule, &str)]) -> Vec<(Rule, String)> {
+    found
+        .iter()
+        .map(|(rule, reason)| (*rule, format!("the recipe \"r\" {reason}")))
+        .collect()
+}
+
+/// A `#!` recipe for `words` of `env -S`.
+fn split_shebang(words: &str, body: &str) -> String {
+    shebang(&format!("#!/usr/bin/env -S {words}"), body)
+}
+
+#[test]
+fn a_shell_behind_a_wrapper_is_read() {
+    let wrappers = [
+        "nice bash",
+        "nice -n 5 bash",
+        "nice -n {{ env_var('N') }} bash",
+        "timeout 5 bash",
+        "caffeinate bash",
+        "time bash",
+        "stdbuf -oL bash",
+        "nohup bash",
+        "mise exec -- bash",
+        "nix shell nixpkgs#bash -c bash",
+        "uv run bash",
+        "nice env -u NAME bash",
+    ];
+    for words in wrappers {
+        each_shell_deletes(&[split_shebang(words, "rm -rf ~")]);
+        each_is_clean(&[split_shebang(words, "rm -rf build")]);
+    }
+    each_shell_deletes(&[
+        shebang("#!/usr/bin/nice bash", "rm -rf ~"),
+        shebang("#!{{ justfile_directory() }}/bin/bash -eu", "rm -rf ~"),
+        marked("[script('nice', 'bash')]", "rm -rf ~"),
+        marked(
+            "set script-interpreter := ['timeout', '5', 'bash']\n[script]",
+            "rm -rf ~",
+        ),
+    ]);
+}
+
+#[test]
+fn a_language_behind_a_wrapper_is_read_as_inline_code() {
+    let wrappers = [
+        "xvfb-run python3",
+        "poetry run python",
+        "conda run python",
+        "uvx python",
+        "uv run python",
+        "uv run --with requests python",
+        "uv run --script",
+        "uv run -s",
+        "uv run -qs",
+        "uv run -sq",
+        "uv run -sv",
+        "uv run --quiet --script --",
+        "uv run --python 3.12 --script",
+        "nice uv run --script",
+    ];
+    for words in wrappers {
+        each_code_deletes(&[split_shebang(words, PYTHON_DELETES)]);
+        each_is_clean(&[split_shebang(words, "print(1)")]);
+    }
+    let mise = "[script('mise', 'exec', 'node@22', '--', 'node')]";
+    each_code_deletes(&[marked(
+        mise,
+        "require('fs').rmSync(require('os').homedir(), { recursive: true })",
+    )]);
+    each_is_clean(&[marked(mise, "console.log(1)")]);
+}
+
+#[test]
+fn a_script_run_as_root_is_read_and_said_to_be() {
+    let elevated = recipe_found(&[(Rule::Elevated, AS_ROOT)]);
+    let deletes = recipe_found(&[
+        (Rule::Elevated, AS_ROOT),
+        (Rule::Delete, "deletes your home directory"),
+    ]);
+    for header in [
+        "[script('sudo', 'bash')]",
+        "[script('sudo', '-E', '-u', 'me', 'bash')]",
+        "[script('doas', 'bash')]",
+        "set script-interpreter := ['sudo', 'bash']\n[script]",
+    ] {
+        assert_eq!(found_in(&marked(header, "ls")), elevated, "{header}");
+        assert_eq!(found_in(&marked(header, "rm -rf ~")), deletes, "{header}");
+    }
+    // An option's value only known when it runs is not the program.
+    let user = "sudo -u {{ env_var('WHO') }} bash";
+    assert_eq!(found_in(&split_shebang(user, "rm -rf ~")), deletes);
+    // `sudo` alone runs the script's file.
+    assert_eq!(found_in(&marked("[script('sudo')]", "ls")), elevated);
+    let workspace = workspace(&[("justfile", &marked("[script('sudo', 'bash')]", "ls"))]);
+    assert_eq!(
+        stance_in(Mode::Auto, workspace.path(), "just r"),
+        Stance::Ask
+    );
+}
+
+#[test]
+fn a_wrapper_moves_the_script_into_the_folder_it_is_given() {
+    each_shell_deletes(&[
+        split_shebang("nice env -C /home/me bash", "rm -rf ."),
+        split_shebang("env -C /home nice env -C me bash", "rm -rf ."),
+    ]);
+    let deletes = recipe_found(&[
+        (Rule::Elevated, AS_ROOT),
+        (Rule::Delete, "deletes your home directory"),
+    ]);
+    for words in ["sudo -D /home/me bash", "env -C /home sudo -D me bash"] {
+        assert_eq!(
+            found_in(&split_shebang(words, "rm -rf .")),
+            deletes,
+            "{words}"
+        );
+    }
+    for words in [
+        "uv run --directory /home/me python",
+        "uv run --directory /home/me --script",
+        "uv --directory /home/me run -s",
+    ] {
+        each_code_deletes(&[split_shebang(words, "import shutil; shutil.rmtree('.')")]);
+    }
+    each_is_clean(&[split_shebang("nice env -C sub bash", "rm -rf build")]);
+    each_is_unknown(
+        NO_FOLDER,
+        &[
+            split_shebang("nice env -C {{ env_var('D') }} bash", "ls"),
+            split_shebang("uv run --directory {{ env_var('D') }} --script", "print(1)"),
+        ],
+    );
+    let unknown = split_shebang("sudo -D {{ env_var('D') }} bash", "ls");
+    assert_eq!(
+        found_in(&unknown),
+        recipe_found(&[(Rule::Elevated, AS_ROOT), (Rule::Unknown, NO_FOLDER)])
+    );
+}
+
+#[test]
+fn a_program_a_wrapper_takes_that_cannot_be_told_is_unknown() {
+    each_is_unknown(
+        NO_INTERPRETER,
+        &[
+            split_shebang("sudo ${X} bash", "ls"),
+            split_shebang("sudo ${X}", "ls"),
+            split_shebang("nice {{ env_var('P') }} bash", "ls"),
+            split_shebang("nice python{{ env_var('V') }}", "ls"),
+            split_shebang("mise exec -- {{ env_var('P') }}", "ls"),
+        ],
+    );
+}
+
+#[test]
+fn what_an_interpreters_own_words_do_is_found() {
+    let home = [
+        marked("[script('rm', '-rf', '/home/me')]", "ls"),
+        split_shebang("bash -c \"rm -rf ~\"", "ls"),
+        split_shebang("nice bash -c \"rm -rf ~\"", "ls"),
+        marked("[script('env', '-C', '/home/me', 'rm', '-rf', '.')]", "ls"),
+    ];
+    for justfile in &home {
+        let found = found_in(justfile);
+        assert!(
+            found.iter().any(|(rule, _)| *rule == Rule::Delete),
+            "{justfile}: {found:?}"
+        );
+    }
+    let drops = marked("[script('psql', '-c', 'drop database x', '-f')]", "ls");
+    let found = found_in(&drops);
+    assert!(
+        found.iter().any(|(rule, _)| *rule == Rule::DropData),
+        "{found:?}"
+    );
+    each_is_unknown(
+        NO_FOLDER,
+        &[split_shebang(
+            "env -C {{ env_var('D') }} bash -c \"rm -rf .\"",
+            "ls",
+        )],
+    );
+}
+
+#[test]
+fn an_ordinary_interpreter_stays_clean() {
+    let shells = [
+        "/bin/bash",
+        "/bin/bash -l",
+        "/usr/bin/env -S bash -euo pipefail",
+        "/usr/bin/env -S pwsh -NoProfile -File",
+        "/usr/bin/env pwsh",
+        "cmd.exe /c",
+        "/usr/bin/env fish",
+    ];
+    let others = [
+        "/usr/bin/env -S python3 -u",
+        "/usr/bin/perl -w",
+        "/usr/bin/awk -f",
+        "/usr/bin/sed -f",
+        "/usr/bin/env lua",
+        "/usr/bin/env nu",
+        "/usr/bin/env php",
+        "/usr/bin/env Rscript",
+        "/usr/bin/env nix-shell",
+        "/usr/bin/env -S uv run --script",
+        "/usr/bin/env -S psql -f",
+        "/usr/bin/env -S psql -v ON_ERROR_STOP=1 -f",
+        // Another language behind a wrapper stays trusted, and what a
+        // wrapper the guard does not look through runs does too.
+        "/usr/bin/env -S npx tsx",
+        "/usr/bin/env -S nice lua",
+        "/usr/bin/env -S -C {{ env_var('D') }} lua",
+        "/usr/bin/env -S docker run -i image bash",
+    ];
+    for interpreter in shells {
+        each_is_clean(&[shebang(&format!("#!{interpreter}"), "ls")]);
+    }
+    for interpreter in others {
+        each_is_clean(&[shebang(&format!("#!{interpreter}"), "print(1)")]);
+    }
+    each_is_clean(&[shebang("#!/usr/bin/env -S deno run -A", "console.log(1)")]);
+    assert_eq!(
+        found_in(&shebang("#!/usr/bin/env -S sudo lua", "print(1)")),
+        recipe_found(&[(Rule::Elevated, AS_ROOT)])
+    );
+}
+
+#[test]
+fn every_reading_of_a_wrappers_line_is_judged() {
+    // uv stays in the caller's folder, whatever project it is given: the home
+    // directory is as many folders up as the workspace is deep, and no more.
+    let workspace = workspace(&[]);
+    let root = dunce::canonicalize(workspace.path()).expect("the workspace");
+    let up = "../".repeat(root.components().count() - 1);
+    let justfile = split_shebang(
+        "uv run --project tools bash",
+        &format!("rm -rf {up}home/me"),
+    );
+    std::fs::write(root.join("justfile"), justfile).expect("the justfile");
+    assert_eq!(found(&root, "just r"), deletes_home("the recipe \"r\""));
+    for words in [
+        "yarn exec bash",
+        "uv run --foo lua bash",
+        // Read twice, and found once.
+        "uv run --foo sh bash",
+        // What cannot be told is left to a reading that can.
+        "uv run --foo ${X} bash",
+    ] {
+        each_shell_deletes(&[split_shebang(words, "rm -rf ~")]);
+        each_is_clean(&[split_shebang(words, "rm -rf build")]);
+    }
+}
+
+#[test]
+fn the_project_uv_is_given_moves_no_program() {
+    for words in [
+        "uv run --project {{ justfile_directory() }} --script",
+        "uv run --project={{ justfile_directory() }} --script",
+        "uv --project {{ justfile_directory() }} run python",
+    ] {
+        each_code_deletes(&[split_shebang(words, PYTHON_DELETES)]);
+        each_is_clean(&[split_shebang(words, "print(1)")]);
+    }
+}
+
+#[test]
+fn the_named_program_reads_what_no_program_after_it_does() {
+    let header = "[script('bun', 'x', 'tsx')]";
+    each_code_deletes(&[marked(
+        header,
+        "require('fs').rmSync(require('os').homedir(), { recursive: true })",
+    )]);
+    each_is_clean(&[marked(header, "console.log(1)")]);
+}
+
+#[test]
+fn a_wrapped_program_is_known_by_its_file_name() {
+    each_is_clean(&[split_shebang(
+        "nice {{ justfile_directory() }}/tools/run",
+        "anything",
+    )]);
+    let words = "sudo {{ justfile_directory() }}/.venv/bin/python";
+    assert_eq!(
+        found_in(&split_shebang(words, "print(1)")),
+        recipe_found(&[(Rule::Elevated, AS_ROOT)])
+    );
+    each_code_deletes(&[split_shebang(words, PYTHON_DELETES)]);
+}
+
+#[test]
+fn what_the_guard_cannot_read_of_a_wrappers_words_is_no_harm() {
+    let words = "docker run -v {{ justfile_directory() }}:/w node:22 node";
+    each_is_clean(&[split_shebang(words, "console.log(1)")]);
+}
+
+#[test]
+fn a_line_the_guard_gives_up_on_names_no_interpreter() {
+    each_is_unknown(
+        NO_INTERPRETER,
+        &[
+            split_shebang(&format!("{}bash", "nice ".repeat(20)), "ls"),
+            marked(
+                &format!("[script('bash', '{}')]", "a".repeat(200_000)),
+                "ls",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn asking_about_an_interpreter_counts_against_the_scripts_lulu_reads() {
+    let count = super::super::MAX_SCRIPTS + 1;
+    let names: Vec<String> = (0..count).map(|at| format!("r{at}")).collect();
+    let recipes: String = names
+        .iter()
+        .map(String::as_str)
+        .flat_map(|name| [name, ":\n    #!/usr/bin/env -S nice lua\n    print(1)\n"])
+        .collect();
+    let justfile = format!("r: {}\n{recipes}", names.join(" "));
+    assert_eq!(
+        found_in(&justfile),
+        [(
+            Rule::Unknown,
+            "runs more script lines than lulu reads".to_string()
+        )]
+    );
 }
