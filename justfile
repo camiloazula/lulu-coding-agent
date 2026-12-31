@@ -2,6 +2,11 @@
 #
 # Every recipe that builds builds the whole workspace, the desktop app
 # included, with the one Rust in rust-toolchain.toml.
+#
+# `test`, `coverage` and `no-sandbox` set the soft limit on open files to 4096:
+# macOS's default of 256 is too few for the `lulu` tests. It is on cargo's own
+# line because each line is its own shell, and `;` still runs cargo where the
+# hard limit is lower.
 
 # Plain `just` lists the available recipes.
 _default:
@@ -24,7 +29,7 @@ lint:
 # itself is not built here: the C code in tree-sitter needs Windows' headers
 # (CONTRIBUTING.md, "What is built and tested where").
 no-sandbox:
-    RUSTFLAGS="--cfg lulu_no_sandbox -D warnings" cargo test --locked --target-dir target/no-sandbox -p capabilities-core -p capability-io -p capability-plugins -p agent --lib
+    ulimit -Sn 4096; RUSTFLAGS="--cfg lulu_no_sandbox -D warnings" cargo test --locked --target-dir target/no-sandbox -p capabilities-core -p capability-io -p capability-plugins -p agent --lib
 
 # Fail if anything isn't rustfmt-clean.
 format-check:
@@ -41,7 +46,7 @@ format:
 # -- bless`, and the diff read in review.
 # Every test, without coverage: quicker while working.
 test:
-    cargo test --workspace --all-features --locked
+    ulimit -Sn 4096; cargo test --workspace --all-features --locked
 
 # Raise the floor as coverage lands, never lower it to pass. A failing test
 # fails it too. The app's files are not counted: its views are checked by its
@@ -51,7 +56,7 @@ test:
 # Every test, run once in an instrumented build, with the line-coverage floor.
 coverage:
     cargo llvm-cov clean --profraw-only
-    cargo llvm-cov --no-clean --workspace --all-features --locked --ignore-filename-regex 'clients/app/|_tests/' --fail-under-lines 70
+    ulimit -Sn 4096; cargo llvm-cov --no-clean --workspace --all-features --locked --ignore-filename-regex 'clients/app/|_tests/' --fail-under-lines 70
 
 # The references are CI's renders (its macOS runner), so a change to what the
 # app draws is blessed from the boards a failed `verify` run keeps: `run` is

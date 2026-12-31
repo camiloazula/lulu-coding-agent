@@ -54,6 +54,10 @@ headless screenshot test (macOS, [below](#golden-files-and-screenshots)), which
 also runs a live turn against a loopback fake model and scrolls a 2,000-step
 session. `just test` runs every test without coverage, quicker while working.
 
+`just test`, `just coverage` and `just no-sandbox` set the soft limit on open
+files to 4096, because macOS's default of 256 is too few for the `lulu` tests.
+For a plain `cargo test` on macOS, run `ulimit -n 4096` first.
+
 Clippy reads `rust-version` and its `incompatible_msrv` lint fails on an API
 newer than it, so no gate needs a second compiler.
 `clients/cli/tests/architecture.rs` also fails when `verify` skips a gate, when
